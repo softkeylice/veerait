@@ -216,6 +216,11 @@ export default function App() {
 
   const [cart, setCart] = useState<{ product: Product; quantity: number }[]>(() => {
     try {
+      const savedUser = localStorage.getItem('supabase_user_session');
+      if (!savedUser) {
+        localStorage.removeItem('supabase_cart');
+        return [];
+      }
       const saved = localStorage.getItem('supabase_cart');
       return saved ? JSON.parse(saved) : [];
     } catch {
@@ -223,6 +228,19 @@ export default function App() {
     }
   });
   const [isCartOpen, setIsCartOpen] = useState(false);
+
+  // Automatically clear shopping bag and close cart whenever user signs out or session is null
+  useEffect(() => {
+    if (!user) {
+      setCart([]);
+      setIsCartOpen(false);
+      try {
+        localStorage.removeItem('supabase_cart');
+      } catch (e) {
+        console.error('Error clearing cart on signout:', e);
+      }
+    }
+  }, [user]);
 
   const setUser = (newUser: { email: string; name: string; phone?: string; id?: string; address?: string; role?: string; gstNo?: string; company?: string; alternateMobile?: string; city?: string; state?: string; pin?: string } | null | ((prev: any) => any)) => {
     if (newUser === null) {
@@ -1734,6 +1752,12 @@ export default function App() {
               setUser={setUser}
               handleLogout={() => {
                 setUser(null);
+                setCart([]);
+                setIsCartOpen(false);
+                localStorage.removeItem('supabase_cart');
+                localStorage.removeItem('session_token');
+                localStorage.removeItem('customer_session_token');
+                localStorage.removeItem('admin_session_token');
                 setCurrentScreen('store');
                 addNotification('Logged Out', 'You have been signed out successfully.', 'info');
               }}

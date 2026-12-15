@@ -1230,6 +1230,11 @@ export default function CustomerDashboard({
                           <button
                             type="button"
                             onClick={() => {
+                              try {
+                                localStorage.removeItem('supabase_cart');
+                              } catch (e) {
+                                console.error(e);
+                              }
                               if (handleLogout) {
                                 handleLogout();
                               } else if (setUser) {

@@ -217,6 +217,7 @@ export default function AdminPanel({
   // New WhatsApp Integration States
   const [adminPhone, setAdminPhone] = useState('');
   const [whatsappLanguage, setWhatsappLanguage] = useState('en');
+  const [whatsappWebhookVerifyToken, setWhatsappWebhookVerifyToken] = useState('veerait_whatsapp_verify_2026');
   const [whatsappTemplates, setWhatsappTemplates] = useState<Record<string, string>>({});
   const [whatsappLogs, setWhatsappLogs] = useState<any[]>([]);
   const [whatsappLogsLoading, setWhatsappLogsLoading] = useState(false);
@@ -489,6 +490,7 @@ export default function AdminPanel({
           if (data.success) {
             setAdminPhone(data.settings?.adminPhone || '');
             setWhatsappLanguage(data.settings?.whatsappLanguage || 'en');
+            setWhatsappWebhookVerifyToken(data.settings?.whatsappWebhookVerifyToken || 'veerait_whatsapp_verify_2026');
             setWhatsappTemplates(data.templates || {});
           }
         })
@@ -678,6 +680,7 @@ export default function AdminPanel({
           phoneNumberId,
           adminPhone,
           whatsappLanguage,
+          whatsappWebhookVerifyToken,
           whatsappTemplates
         })
       });
@@ -2467,12 +2470,31 @@ export default function AdminPanel({
       {/* MOBILE HEADER BAR */}
       <div className="md:hidden bg-slate-900 text-white flex items-center justify-between px-4 py-3 shrink-0 z-20">
         <VeeraitLogo variant="dark" size="sm" subtitleText="ADMIN" />
-        <button 
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 focus:outline-none cursor-pointer"
-        >
-          <Sliders className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('notifications');
+              setMobileMenuOpen(false);
+            }}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'notifications'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-800 text-emerald-400 hover:bg-slate-700'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>WhatsApp / Notifications</span>
+          </button>
+          <button 
+            type="button"
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 text-xs font-bold flex items-center gap-1.5 focus:outline-none cursor-pointer"
+          >
+            <Sliders className="w-4 h-4" />
+            <span>Menu</span>
+          </button>
+        </div>
       </div>
 
       {/* LEFT SIDEBAR - Executive Design */}
@@ -2482,15 +2504,15 @@ export default function AdminPanel({
       `}>
         <div>
           {/* Logo Brand Area */}
-          <div className="p-5 border-b border-slate-800 hidden md:flex items-center justify-between">
+          <div className="p-4 border-b border-slate-800 hidden md:flex items-center justify-between">
             <VeeraitLogo variant="dark" size="sm" subtitleText="ADMIN HUB" />
             {/* Supabase Indicator status dot */}
             <div className="w-2.5 h-2.5 rounded-full bg-green-500 shadow-sm shadow-green-500/50" title="DB Connected" />
           </div>
 
           {/* Navigation Links Group */}
-          <nav className="p-4 space-y-1.5 font-sans" id="admin-sidebar-navigation">
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest px-3 mb-2">Core Operations</p>
+          <nav className="p-3 space-y-1 font-sans" id="admin-sidebar-navigation">
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest px-3 mb-1.5">Core Operations</p>
             
             {[
               { id: 'metrics', label: 'Dashboard', icon: LayoutDashboard },
@@ -2502,7 +2524,7 @@ export default function AdminPanel({
               { id: 'coupons', label: 'Coupons', icon: Tag },
               { id: 'payment-settings', label: 'Payments', icon: CreditCard },
               { id: 'banners', label: 'Banners', icon: ImageIcon },
-              { id: 'notifications', label: 'Notifications', icon: Smartphone },
+              { id: 'notifications', label: 'Notifications (WhatsApp)', icon: Smartphone },
               { id: 'reports', label: 'Reports', icon: BarChart3 },
               { id: 'webhook-logs', label: 'Webhook Logs', icon: ShieldAlert },
               { id: 'b2b-resellers', label: 'B2B Partners', icon: Award },
@@ -2517,7 +2539,7 @@ export default function AdminPanel({
                     setActiveTab(tab.id as any);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition-all text-left cursor-pointer ${
+                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition-all text-left cursor-pointer ${
                     isSelected
                       ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/10'
                       : 'hover:bg-slate-800 hover:text-white text-slate-400'
@@ -2557,7 +2579,7 @@ export default function AdminPanel({
               {activeTab === 'coupons' && 'Design percentage or fixed price promo codes with custom spent thresholds.'}
               {activeTab === 'payment-settings' && 'Configure active payment options, QR codes, and gateway API integrations.'}
               {activeTab === 'banners' && 'Deploy desktop, tablet, and mobile targeted hero promotional sliders.'}
-              {activeTab === 'notifications' && 'Configure Node SMTP servers and WhatsApp Twilio gateway templates.'}
+              {activeTab === 'notifications' && 'Configure Node SMTP servers and WhatsApp Meta Cloud API credentials & templates.'}
               {activeTab === 'reports' && 'Export detailed tabular reports for daily sales, monthly sales, products, keys, and coupons.'}
               {activeTab === 'webhook-logs' && 'Monitor secure incoming webhooks, trace transaction payloads, and audit payment fulfillment events.'}
               {activeTab === 'b2b-resellers' && 'Govern B2B Resellers, configure promotional commission rates, audit wallet transaction ledgers, and execute payouts.'}
@@ -2565,8 +2587,18 @@ export default function AdminPanel({
             </p>
           </div>
           
-          {/* Synchronized system status indicators */}
-          <div className="flex items-center gap-3">
+          {/* Quick Actions & System Status */}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {activeTab !== 'notifications' && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('notifications')}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>WhatsApp / Notifications</span>
+              </button>
+            )}
             {sandboxMode && (
               <span className="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-[10px] font-bold uppercase tracking-wider font-mono">
                 Simulation Active
@@ -5596,6 +5628,67 @@ export default function AdminPanel({
                           🌐 The language code of your templates in your Meta Business Account. If your template name "does not exist in en_US", change this to "en".
                         </div>
                       </div>
+
+                      {/* Meta WhatsApp Webhook URL & Verify Token */}
+                      <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold text-emerald-900 uppercase font-mono">
+                            Meta WhatsApp Webhook (veerait.com)
+                          </span>
+                          <span className="text-[9px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
+                            Live Ready
+                          </span>
+                        </div>
+
+                        <div>
+                          <label className="block text-[9px] font-bold text-slate-600 uppercase font-mono mb-1">
+                            Callback URL (Meta Dashboard me paste kare)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              readOnly
+                              value="https://veerait.com/api/whatsapp/webhook"
+                              className="w-full px-2.5 py-1.5 bg-white border border-emerald-200 rounded-lg text-[11px] font-mono text-emerald-950 font-bold select-all focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText('https://veerait.com/api/whatsapp/webhook');
+                                addNotification('Copied', 'Meta Webhook Callback URL copied!', 'success');
+                              }}
+                              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg cursor-pointer shrink-0"
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[9px] font-bold text-slate-600 uppercase font-mono mb-1">
+                            Verify Token (Meta Dashboard me paste kare)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={whatsappWebhookVerifyToken}
+                              onChange={(e) => setWhatsappWebhookVerifyToken(e.target.value)}
+                              className="w-full px-2.5 py-1.5 bg-white border border-emerald-200 rounded-lg text-[11px] font-mono text-slate-900 font-bold focus:outline-none focus:border-emerald-600"
+                              placeholder="veerait_whatsapp_verify_2026"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(whatsappWebhookVerifyToken);
+                                addNotification('Copied', 'Meta Webhook Verify Token copied!', 'success');
+                              }}
+                              className="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-800 text-white text-[10px] font-bold rounded-lg cursor-pointer shrink-0"
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -6476,339 +6569,6 @@ export default function AdminPanel({
                   </div>
                 </div>
 
-                {/* Telegram Payment Gateway (Telegram Payments & Telegram Stars) */}
-                <div className="space-y-4 border-t-2 border-sky-200 bg-sky-50/60 -mx-6 px-6 py-5 rounded-xl">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h5 className="text-xs font-black text-sky-950 uppercase tracking-wider font-mono flex items-center gap-2">
-                        <span className="bg-[#229ED9] text-white text-[9px] px-2 py-0.5 rounded font-black tracking-widest shadow-xs flex items-center gap-1">
-                          <Send className="w-2.5 h-2.5 -rotate-45" /> TELEGRAM PAYMENTS & STARS
-                        </span>
-                        Official Telegram In-App Checkout & Invoice API
-                      </h5>
-                      <p className="text-[11px] text-sky-800 mt-0.5 font-medium">
-                        Accept payments directly inside Telegram app via Telegram Stars (⭐ XTR) or Connected Providers (INR). Instant bot invoice generation.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setTelegramEnabled(!telegramEnabled)}
-                        className={`text-[10px] font-extrabold px-3 py-1 rounded-full border transition-all cursor-pointer flex items-center gap-1.5 ${
-                          telegramEnabled
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                            : 'bg-slate-100 text-slate-600 border-slate-300'
-                        }`}
-                      >
-                        <span className={`w-2 h-2 rounded-full ${telegramEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
-                        {telegramEnabled ? 'Enabled on Checkout' : 'Disabled'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Telegram Bot Username (without @)
-                      </label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-sky-700">@</span>
-                        <input
-                          type="text"
-                          value={telegramBotUsername}
-                          onChange={(e) => setTelegramBotUsername(e.target.value.replace(/^@/, ''))}
-                          className="w-full pl-7 pr-3.5 py-2.5 bg-white border border-sky-300/80 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-sky-500 font-mono font-bold shadow-xs"
-                          placeholder="e.g. SoftKeyLicenseBot"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Telegram Currency / Payment Mode
-                      </label>
-                      <select
-                        value={telegramCurrency}
-                        onChange={(e) => setTelegramCurrency(e.target.value as 'INR' | 'XTR')}
-                        className="w-full px-3.5 py-2.5 bg-white border border-sky-300/80 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-sky-500 font-bold shadow-xs"
-                      >
-                        <option value="XTR">⭐ Telegram Stars (XTR) — Built-in In-App Checkout (No KYC required)</option>
-                        <option value="INR">🇮🇳 Indian Rupee (INR) — Bot Payment Provider Token</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Telegram Bot Token (From @BotFather)
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={showTelegramToken ? 'text' : 'password'}
-                          value={telegramBotToken}
-                          onChange={(e) => setTelegramBotToken(e.target.value)}
-                          className="w-full px-3.5 py-2.5 pr-10 bg-white border border-sky-300/80 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-sky-500 font-mono font-bold shadow-xs"
-                          placeholder="e.g. 7123456789:AAHdG..."
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowTelegramToken(!showTelegramToken)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                        >
-                          {showTelegramToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Payment Provider Token (Optional for Stars, Required for INR)
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={showTelegramProviderToken ? 'text' : 'password'}
-                          value={telegramPaymentProviderToken}
-                          onChange={(e) => setTelegramPaymentProviderToken(e.target.value)}
-                          className="w-full px-3.5 py-2.5 pr-10 bg-white border border-sky-300/80 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-sky-500 font-mono font-bold shadow-xs"
-                          placeholder="Optional for Stars (Leave blank for XTR)"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowTelegramProviderToken(!showTelegramProviderToken)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                        >
-                          {showTelegramProviderToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Telegram Webhook URL */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Telegram Bot Webhook URL (Pre-Checkout & Auto-Fulfillment)
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        readOnly
-                        value={typeof window !== 'undefined' ? `${window.location.origin}/api/payment/telegram/webhook` : '/api/payment/telegram/webhook'}
-                        className="w-full px-3 py-2 bg-white border border-sky-300/80 rounded-xl text-xs font-mono text-slate-900 font-bold select-all focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const url = `${window.location.origin}/api/payment/telegram/webhook`;
-                          navigator.clipboard.writeText(url);
-                          addNotification('URL Copied', 'Telegram webhook URL copied to clipboard.', 'success');
-                        }}
-                        className="px-3.5 py-2 bg-[#229ED9] hover:bg-[#1c8ec4] text-white font-bold text-xs rounded-xl transition-all cursor-pointer shrink-0 shadow-xs flex items-center gap-1"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        Copy URL
-                      </button>
-                    </div>
-                    <p className="text-[10px] text-sky-800 mt-1">
-                      Telegram Bot Webhook URL auto-configured for pre-checkout queries and instant license dispatch.
-                    </p>
-                  </div>
-
-                  {/* Step-by-Step Telegram Setup Guide */}
-                  <div className="bg-sky-100/70 border border-sky-300/90 rounded-xl p-3.5 text-xs text-sky-950 space-y-2">
-                    <p className="font-extrabold flex items-center gap-1 text-sky-900">
-                      <span>🚀</span> Telegram Payment Gateway Launch Guide (5 Minute Setup):
-                    </p>
-                    <ol className="list-decimal list-inside space-y-1 text-[11px] text-sky-900/90 leading-relaxed font-medium">
-                      <li>Telegram app me <strong>@BotFather</strong> search kare aur chat open kare.</li>
-                      <li><code>/newbot</code> command dekar apne store ka bot banaye (jaise <em>SoftKeyLicenseBot</em>).</li>
-                      <li>BotFather dwara mila <strong>API Token</strong> copy karke upar <em>"Telegram Bot Token"</em> me paste kare.</li>
-                      <li><strong>⭐ Telegram Stars (XTR):</strong> Digital software aur license keys bechne ke liye Telegram Stars sabse best hai — isme kisi external bank KYC ki jarurat nahi hoti! Customer seedhe Telegram app me 1-tap me pay kar sakta hai.</li>
-                      <li>Upar <strong>"Save Payment Configurations"</strong> par click kare. Check out page par turant <strong>"Pay via Telegram"</strong> active ho jayega!</li>
-                    </ol>
-                  </div>
-                </div>
-
-                {/* Android UPI Payment Gateway & SMS Listener Section */}
-                <div className="space-y-4 border-t-2 border-emerald-100 bg-emerald-50/40 -mx-6 px-6 py-5 rounded-xl">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h5 className="text-xs font-black text-emerald-900 uppercase tracking-wider font-mono flex items-center gap-2">
-                        <span className="bg-emerald-600 text-white text-[9px] px-2 py-0.5 rounded font-black tracking-widest shadow-xs">ANDROID UPI GATEWAY</span>
-                        Owner Mobile SMS & Notification Webhook
-                      </h5>
-                      <p className="text-[11px] text-emerald-700 mt-0.5">
-                        Forward Bank SMS & Paytm/PhonePe/GPay alerts from your Android app to auto-verify customer payments and dispatch keys on WhatsApp.
-                      </p>
-                    </div>
-                    <span className="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-1 rounded-full font-bold flex items-center gap-1">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                      0% Fee Gateway Active
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Android Webhook Endpoint URL
-                      </label>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          readOnly
-                          value={typeof window !== 'undefined' ? `${window.location.origin}/api/payment/upi-webhook` : '/api/payment/upi-webhook'}
-                          className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs font-mono text-emerald-950 font-bold select-all focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const url = `${window.location.origin}/api/payment/upi-webhook`;
-                            navigator.clipboard.writeText(url);
-                            addNotification('URL Copied', 'Webhook URL copied to clipboard for your Android App.', 'success');
-                          }}
-                          className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shrink-0 shadow-xs"
-                        >
-                          Copy URL
-                        </button>
-                      </div>
-                      <p className="text-[10px] text-emerald-600 mt-1">Configure this URL inside your Android App settings.</p>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Webhook Secret Key (Header: <code className="text-emerald-800 font-mono">x-webhook-secret</code>)
-                      </label>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={upiWebhookSecret}
-                          onChange={(e) => setUpiWebhookSecret(e.target.value)}
-                          className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs font-mono text-slate-800 font-bold focus:outline-none focus:border-emerald-600"
-                          placeholder="e.g. veerait_upi_secret_2026"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(upiWebhookSecret);
-                            addNotification('Secret Copied', 'Webhook secret token copied to clipboard.', 'success');
-                          }}
-                          className="px-3 py-2 bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shrink-0"
-                        >
-                          Copy
-                        </button>
-                      </div>
-                      <p className="text-[10px] text-emerald-600 mt-1">Keeps incoming webhook payloads authentic and tamper-proof.</p>
-                    </div>
-                  </div>
-
-                  {/* Webhook Testing Bar */}
-                  <div className="bg-white border border-emerald-200 p-3.5 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
-                    <div className="text-xs text-slate-600">
-                      <p className="font-bold text-slate-800 flex items-center gap-1.5">
-                        <span>🧪</span> Live Webhook Simulator
-                      </p>
-                      <p className="text-[11px] text-slate-500">Test if your server correctly receives, logs, and processes Android payment alerts.</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={fetchWebhookLogs}
-                        className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border border-slate-200 shadow-xs"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isLoadingWebhooks ? 'animate-spin' : ''}`} />
-                        Refresh Live Events
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isTestingUpiWebhook}
-                        onClick={handleTestUpiWebhook}
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
-                      >
-                        {isTestingUpiWebhook ? (
-                          <>
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            Simulating Payment...
-                          </>
-                        ) : (
-                          <>
-                            <span>⚡</span>
-                            Send Test Payment Alert (₹499)
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  {upiTestResult && (
-                    <div className={`p-3 rounded-xl border text-xs ${
-                      upiTestResult.success 
-                        ? 'bg-emerald-100/70 border-emerald-300 text-emerald-900' 
-                        : 'bg-red-50 border-red-200 text-red-800'
-                    }`}>
-                      <p className="font-bold">{upiTestResult.message}</p>
-                      {upiTestResult.details && (
-                        <pre className="mt-1.5 p-2 bg-white/80 rounded-lg text-[10px] font-mono overflow-x-auto border border-emerald-200">
-                          {JSON.stringify(upiTestResult.details, null, 2)}
-                        </pre>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Real-time received webhook messages from mobile app */}
-                  <div className="bg-white border border-emerald-200 rounded-xl p-4 shadow-xs space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h6 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                        Recent Live Android App Webhook Inbound Alerts (From Phone)
-                      </h6>
-                      <button
-                        type="button"
-                        onClick={fetchWebhookLogs}
-                        className="text-[11px] text-emerald-700 hover:text-emerald-900 font-bold hover:underline"
-                      >
-                        Check New Messages
-                      </button>
-                    </div>
-
-                    {webhookLogs.filter(l => l.event && l.event.includes('upi')).length === 0 ? (
-                      <div className="p-4 bg-slate-50 border border-dashed border-slate-200 rounded-lg text-center">
-                        <p className="text-xs text-slate-500">
-                          No mobile app UPI webhooks received yet. Send a test message or payment from your Android App to see it appear here instantly!
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-emerald-100 max-h-56 overflow-y-auto">
-                        {webhookLogs
-                          .filter(l => l.event && l.event.includes('upi'))
-                          .slice(0, 5)
-                          .map((log, idx) => (
-                            <div key={idx} className="py-2.5 flex items-center justify-between text-xs gap-3">
-                              <div className="space-y-0.5">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-bold text-slate-900 font-mono">
-                                    UTR: {log.payload?.utr || log.payload?.paymentId || log.eventId}
-                                  </span>
-                                  <span className="bg-emerald-100 text-emerald-800 font-extrabold text-[10px] px-2 py-0.5 rounded-full">
-                                    ₹{log.payload?.amount || '499.00'}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400">
-                                    {new Date(log.processedAt || Date.now()).toLocaleTimeString()}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-slate-600 truncate max-w-md">
-                                  {log.payload?.message || log.payload?.sender || log.payload?.appName || 'Bank SMS / Notification Auto-Captured'}
-                                </p>
-                              </div>
-                              <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0">
-                                Processed & Verified
-                              </span>
-                            </div>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
                 <div className="pt-4 border-t border-slate-100 flex justify-between items-center gap-4">
                   <button
                     type="button"
@@ -6908,97 +6668,6 @@ export default function AdminPanel({
                   <p className="text-[11px] text-slate-500 leading-relaxed">
                     Razorpay enables instant payment verification for QR Code (PhonePe, GPay, Paytm), Credit &amp; Debit Cards, Net Banking, and UPI with auto-order fulfillment.
                   </p>
-                </div>
-
-                {/* Telegram Gateway Status Overview */}
-                <div className="bg-white border border-sky-200 rounded-2xl p-5 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-bold text-sky-950 flex items-center gap-2">
-                      <Send className="w-4 h-4 text-[#229ED9] -rotate-45" />
-                      Telegram Gateway Status
-                    </h4>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      telegramEnabled && telegramBotToken
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                        : telegramEnabled
-                        ? 'bg-sky-100 text-sky-800 border border-sky-200'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}>
-                      {telegramEnabled && telegramBotToken ? 'Connected' : telegramEnabled ? 'Ready (Demo/Stars)' : 'Disabled'}
-                    </span>
-                  </div>
-
-                  <div className="p-4 bg-sky-50/50 border border-sky-100 rounded-xl space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-600">Bot Username</span>
-                      <span className="font-mono bg-sky-100 text-sky-900 px-2 py-0.5 rounded text-[11px] font-bold">
-                        @{telegramBotUsername || 'SoftKeyLicenseBot'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-600">Payment Mode</span>
-                      <span className="font-mono bg-sky-100 text-sky-900 px-2 py-0.5 rounded text-[11px] font-bold">
-                        {telegramCurrency === 'XTR' ? '⭐ Telegram Stars' : '🇮🇳 INR (Rupees)'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-600">Bot Token</span>
-                      <span className="font-mono bg-sky-100 text-sky-900 px-2 py-0.5 rounded text-[11px] font-bold">
-                        {telegramBotToken ? `${telegramBotToken.slice(0, 6)}••••••` : 'Sandbox / In-App'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Customer checkout page se Telegram app me redirect hokar in-app bot invoice se instant license activation ke sath pay kar sakte hain.
-                  </p>
-                </div>
-
-                {/* Live Preview QR Code panel */}
-                <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm text-center space-y-4">
-                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-widest font-mono">
-                    UPI QR Code Live Preview
-                  </h4>
-                  
-                  <div className="w-56 h-56 bg-slate-50 border border-slate-100 rounded-2xl mx-auto flex items-center justify-center overflow-hidden p-2 shadow-inner font-mono text-[10px] text-slate-450">
-                    {upiQrCodeUrl ? (
-                      <img
-                        src={upiQrCodeUrl}
-                        alt="UPI QR Code"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(bankAccountName)}&am=0&cu=INR`}
-                        alt="Default UPI QR Code"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain"
-                      />
-                    )}
-                  </div>
-
-                  <div className="space-y-1 text-xs">
-                    <p className="font-bold text-slate-800">{bankAccountName}</p>
-                    <p className="font-mono text-slate-500 text-[11px]">{upiId}</p>
-                  </div>
-
-                  {upiQrCodeUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUpiQrCodeUrl('');
-                        addNotification('QR Reset', 'Reverted to dynamically generated UPI QR code.', 'info');
-                      }}
-                      className="text-[10px] text-red-600 hover:underline font-semibold"
-                    >
-                      Reset to Autogenerated QR
-                    </button>
-                  ) : (
-                    <p className="text-[10px] text-slate-400">
-                      Using dynamic high-contrast fallback QR generated automatically based on your configured UPI ID.
-                    </p>
-                  )}
                 </div>
 
               </div>

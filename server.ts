@@ -732,6 +732,7 @@ interface NotificationSettings {
   twoFactorTemplateName?: string;
   adminPhone?: string;
   whatsappLanguage?: string;
+  whatsappWebhookVerifyToken?: string;
   whatsappTemplates?: Record<string, string>;
 }
 
@@ -754,6 +755,7 @@ function readNotificationSettings(): NotificationSettings {
     twoFactorTemplateName: "",
     adminPhone: "",
     whatsappLanguage: "en",
+    whatsappWebhookVerifyToken: "veerait_whatsapp_verify_2026",
     whatsappTemplates: {}
   };
 }
@@ -5383,6 +5385,7 @@ app.use(async (req, res, next) => {
           phoneNumberId: settings.phoneNumberId,
           adminPhone: settings.adminPhone || "",
           whatsappLanguage: settings.whatsappLanguage || "en",
+          whatsappWebhookVerifyToken: settings.whatsappWebhookVerifyToken || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || "veerait_whatsapp_verify_2026",
         },
         templates: config.templates,
         defaultTemplates: DEFAULT_TEMPLATES
@@ -5394,7 +5397,7 @@ app.use(async (req, res, next) => {
   });
 
   app.post("/api/admin/whatsapp-settings/save", authenticateJwt, requireAdmin, csrfProtection, async (req, res) => {
-    const { whatsappToken, whatsappBusinessId, phoneNumberId, adminPhone, whatsappLanguage, whatsappTemplates } = req.body;
+    const { whatsappToken, whatsappBusinessId, phoneNumberId, adminPhone, whatsappLanguage, whatsappWebhookVerifyToken, whatsappTemplates } = req.body;
     
     try {
       const settings = await syncNotificationSettingsFromSupabase();
@@ -5413,6 +5416,9 @@ app.use(async (req, res, next) => {
       }
       if (whatsappLanguage !== undefined) {
         settings.whatsappLanguage = whatsappLanguage;
+      }
+      if (whatsappWebhookVerifyToken !== undefined && whatsappWebhookVerifyToken.trim() !== "") {
+        settings.whatsappWebhookVerifyToken = whatsappWebhookVerifyToken.trim();
       }
       
       if (whatsappTemplates !== undefined) {
@@ -5456,8 +5462,11 @@ app.use(async (req, res, next) => {
 
       const data = await response.json();
       if (!response.ok) {
+        const metaDetail = data.error?.error_user_msg
+          ? `${data.error.message} — ${data.error.error_user_msg}`
+          : (data.error?.message || "Failed to fetch templates from Meta API.");
         return res.status(response.status).json({
-          error: data.error?.message || "Failed to fetch templates from Meta API."
+          error: metaDetail
         });
       }
 
@@ -5675,6 +5684,80 @@ app.use(async (req, res, next) => {
     } catch (err: any) {
       console.error("[WHATSAPP-CUSTOM-DISPATCH] Exception:", err);
       return res.status(500).json({ error: `Failed to execute custom dispatch: ${err.message}` });
+    }
+  });
+
+  // 9.6F OFFICIAL META WHATSAPP CLOUD API WEBHOOK (Verification + Delivery/Message Events)
+  app.get("/api/whatsapp/webhook", async (req, res) => {
+    const mode = req.query["hub.mode"];
+    const token = req.query["hub.verify_token"];
+    const challenge = req.query["hub.challenge"];
+
+    try {
+      const settings = await syncNotificationSettingsFromSupabase();
+      const expectedVerifyToken = (
+        settings.whatsappWebhookVerifyToken ||
+        process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
+        "veerait_whatsapp_verify_2026"
+      ).trim();
+
+      if (mode === "subscribe" && token === expectedVerifyToken) {
+        console.log("[META-WHATSAPP-WEBHOOK] Webhook verified successfully by Meta.");
+        return res.status(200).send(challenge);
+      }
+      console.warn("[META-WHATSAPP-WEBHOOK] Verification failed. Token mismatch.");
+      return res.sendStatus(403);
+    } catch (err: any) {
+      console.error("[META-WHATSAPP-WEBHOOK] Verification error:", err);
+      return res.sendStatus(500);
+    }
+  });
+
+  app.post("/api/whatsapp/webhook", async (req, res) => {
+    try {
+      const body = req.body;
+      if (body && body.object === "whatsapp_business_account") {
+        const entries = Array.isArray(body.entry) ? body.entry : [];
+        for (const entry of entries) {
+          const changes = Array.isArray(entry.changes) ? entry.changes : [];
+          for (const change of changes) {
+            const value = change?.value || {};
+            const statuses = Array.isArray(value.statuses) ? value.statuses : [];
+            const messages = Array.isArray(value.messages) ? value.messages : [];
+
+            for (const st of statuses) {
+              console.log(`[META-WHATSAPP-WEBHOOK] Message ${st.id} to ${st.recipient_id}: ${st.status}`);
+              const logs = readWebhooksDb();
+              logs.unshift({
+                eventId: `wa_status_${st.id || Date.now()}`,
+                event: `whatsapp.message.${st.status || "updated"}`,
+                payload: st,
+                processedAt: new Date().toISOString(),
+                status: "processed"
+              });
+              writeWebhooksDb(logs.slice(0, 500));
+            }
+
+            for (const msg of messages) {
+              console.log(`[META-WHATSAPP-WEBHOOK] Inbound message from ${msg.from}:`, msg.text?.body || msg.type);
+              addWhatsAppLog({
+                eventType: "custom_admin_broadcast",
+                templateName: `inbound_${msg.type || "text"}`,
+                recipientPhone: msg.from || "unknown",
+                variables: [msg.text?.body || `[${msg.type || "media"}]`],
+                status: "success",
+                attempts: 1,
+                responsePayload: msg
+              });
+            }
+          }
+        }
+        return res.status(200).send("EVENT_RECEIVED");
+      }
+      return res.sendStatus(404);
+    } catch (err: any) {
+      console.error("[META-WHATSAPP-WEBHOOK] Error processing event:", err);
+      return res.status(200).send("EVENT_RECEIVED");
     }
   });
 
