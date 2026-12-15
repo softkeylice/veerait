@@ -5703,7 +5703,7 @@ app.use(async (req, res, next) => {
 
       if (mode === "subscribe" && token === expectedVerifyToken) {
         console.log("[META-WHATSAPP-WEBHOOK] Webhook verified successfully by Meta.");
-        return res.status(200).send(challenge);
+        return res.status(200).type("text/plain").send(String(challenge ?? ""));
       }
       console.warn("[META-WHATSAPP-WEBHOOK] Verification failed. Token mismatch.");
       return res.sendStatus(403);

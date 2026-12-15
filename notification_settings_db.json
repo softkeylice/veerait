@@ -1,13 +1,28 @@
 {
-  "whatsappToken": "EAALI268eeIIBR9fU7u6RO0iciYr6aH9FRDQx8gtPGDZB4BZBqCyiuZBmeZAeclnkU8HTHDR6PFMEtYnnV4F7lLGsAeIY7SfMbH31vIqZCptrNKZBFrYun45t2Iz7uYnpZBlwtckXNiw1trtgBB6bgr7Kk0U8156knjTP5FMvtXQWV6ZCEd4ohrnbFHtZBZAcP5sABKFQZDZD",
-  "whatsappBusinessId": "2374910749705865",
-  "phoneNumberId": "1229675146889191",
+  "whatsappToken": "EAAUPnZAypJGcBTHJSD7GeG1wk4DNJwvokZACiPJn1zYSP0ult2ReWKZCH1G4QQDEgzZAGTDHmrKVm6tv1COZC9i4LU6qC38EQnc99ZBOzTwmZBd8YwQBBh7zc445cYo9xZC5Sye2Twj9vapb2yZCpvfyDjsJckOL47tZBtzTpR7ASbUxC0TeiIcTutgw1SbaKgZBwZDZD",
+  "whatsappBusinessId": "29918750794404770",
+  "phoneNumberId": "1547618825097126",
   "smtpHost": "smtp.gmail.com",
   "smtpUser": "softkeylice@gmail.com",
   "smtpPassword": "lssm oozb kuow yxvn",
   "twoFactorApiKey": "",
   "twoFactorTemplateName": "",
-  "adminPhone": "9876543210",
+  "adminPhone": "7058706733",
   "whatsappLanguage": "en",
-  "whatsappTemplates": {}
+  "whatsappTemplates": {
+    "login_otp": "softkey_login_otp_v1",
+    "registration": "softkey_welcome_v1",
+    "payment_failed": "softkey_payment_failed_v1",
+    "payment_success": "softkey_payment_success_v1",
+    "shipping_update": "softkey_shipping_update_v1",
+    "low_stock_alerts": "softkey_low_stock_alert_v1",
+    "refund_completed": "softkey_refund_complete_v1",
+    "refund_initiated": "softkey_refund_init_v1",
+    "software_download": "softkey_download_v1",
+    "order_confirmation": "order_confirmation",
+    "license_key_delivery": "softkey_license_delivery_v1",
+    "delivery_confirmation": "softkey_delivery_confirm_v1",
+    "custom_admin_broadcast": "order_confirmation",
+    "new_order_notifications": "softkey_new_order_notify_v1"
+  }
 }
