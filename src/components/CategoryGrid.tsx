@@ -112,16 +112,6 @@ export const BRAND_CATEGORIES: BrandCategory[] = [
     )
   },
   {
-    name: 'Anti Fraud',
-    slug: 'anti-fraud',
-    logo: (
-      <svg className="w-12 h-12 sm:w-16 sm:h-16 flex-shrink-0" viewBox="0 0 24 24" fill="none">
-        <rect x="2" y="2" width="20" height="20" rx="5" fill="#1A1A1A" />
-        <path d="M12 5L18 7.5V12C18 15.5 15.5 18.5 12 19.5C8.5 18.5 6 15.5 6 12V7.5L12 5ZM11 8H13V13H11V8ZM11 14H13V16H11V14Z" fill="#D32F2F" />
-      </svg>
-    )
-  },
-  {
     name: 'K7 KEYS',
     slug: 'k7-keys',
     logo: (

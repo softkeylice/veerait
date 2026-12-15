@@ -511,7 +511,7 @@ export default function CustomerHeader({
                 {BRAND_CATEGORIES.filter(cat => [
                   'super-saver-combo', 'windows', 'office', 'ms-projects', 
                   'windows-server', 'ms-visio', 'ms-visual-studio', 
-                  'net-protector', 'quick-heal', 'anti-fraud', 'k7-keys'
+                  'net-protector', 'quick-heal', 'k7-keys'
                 ].includes(cat.slug)).map((category) => {
                   const isActive = selectedSubcategory === category.name;
                   return (

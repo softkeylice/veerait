@@ -1860,7 +1860,7 @@ export default function CustomerWebsite({
       );
     }
 
-    if (normalized.includes('antivirus') || normalized.includes('security') || normalized.includes('protection') || normalized.includes('cyber') || ['quick heal', 'net protector', 'guardian', 'kaspersky', 'eset', 'mcafee', 'k7 keys', 'anti fraud'].includes(normalized)) {
+    if (normalized.includes('antivirus') || normalized.includes('security') || normalized.includes('protection') || normalized.includes('cyber') || ['quick heal', 'net protector', 'guardian', 'kaspersky', 'eset', 'mcafee', 'k7 keys'].includes(normalized)) {
       return (
         <div className="relative w-full overflow-hidden bg-gradient-to-br from-[#021311] via-[#093530] to-[#00a294] py-10 px-6 sm:px-10 rounded-[32px] border border-teal-900/40 shadow-xl mb-10 text-white" id="cybersecurity-category-banner">
           <div className="absolute right-0 top-0 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />

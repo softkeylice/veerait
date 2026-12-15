@@ -893,29 +893,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     ]
   },
   {
-    id: 'sw-antifraud',
-    name: 'Anti Fraud Cyber Security Suite 1 User 1 Year',
-    description: 'Stop identity fraud and financial phishing. Premier anti-fraud tracking suite.',
-    longDescription: 'Deploy advanced real-time warning systems to monitor active logins, dark web leaks, and credit card trackers. Prevent cyber scammers from hijacking your private details.',
-    category: 'software',
-    brandCategory: 'Anti Fraud',
-    price: 1199.00,
-    originalPrice: 2999.00,
-    image: 'https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&q=80&w=600',
-    rating: 4.75,
-    reviewsCount: 115,
-    stock: 75,
-    specs: {
-      'License Term': '1 Year Term',
-      'Devices': '1 PC / Mac'
-    },
-    features: [
-      'Real-time Phishing Detection Filters',
-      'Dark Web Password Scan Checks',
-      'Automatic IP Secure Privacy VPN'
-    ]
-  },
-  {
     id: 'sw-k7',
     name: 'K7 Total Security 1 User 1 Year Key',
     description: 'Ultra-fast and low memory overhead antivirus protection key.',

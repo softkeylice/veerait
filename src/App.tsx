@@ -300,7 +300,7 @@ export default function App() {
     const saved = localStorage.getItem('supabase_products');
     if (saved) {
       try {
-        const parsed = (JSON.parse(saved) as Product[]).filter(item => item.id !== 'test-upi-1rs');
+        const parsed = (JSON.parse(saved) as Product[]).filter(item => item.id !== 'test-upi-1rs' && item.id !== 'sw-antifraud');
         const mapped = parsed.map(item => {
           if (item.id === 'sw-win11pro') {
             return { ...item, price: 1.00 };
@@ -1024,7 +1024,7 @@ export default function App() {
 
           // Merge any newly defined INITIAL_PRODUCTS in code that aren't in Supabase yet
           const mappedWithPrices = mappedProducts
-            .filter(p => p.id !== 'test-upi-1rs')
+            .filter(p => p.id !== 'test-upi-1rs' && p.id !== 'sw-antifraud')
             .map(p => {
               if (p.id === 'sw-win11pro') {
                 return { ...p, price: 1.00 };
