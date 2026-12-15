@@ -6733,7 +6733,7 @@ export default function CustomerWebsite({
                     All trademarks, logos, and product images are the property of their respective owners and are used for identification and reference purposes only.
                   </p>
                   <p className="text-slate-400 font-semibold pt-0.5">
-                    © 2026 Shree Hira Computer & Communication. All Rights Reserved.
+                    © 2026 Veera Computers. All Rights Reserved.
                   </p>
                 </div>
 
@@ -7588,7 +7588,7 @@ export default function CustomerWebsite({
                   {footerModalType === 'contact' && <MessageSquare className="w-5 h-5" />}
                 </div>
                 <h3 className="text-base font-extrabold text-white">
-                  {footerModalType === 'about' && 'About Shree Hira Computer'}
+                  {footerModalType === 'about' && 'About Veera Computers'}
                   {footerModalType === 'privacy' && 'Privacy Policy'}
                   {footerModalType === 'shipping' && 'Shipping & Return Policy'}
                   {footerModalType === 'terms' && 'T&C and Disclaimer'}
