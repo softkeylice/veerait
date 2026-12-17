@@ -4,12 +4,10 @@
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
-  
-  # Forward API requests to Node.js backend if reverse proxy is active
-  <IfModule mod_proxy.c>
-    RewriteCond %{REQUEST_URI} ^/api/ [NC]
-    RewriteRule ^api/(.*)$ http://127.0.0.1:3000/api/$1 [P,L]
-  </IfModule>
+
+  # Pass API routes directly through to the Node.js backend without rewriting to index.html
+  RewriteCond %{REQUEST_URI} ^/api/ [NC]
+  RewriteRule ^ - [L]
 
   # Do not rewrite real files or directories
   RewriteCond %{REQUEST_FILENAME} !-f
@@ -45,6 +43,5 @@
 # Security Headers
 <IfModule mod_headers.c>
   Header set X-Content-Type-Options "nosniff"
-  Header set X-Frame-Options "SAMEORIGIN"
   Header set X-XSS-Protection "1; mode=block"
 </IfModule>

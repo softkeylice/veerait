@@ -4,6 +4,67 @@
     "templateName": "softkey_login_otp_v1",
     "recipientPhone": "919876543210",
     "variables": [
+      "929284"
+    ],
+    "status": "success",
+    "attempts": 1,
+    "requestPayload": {
+      "messaging_product": "whatsapp",
+      "recipient_type": "individual",
+      "to": "919876543210",
+      "type": "template",
+      "template": {
+        "name": "softkey_login_otp_v1",
+        "language": {
+          "code": "en"
+        },
+        "components": [
+          {
+            "type": "body",
+            "parameters": [
+              {
+                "type": "text",
+                "text": "929284"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "sub_type": "url",
+            "index": "0",
+            "parameters": [
+              {
+                "type": "text",
+                "text": "929284"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "id": "85511108-362f-4cb2-a597-37b88b3a4185",
+    "timestamp": "2026-12-17T08:16:10.352Z",
+    "responsePayload": {
+      "messaging_product": "whatsapp",
+      "contacts": [
+        {
+          "input": "919876543210",
+          "wa_id": "919876543210"
+        }
+      ],
+      "messages": [
+        {
+          "id": "wamid.HBgMOTE5ODc2NTQzMjEwFQIAERgSNURFNjY4NTg4NzE2NjdEOEQ4AA==",
+          "message_status": "accepted"
+        }
+      ]
+    }
+  },
+  {
+    "eventType": "login_otp",
+    "templateName": "softkey_login_otp_v1",
+    "recipientPhone": "919876543210",
+    "variables": [
       "699350"
     ],
     "status": "success",

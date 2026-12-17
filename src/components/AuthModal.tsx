@@ -249,6 +249,11 @@ export default function AuthModal({
         return false;
       }
 
+      if (!serverResponded && typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+        addNotification('OTP Server Unreachable', 'Could not reach the WhatsApp OTP server. Please check server/proxy status and try again.', 'error');
+        return false;
+      }
+
       if (isLiveDelivery) {
         sessionStorage.removeItem('customer_signup_otp');
         setSignupSessionId(sessId);
@@ -769,6 +774,11 @@ export default function AuthModal({
 
       if (serverResponded && serverError) {
         addNotification('OTP Dispatch Failed', serverError, 'error');
+        return;
+      }
+
+      if (!serverResponded && typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+        addNotification('OTP Server Unreachable', 'Could not reach the WhatsApp OTP server. Please check server/proxy status and try again.', 'error');
         return;
       }
 

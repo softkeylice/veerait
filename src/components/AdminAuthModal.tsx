@@ -401,6 +401,11 @@ export default function AdminAuthModal({
         return;
       }
 
+      if (!serverResponded && typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+        addNotification('OTP Server Unreachable', 'Could not reach the Admin OTP server. Please check server/proxy status and try again.', 'error');
+        return;
+      }
+
       if (isLiveDelivery) {
         sessionStorage.removeItem('admin_login_otp');
         setOtpDeliveryMode('live');
