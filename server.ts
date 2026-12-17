@@ -21,6 +21,7 @@ import {
   formatPhoneNumber,
   getTemplatesFromCache
 } from "./src/lib/whatsapp";
+import { isDummyOrTestOrder } from "./src/utils/salesFilter";
 
 const supabaseUrl = process.env.SUPABASE_URL || "";
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -5256,6 +5257,18 @@ app.use(async (req, res, next) => {
           message: `Payment of ₹${payment.amount} verified via ${appName}. Order fulfilled and digital license delivered to WhatsApp!`
         });
       } else {
+        if (source === "TEST_SIMULATION" || payload.isTest) {
+          await logWebhookEvent(eventId, "upi.payment.test_simulation", payload, "processed");
+          return res.status(200).json({
+            success: true,
+            status: "TEST_SIMULATED",
+            orderId: orderId || `TEST_SIM_${Date.now()}`,
+            utr,
+            amount: parsedAmount,
+            message: `Webhook parser verified ₹${parsedAmount} (UTR: ${utr}) cleanly in test mode — no dummy order added to real sales.`
+          });
+        }
+
         // Standalone Direct / Unmatched: Auto-match product by price and send instant license via WhatsApp
         const directOrderId = orderId || `UPI_DIR_${Date.now().toString().slice(-6)}`;
         console.warn(`[UPI WEBHOOK AUTO-DISPATCH] Processing direct payment for Amount: ₹${parsedAmount}, UTR: ${utr}`);
@@ -6201,6 +6214,127 @@ app.use(async (req, res, next) => {
     } catch (err: any) {
       console.error("[SHIPPING-UPDATE-API] Error:", err);
       return res.status(500).json({ error: err.message || "Failed to update shipping status." });
+    }
+  });
+
+  // Purge dummy, simulated, test, unpaid, or old pre-launch test orders from Supabase & local payments DB
+  app.post("/api/admin/orders/purge-dummy", authenticateJwt, requireAdmin, csrfProtection, async (req: any, res: any) => {
+    const { mode = "dummy_only", beforeDate } = req.body || {};
+    const cutoffIso = typeof beforeDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(beforeDate) ? beforeDate : "";
+
+    try {
+      const payments = await syncPaymentsFromSupabase();
+      const targetOrderIds = new Set<string>();
+
+      // 1. Identify targets in payments DB
+      for (const p of payments) {
+        const createdDay = (p.createdAt || "").slice(0, 10);
+        const isOldBeforeCutoff = mode === "before_date" && cutoffIso && createdDay && createdDay < cutoffIso;
+        const isDummy = isDummyOrTestOrder({
+          id: p.orderId,
+          paymentId: p.paymentId,
+          paymentStatus: p.status,
+          customerEmail: p.customerEmail,
+          total: p.amount,
+          createdAt: p.createdAt,
+        });
+        const isUnpaid = p.status !== "paid";
+        if (isDummy || isUnpaid || isOldBeforeCutoff) {
+          if (p.orderId) targetOrderIds.add(p.orderId);
+        }
+      }
+
+      // 2. Also inspect Supabase orders table so historical dummy/test orders not in payments_db are cleaned
+      if (isSupabaseConfigured && supabaseServer) {
+        const { data: sbOrders } = await supabaseServer
+          .from("orders")
+          .select("id, payment_id, payment_status, customer_email, total, created_at");
+
+        if (Array.isArray(sbOrders)) {
+          for (const o of sbOrders) {
+            const createdDay = (o.created_at || "").slice(0, 10);
+            const isOldBeforeCutoff = mode === "before_date" && cutoffIso && createdDay && createdDay < cutoffIso;
+            const isDummy = isDummyOrTestOrder({
+              id: o.id,
+              paymentId: o.payment_id,
+              paymentStatus: o.payment_status,
+              customerEmail: o.customer_email,
+              total: Number(o.total || 0),
+              createdAt: o.created_at,
+            });
+            const isFailedOrCreated = o.payment_status === "failed" || o.payment_status === "created";
+            if (isDummy || isFailedOrCreated || isOldBeforeCutoff) {
+              if (o.id) targetOrderIds.add(o.id);
+            }
+          }
+        }
+
+        const idsToDelete = Array.from(targetOrderIds);
+        if (idsToDelete.length > 0) {
+          // Delete in batches of 100
+          for (let i = 0; i < idsToDelete.length; i += 100) {
+            const batch = idsToDelete.slice(i, i + 100);
+            await supabaseServer.from("order_items").delete().in("order_id", batch);
+            await supabaseServer.from("payments").delete().in("order_id", batch);
+            await supabaseServer.from("orders").delete().in("id", batch);
+          }
+        }
+      }
+
+      // 3. Remove from local payments_db + Supabase settings payments_db
+      const remainingPayments = payments.filter(p => !targetOrderIds.has(p.orderId));
+      writePaymentsDb(remainingPayments);
+      await savePaymentsToSupabase(remainingPayments);
+
+      for (const oid of targetOrderIds) {
+        fulfilledOrdersCache.delete(oid);
+        dispatchedOrderNotifications.delete(oid);
+      }
+
+      return res.json({
+        success: true,
+        removedCount: targetOrderIds.size,
+        removedOrderIds: Array.from(targetOrderIds),
+        message: `Cleaned ${targetOrderIds.size} dummy/test order(s) from database.`
+      });
+    } catch (err: any) {
+      console.error("[PURGE-DUMMY-ORDERS] Error:", err);
+      return res.status(500).json({ error: err.message || "Failed to purge dummy orders." });
+    }
+  });
+
+  // Delete a specific order from Supabase & local payments DB
+  app.delete("/api/admin/orders/:id", authenticateJwt, requireAdmin, csrfProtection, async (req: any, res: any) => {
+    const orderId = String(req.params.id || "").trim();
+    if (!orderId) {
+      return res.status(400).json({ error: "Order ID is required." });
+    }
+
+    try {
+      if (isSupabaseConfigured && supabaseServer) {
+        await supabaseServer.from("order_items").delete().eq("order_id", orderId);
+        await supabaseServer.from("payments").delete().eq("order_id", orderId);
+        await supabaseServer.from("orders").delete().eq("id", orderId);
+      }
+
+      const payments = await syncPaymentsFromSupabase();
+      const remaining = payments.filter(p => p.orderId !== orderId);
+      if (remaining.length !== payments.length) {
+        writePaymentsDb(remaining);
+        await savePaymentsToSupabase(remaining);
+      }
+
+      fulfilledOrdersCache.delete(orderId);
+      dispatchedOrderNotifications.delete(orderId);
+
+      return res.json({
+        success: true,
+        removedOrderId: orderId,
+        message: `Order ${orderId} deleted from database.`
+      });
+    } catch (err: any) {
+      console.error("[DELETE-ORDER] Error:", err);
+      return res.status(500).json({ error: err.message || "Failed to delete order." });
     }
   });
 

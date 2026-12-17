@@ -9,6 +9,7 @@ import { Product, Order, Coupon, PromoBanner, LicenseKey, CategoryType, LicenseH
 import readXlsxFile from 'read-excel-file/browser';
 import ImageUploader from './ImageUploader';
 import VeeraitLogo from './VeeraitLogo';
+import { isDummyOrTestOrder, isRealPaidSale } from '../utils/salesFilter';
 
 interface AdminPanelProps {
   products: Product[];
@@ -250,11 +251,13 @@ export default function AdminPanel({
     'Email Node SMTP: SSL connection handshake achieved with mailserver.'
   ]);
 
-  // Order timeline edit helper
+  // Order timeline & real-sales cleanup helpers
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [selectedCourier, setSelectedCourier] = useState('BlueDart Express');
   const [selectedTrackingId, setSelectedTrackingId] = useState('');
   const [selectedShippingStatus, setSelectedShippingStatus] = useState<Order['shippingStatus']>('pending');
+  const [ordersFilterMode, setOrdersFilterMode] = useState<'real' | 'all'>('real');
+  const [isPurgingDummyOrders, setIsPurgingDummyOrders] = useState(false);
 
   // --- Software License Key Management System States & Logic ---
   const [importMethodTab, setImportMethodTab] = useState<'single' | 'csv' | 'excel'>('single');
@@ -416,7 +419,10 @@ export default function AdminPanel({
         if (data.razorpay) {
           setRazorpayKeyId(data.razorpay.keyId || '');
           setRazorpayConfigured(data.razorpay.configured || false);
-          if (data.razorpay.mode) setRazorpayMode(data.razorpay.mode);
+          if (data.razorpay.mode) {
+            setRazorpayMode(data.razorpay.mode);
+            setSandboxMode(data.razorpay.mode === 'test' && data.razorpay.enabled !== false);
+          }
           if (data.razorpay.enabled !== undefined) setRazorpayEnabled(data.razorpay.enabled);
         }
         if (data.settings?.razorpayKeySecret) {
@@ -1541,9 +1547,11 @@ export default function AdminPanel({
     addNotification('Key Deleted', `License key was successfully deleted from the pool.`, 'success');
   };
 
-  // Calculations
-  const grossRevenue = orders.reduce((sum, order) => sum + (order.paymentStatus === 'paid' ? order.total : 0), 0);
-  const totalOrdersCount = orders.length;
+  // Real Paid Sales Calculations (exclude dummy, simulated, test, and unpaid orders)
+  const realPaidOrders = orders.filter(isRealPaidSale);
+  const dummyOrTestOrdersCount = orders.filter(o => isDummyOrTestOrder(o) || o.paymentStatus !== 'paid').length;
+  const grossRevenue = realPaidOrders.reduce((sum, order) => sum + Number(order.total || 0), 0);
+  const totalOrdersCount = realPaidOrders.length;
   const lowStockProducts = products.filter(p => p.stock <= 5);
   const availableKeysCount = licenseKeys.filter(k => k.status === 'available').length;
 
@@ -2279,8 +2287,8 @@ export default function AdminPanel({
     }
   };
 
-  // Unified dashboard calculation & states helper:
-  const uniqueCustomerEmails = Array.from(new Set(orders.map(o => o.customerEmail.toLowerCase().trim()).filter(Boolean)));
+  // Unified dashboard calculation & states helper (Real Paid Sales Only):
+  const uniqueCustomerEmails = Array.from(new Set(realPaidOrders.map(o => (o.customerEmail || '').toLowerCase().trim()).filter(Boolean)));
   const totalCustomersCount = uniqueCustomerEmails.length;
 
   const categoriesList = categories;
@@ -2297,20 +2305,81 @@ export default function AdminPanel({
   const [storePhone, setStorePhone] = useState('+91 80 4123 5678');
   const [storeCurrency, setStoreCurrency] = useState('INR (₹)');
   const [lowStockThreshold, setLowStockThreshold] = useState(5);
-  const [sandboxMode, setSandboxMode] = useState(true);
+  const [sandboxMode, setSandboxMode] = useState(false);
   const [isSavingGeneralSettings, setIsSavingGeneralSettings] = useState(false);
 
-  // --- REPORTS DATA CALCULATION ---
+  const handlePurgeDummyOrders = async (mode: 'dummy_only' | 'before_date' = 'dummy_only', beforeDate?: string) => {
+    const confirmMsg = mode === 'before_date' && beforeDate
+      ? `Delete all test/historical orders before ${beforeDate} from Supabase and server logs? This cannot be undone.`
+      : 'Permanently delete all dummy, simulated, test, and unpaid orders from Supabase and server logs?';
+    if (!window.confirm(confirmMsg)) return;
+
+    setIsPurgingDummyOrders(true);
+    try {
+      const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+      const csrfToken = document.cookie.split('; ').find(r => r.startsWith('csrf_token='))?.split('=')[1] || '';
+      const res = await fetch('/api/admin/orders/purge-dummy', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'X-CSRF-Token': csrfToken,
+        },
+        body: JSON.stringify({ mode, beforeDate }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to purge dummy orders.');
+      }
+
+      const removedSet = new Set<string>(data.removedOrderIds || []);
+      setOrders(prev => prev.filter(o => {
+        if (removedSet.has(o.id)) return false;
+        if (isDummyOrTestOrder(o) || o.paymentStatus === 'failed') return false;
+        if (mode === 'before_date' && beforeDate && (o.createdAt || '').slice(0, 10) < beforeDate) return false;
+        return true;
+      }));
+
+      addNotification('Sales Data Cleaned', data.message || `Removed ${removedSet.size} dummy/test order(s).`, 'success');
+    } catch (err: any) {
+      addNotification('Cleanup Failed', err.message || 'Could not clean dummy orders.', 'error');
+    } finally {
+      setIsPurgingDummyOrders(false);
+    }
+  };
+
+  const handleDeleteSingleOrder = async (orderId: string) => {
+    if (!window.confirm(`Delete order ${orderId} permanently from database?`)) return;
+    try {
+      const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+      const csrfToken = document.cookie.split('; ').find(r => r.startsWith('csrf_token='))?.split('=')[1] || '';
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'X-CSRF-Token': csrfToken,
+        },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to delete order.');
+      }
+      setOrders(prev => prev.filter(o => o.id !== orderId));
+      addNotification('Order Deleted', `Order ${orderId} removed permanently.`, 'success');
+    } catch (err: any) {
+      addNotification('Delete Failed', err.message || 'Could not delete order.', 'error');
+    }
+  };
+
+  // --- REPORTS DATA CALCULATION (REAL VERIFIED PAID SALES ONLY) ---
   // Daily Sales Report
   const dailySalesMap: { [date: string]: { revenue: number; orders: number; itemsSold: number } } = {};
-  orders.forEach(o => {
+  realPaidOrders.forEach(o => {
     const date = o.createdAt ? o.createdAt.split('T')[0] : 'Unknown';
     if (!dailySalesMap[date]) {
       dailySalesMap[date] = { revenue: 0, orders: 0, itemsSold: 0 };
     }
-    if (o.paymentStatus === 'paid') {
-      dailySalesMap[date].revenue += o.total;
-    }
+    dailySalesMap[date].revenue += Number(o.total || 0);
     dailySalesMap[date].orders += 1;
     dailySalesMap[date].itemsSold += o.items.reduce((sum, item) => sum + item.quantity, 0);
   });
@@ -2321,15 +2390,13 @@ export default function AdminPanel({
 
   // Monthly Sales Report
   const monthlySalesMap: { [month: string]: { revenue: number; orders: number; itemsSold: number } } = {};
-  orders.forEach(o => {
+  realPaidOrders.forEach(o => {
     const date = o.createdAt ? o.createdAt.split('T')[0] : 'Unknown';
     const month = date !== 'Unknown' ? date.substring(0, 7) : 'Unknown';
     if (!monthlySalesMap[month]) {
       monthlySalesMap[month] = { revenue: 0, orders: 0, itemsSold: 0 };
     }
-    if (o.paymentStatus === 'paid') {
-      monthlySalesMap[month].revenue += o.total;
-    }
+    monthlySalesMap[month].revenue += Number(o.total || 0);
     monthlySalesMap[month].orders += 1;
     monthlySalesMap[month].itemsSold += o.items.reduce((sum, item) => sum + item.quantity, 0);
   });
@@ -2338,17 +2405,20 @@ export default function AdminPanel({
     ...data
   })).sort((a, b) => b.month.localeCompare(a.month));
 
-  // Product Wise Sales Report
+  // Product Wise Sales Report (apportioned actual paid revenue)
   const productSalesMap: { [productName: string]: { revenue: number; quantity: number; category: string } } = {};
-  orders.forEach(o => {
+  realPaidOrders.forEach(o => {
+    const itemsTotalBase = o.items.reduce((sum, it) => sum + (Number(it.product?.price || 0) * (it.quantity || 1)), 0);
+    const orderPaidTotal = Number(o.total || 0);
     o.items.forEach(item => {
       const pName = item.product.name;
       if (!productSalesMap[pName]) {
         productSalesMap[pName] = { revenue: 0, quantity: 0, category: item.product.category };
       }
-      if (o.paymentStatus === 'paid') {
-        productSalesMap[pName].revenue += item.product.price * item.quantity;
-      }
+      const lineShare = o.items.length === 1
+        ? orderPaidTotal
+        : (itemsTotalBase > 0 ? orderPaidTotal * ((Number(item.product?.price || 0) * (item.quantity || 1)) / itemsTotalBase) : 0);
+      productSalesMap[pName].revenue += lineShare;
       productSalesMap[pName].quantity += item.quantity;
     });
   });
@@ -2359,7 +2429,7 @@ export default function AdminPanel({
 
   // License Key Sales Report
   const licenseKeySalesList = licenseKeys.filter(k => k.status === 'sold' || k.status === 'assigned').map(k => {
-    const order = orders.find(o => o.id === k.assignedOrderId);
+    const order = realPaidOrders.find(o => o.id === k.assignedOrderId) || orders.find(o => o.id === k.assignedOrderId);
     return {
       key: k.key,
       productName: k.productName,
@@ -2369,9 +2439,9 @@ export default function AdminPanel({
     };
   }).sort((a, b) => b.assignedAt.localeCompare(a.assignedAt));
 
-  // Coupon Usage Report
+  // Coupon Usage Report (real paid orders only)
   const couponUsageMap: { [code: string]: { count: number; totalDiscount: number } } = {};
-  orders.forEach(o => {
+  realPaidOrders.forEach(o => {
     if (o.couponCode) {
       const code = o.couponCode.toUpperCase().trim();
       if (!couponUsageMap[code]) {
@@ -2393,22 +2463,14 @@ export default function AdminPanel({
     };
   }).sort((a, b) => b.count - a.count);
 
-  // Last 7 days chart fallback data
-  const last7Days = [...dailySalesList].reverse().slice(-7);
-  const chartData = last7Days.length >= 3 ? last7Days.map(item => ({
-    date: item.date.substring(5), // MM-DD
+  // Real-only Last 7 days chart data (NO dummy fallback!)
+  const last7Days = [...dailySalesList].slice(0, 7).reverse();
+  const chartData = last7Days.map(item => ({
+    date: item.date.length >= 10 ? item.date.substring(5) : item.date,
     revenue: item.revenue,
     orders: item.orders,
     itemsSold: item.itemsSold
-  })) : [
-    { date: '06-20', revenue: 450, orders: 3, itemsSold: 5 },
-    { date: '06-21', revenue: 780, orders: 4, itemsSold: 8 },
-    { date: '06-22', revenue: 510, orders: 2, itemsSold: 4 },
-    { date: '06-23', revenue: 990, orders: 6, itemsSold: 11 },
-    { date: '06-24', revenue: 1250, orders: 8, itemsSold: 14 },
-    { date: '06-25', revenue: 850, orders: 5, itemsSold: 9 },
-    { date: '06-26', revenue: grossRevenue > 0 ? grossRevenue : 1100, orders: totalOrdersCount > 0 ? totalOrdersCount : 7, itemsSold: 12 }
-  ];
+  }));
 
   // Handler for adding dynamic category row
   const handleAddCategorySubmit = (e: React.FormEvent) => {
@@ -2682,9 +2744,9 @@ export default function AdminPanel({
                 <div className="p-3 bg-blue-50 text-blue-600 w-fit rounded-xl mb-4">
                   <ShoppingCart className="w-5 h-5" />
                 </div>
-                <p className="text-xs text-slate-500 uppercase font-bold">Total Orders</p>
+                <p className="text-xs text-slate-500 uppercase font-bold">Total Real Orders</p>
                 <h4 className="text-2xl font-extrabold text-slate-950 mt-1 font-mono">{totalOrdersCount}</h4>
-                <p className="text-[10px] text-blue-650 mt-2">● Checked out via simulated Razorpay</p>
+                <p className="text-[10px] text-blue-650 mt-2">● Verified paid sales only</p>
               </div>
 
               <div className="bg-white border border-slate-200 p-6 rounded-2xl relative overflow-hidden shadow-sm">
@@ -2693,7 +2755,7 @@ export default function AdminPanel({
                 </div>
                 <p className="text-xs text-slate-500 uppercase font-bold">Customers</p>
                 <h4 className="text-2xl font-extrabold text-slate-950 mt-1 font-mono">{totalCustomersCount}</h4>
-                <p className="text-[10px] text-slate-500 mt-2">● Unique retail store buyers</p>
+                <p className="text-[10px] text-slate-500 mt-2">● Unique verified buyers</p>
               </div>
 
               <div className="bg-white border border-slate-200 p-6 rounded-2xl relative overflow-hidden shadow-sm">
@@ -2707,9 +2769,21 @@ export default function AdminPanel({
 
             </div>
 
-            {/* Sub-grid of recent orders list */}
+            {/* Sub-grid of recent real orders list */}
             <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-              <h4 className="text-sm font-bold text-slate-900 mb-4">Live Transaction Audit Stream</h4>
+              <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+                <h4 className="text-sm font-bold text-slate-900">Real Sales Transaction Stream ({realPaidOrders.length})</h4>
+                {dummyOrTestOrdersCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={isPurgingDummyOrders}
+                    onClick={() => handlePurgeDummyOrders('dummy_only')}
+                    className="px-3 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    {isPurgingDummyOrders ? 'Cleaning...' : `Purge ${dummyOrTestOrdersCount} Dummy/Test Orders`}
+                  </button>
+                )}
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
@@ -2723,7 +2797,7 @@ export default function AdminPanel({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {orders.map(order => (
+                    {realPaidOrders.map(order => (
                       <tr key={order.id} className="hover:bg-slate-50 text-slate-650">
                         <td className="py-3 font-mono text-blue-600 font-bold">{order.id}</td>
                         <td className="py-3 pr-4">
@@ -2746,10 +2820,10 @@ export default function AdminPanel({
                         </td>
                       </tr>
                     ))}
-                    {orders.length === 0 && (
+                    {realPaidOrders.length === 0 && (
                       <tr>
                         <td colSpan={6} className="py-8 text-center text-slate-450">
-                          No transactions completed yet.
+                          No real paid sales recorded yet.
                         </td>
                       </tr>
                     )}
@@ -2768,6 +2842,11 @@ export default function AdminPanel({
                   <span className="px-2 py-0.5 bg-blue-50 text-blue-600 border border-blue-100 rounded text-[10px] font-bold">Daily Volume</span>
                 </div>
                 <div className="h-56 w-full flex items-end justify-between px-2 pt-4">
+                  {chartData.length === 0 ? (
+                    <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
+                      No real paid sales data yet.
+                    </div>
+                  ) : (
                   <svg className="w-full h-full" viewBox="0 0 300 150">
                     <line x1="20" y1="20" x2="290" y2="20" stroke="#f1f5f9" strokeWidth="1" />
                     <line x1="20" y1="60" x2="290" y2="60" stroke="#f1f5f9" strokeWidth="1" />
@@ -2778,7 +2857,7 @@ export default function AdminPanel({
                       const maxSold = Math.max(...chartData.map(d => d.itemsSold), 1);
                       return chartData.map((d, i) => {
                         const colWidth = 20;
-                        const colGap = (250 / chartData.length);
+                        const colGap = (250 / Math.max(chartData.length, 1));
                         const x = 30 + i * colGap;
                         const barHeight = (d.itemsSold / maxSold) * 95;
                         const y = 130 - barHeight;
@@ -2816,6 +2895,7 @@ export default function AdminPanel({
                       });
                     })()}
                   </svg>
+                  )}
                 </div>
               </div>
 
@@ -2826,6 +2906,11 @@ export default function AdminPanel({
                   <span className="px-2 py-0.5 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded text-[10px] font-bold">Trend</span>
                 </div>
                 <div className="h-56 w-full flex items-end justify-between px-2 pt-4">
+                  {chartData.length === 0 ? (
+                    <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
+                      No real paid revenue data yet.
+                    </div>
+                  ) : (
                   <svg className="w-full h-full" viewBox="0 0 300 150">
                     <line x1="20" y1="20" x2="290" y2="20" stroke="#f1f5f9" strokeWidth="1" />
                     <line x1="20" y1="60" x2="290" y2="60" stroke="#f1f5f9" strokeWidth="1" />
@@ -2835,7 +2920,7 @@ export default function AdminPanel({
                     {(() => {
                       const maxRev = Math.max(...chartData.map(d => d.revenue), 1);
                       const points = chartData.map((d, i) => {
-                        const colGap = (250 / chartData.length);
+                        const colGap = (250 / Math.max(chartData.length, 1));
                         const x = 30 + i * colGap + 10;
                         const y = 130 - (d.revenue / maxRev) * 95;
                         return { x, y, val: d.revenue, date: d.date };
@@ -2892,6 +2977,7 @@ export default function AdminPanel({
                       );
                     })()}
                   </svg>
+                  )}
                 </div>
               </div>
 
@@ -2902,6 +2988,11 @@ export default function AdminPanel({
                   <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 border border-indigo-100 rounded text-[10px] font-bold">Velocity</span>
                 </div>
                 <div className="h-56 w-full flex items-end justify-between px-2 pt-4">
+                  {chartData.length === 0 ? (
+                    <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
+                      No real order velocity data yet.
+                    </div>
+                  ) : (
                   <svg className="w-full h-full" viewBox="0 0 300 150">
                     <line x1="20" y1="20" x2="290" y2="20" stroke="#f1f5f9" strokeWidth="1" />
                     <line x1="20" y1="60" x2="290" y2="60" stroke="#f1f5f9" strokeWidth="1" />
@@ -2911,7 +3002,7 @@ export default function AdminPanel({
                     {(() => {
                       const maxOrders = Math.max(...chartData.map(d => d.orders), 1);
                       const points = chartData.map((d, i) => {
-                        const colGap = (250 / chartData.length);
+                        const colGap = (250 / Math.max(chartData.length, 1));
                         const x = 30 + i * colGap + 10;
                         const y = 130 - (d.orders / maxOrders) * 95;
                         return { x, y, val: d.orders, date: d.date };
@@ -2957,6 +3048,7 @@ export default function AdminPanel({
                       );
                     })()}
                   </svg>
+                  )}
                 </div>
               </div>
 
@@ -4772,13 +4864,44 @@ export default function AdminPanel({
           <div className="space-y-8 animate-in fade-in duration-150" id="orders-tab">
             
             <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
-              <h3 className="text-base font-bold text-slate-900 mb-2">Customer Order Deliveries Shipping Timelines</h3>
-              <p className="text-xs text-slate-500 mb-6">Supervise waybills, logistics statuses and trigger 2Factor API status dispatches.</p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Customer Order Deliveries & Real Sales</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Supervise verified orders, shipping statuses, and clean out test/dummy entries.</p>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setOrdersFilterMode('real')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${ordersFilterMode === 'real' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                  >
+                    Real Orders ({orders.filter(o => !isDummyOrTestOrder(o)).length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrdersFilterMode('all')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${ordersFilterMode === 'all' ? 'bg-slate-800 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                  >
+                    All ({orders.length})
+                  </button>
+                  {dummyOrTestOrdersCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={isPurgingDummyOrders}
+                      onClick={() => handlePurgeDummyOrders('dummy_only')}
+                      className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      {isPurgingDummyOrders ? 'Purging...' : `Purge ${dummyOrTestOrdersCount} Dummy/Test`}
+                    </button>
+                  )}
+                </div>
+              </div>
               
               <div className="grid grid-cols-1 gap-4">
-                {orders.map(order => {
+                {orders.filter(o => ordersFilterMode === 'all' || !isDummyOrTestOrder(o)).map(order => {
                   const isEditingThis = editingOrderId === order.id;
                   const isHardware = order.items.some(it => it.product.category === 'hardware');
+                  const isDummyOrder = isDummyOrTestOrder(order);
                   
                   return (
                     <div key={order.id} className={`p-5 border rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-sm transition-all ${
@@ -4795,12 +4918,17 @@ export default function AdminPanel({
                             </span>
                           ) : (
                             <span className="bg-emerald-100 border border-emerald-200 text-emerald-800 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider font-mono">
-                              PAID
+                              {order.paymentStatus.toUpperCase()}
+                            </span>
+                          )}
+                          {isDummyOrder && (
+                            <span className="bg-rose-100 border border-rose-200 text-rose-700 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider font-mono">
+                              DUMMY/TEST
                             </span>
                           )}
                         </div>
                         <p className="text-xs font-bold text-slate-850 truncate max-w-sm font-sans">
-                          Client: {order.customerName} ({order.customerEmail})
+                          Client: {order.customerName} ({order.customerEmail}) — ₹{Number(order.total || 0).toFixed(2)}
                         </p>
                         <p className="text-[11px] text-slate-500 truncate font-sans">
                           Contents: {order.items.map(it => `${it.product.name} (x${it.quantity})`).join(', ')}
@@ -4874,7 +5002,7 @@ export default function AdminPanel({
 
                         </div>
                       ) : (
-                        <div className="flex items-center gap-4 flex-wrap md:flex-nowrap">
+                        <div className="flex items-center gap-3 flex-wrap md:flex-nowrap">
                           {order.paymentStatus === 'pending' && (
                             <button
                               onClick={() => verifyAlternativePayment(order.id)}
@@ -4895,9 +5023,18 @@ export default function AdminPanel({
 
                           <button
                             onClick={() => startEditOrder(order)}
-                            className="px-3.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-350 rounded-lg text-xs font-bold text-blue-600 transition-all shadow-sm font-sans"
+                            className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-350 rounded-lg text-xs font-bold text-blue-600 transition-all shadow-sm font-sans"
                           >
                             Advance Status
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSingleOrder(order.id)}
+                            title="Delete order permanently"
+                            className="p-1.5 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg text-rose-600 transition-all shadow-sm cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       )}
@@ -4905,9 +5042,9 @@ export default function AdminPanel({
                     </div>
                   );
                 })}
-                {orders.length === 0 && (
+                {orders.filter(o => ordersFilterMode === 'all' || !isDummyOrTestOrder(o)).length === 0 && (
                   <div className="py-12 text-center text-slate-500">
-                    No orders registered yet. Complete a transaction to view shipment logs.
+                    No real orders registered yet.
                   </div>
                 )}
               </div>
@@ -6798,8 +6935,9 @@ export default function AdminPanel({
                         }
                       });
 
-                      orders.forEach(o => {
-                        const email = (o.customerEmail || 'anonymous@gmail.com').toLowerCase().trim();
+                      realPaidOrders.forEach(o => {
+                        const email = (o.customerEmail || '').toLowerCase().trim();
+                        if (!email) return;
                         if (!emailGroups[email]) {
                           emailGroups[email] = { 
                             email: email,
@@ -6967,11 +7105,11 @@ export default function AdminPanel({
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-4xl max-h-[85vh] overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
                   
                   {(() => {
-                    const customerOrders = orders.filter(o => (o.customerEmail || '').toLowerCase().trim() === selectedCustomerEmail.toLowerCase().trim())
+                    const customerOrders = realPaidOrders.filter(o => (o.customerEmail || '').toLowerCase().trim() === selectedCustomerEmail.toLowerCase().trim())
                       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
                     
                     const latestOrder = (customerOrders[0] || {}) as any;
-                    const totalSpend = customerOrders.reduce((sum, o) => sum + o.total, 0);
+                    const totalSpend = customerOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
                     const customerName = latestOrder.customerName || 'Anonymous Customer';
                     const customerPhone = latestOrder.customerPhone || 'N/A';
 
@@ -7635,7 +7773,37 @@ export default function AdminPanel({
 
         {/* REPORTS SCREEN */}
         {activeTab === 'reports' && (
-          <div className="space-y-8 animate-in fade-in duration-150" id="reports-tab">
+          <div className="space-y-6 animate-in fade-in duration-150" id="reports-tab">
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  Real Verified Sales Reports Only
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Showing {realPaidOrders.length} verified paid order(s) (₹{grossRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}). Dummy/simulated/failed entries ({dummyOrTestOrdersCount}) are automatically excluded.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  disabled={isPurgingDummyOrders}
+                  onClick={() => handlePurgeDummyOrders('dummy_only')}
+                  className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {isPurgingDummyOrders ? 'Cleaning...' : 'Purge Dummy & Test Orders'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isPurgingDummyOrders}
+                  onClick={() => handlePurgeDummyOrders('before_date', new Date().toLocaleDateString('en-CA'))}
+                  className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                >
+                  Keep Only Today&apos;s Live Sales
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               
               {/* Daily Sales report summary */}
@@ -7645,7 +7813,7 @@ export default function AdminPanel({
                     <BarChart3 className="w-4 h-4 text-blue-600" />
                     Daily Sales
                   </h4>
-                  <span className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-bold">Latest 7 Days</span>
+                  <span className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-bold">Real Sales</span>
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
                   {dailySalesList.map(d => (
@@ -7657,6 +7825,9 @@ export default function AdminPanel({
                       </div>
                     </div>
                   ))}
+                  {dailySalesList.length === 0 && (
+                    <p className="text-center text-slate-400 py-6 text-xs">No real paid sales logged yet.</p>
+                  )}
                 </div>
               </div>
 
@@ -7679,6 +7850,9 @@ export default function AdminPanel({
                       </div>
                     </div>
                   ))}
+                  {monthlySalesList.length === 0 && (
+                    <p className="text-center text-slate-400 py-6 text-xs">No monthly sales logged yet.</p>
+                  )}
                 </div>
               </div>
 
