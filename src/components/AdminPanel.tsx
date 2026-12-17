@@ -228,6 +228,8 @@ export default function AdminPanel({
 
   // Meta message template explorer states
   const [metaTemplates, setMetaTemplates] = useState<any[]>([]);
+  const [fetchedWabaId, setFetchedWabaId] = useState<string>('');
+  const [fetchedTemplatesAt, setFetchedTemplatesAt] = useState<string>('');
   const [isFetchingMetaTemplates, setIsFetchingMetaTemplates] = useState(false);
   const [metaFetchError, setMetaFetchError] = useState('');
   const [testRecipientPhone, setTestRecipientPhone] = useState('');
@@ -450,9 +452,11 @@ export default function AdminPanel({
   };
 
   useEffect(() => {
+    const adminAuthToken = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
     fetch('/api/notification/settings', {
+      cache: 'no-store',
       headers: {
-        'Authorization': `Bearer ${localStorage.getItem('session_token') || ''}`
+        'Authorization': `Bearer ${adminAuthToken}`
       }
     })
       .then(res => {
@@ -481,8 +485,9 @@ export default function AdminPanel({
 
     if (activeTab === 'notifications' || activeTab === 'settings') {
       fetch('/api/admin/whatsapp-settings', {
+        cache: 'no-store',
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('session_token') || ''}`
+          'Authorization': `Bearer ${adminAuthToken}`
         }
       })
         .then(res => res.json())
@@ -760,19 +765,45 @@ export default function AdminPanel({
     }
   };
 
+  const sortMetaTemplates = (list: any[]) => {
+    const rank = (s: string) => {
+      const upper = String(s || '').toUpperCase();
+      if (upper === 'APPROVED' || upper === 'ACTIVE') return 0;
+      if (upper === 'PENDING' || upper === 'IN_REVIEW') return 1;
+      return 2;
+    };
+    return [...(list || [])].sort((a, b) => rank(a.status) - rank(b.status));
+  };
+
   const fetchMetaTemplates = async () => {
     setIsFetchingMetaTemplates(true);
     setMetaFetchError('');
     try {
-      const response = await fetch('/api/admin/whatsapp-templates/fetch', {
+      const adminAuthToken = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+      const response = await fetch(`/api/admin/whatsapp-templates/fetch?_t=${Date.now()}`, {
+        method: 'POST',
+        cache: 'no-store',
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('session_token') || ''}`
-        }
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${adminAuthToken}`,
+          'Cache-Control': 'no-cache'
+        },
+        body: JSON.stringify({
+          whatsappToken: whatsappToken?.trim() || undefined,
+          whatsappBusinessId: whatsappBusinessId?.trim() || undefined
+        })
       });
       const data = await response.json();
       if (response.ok && data.success) {
-        setMetaTemplates(data.templates || []);
-        addNotification('Templates Fetched', 'Meta message templates retrieved successfully.', 'success');
+        const sorted = sortMetaTemplates(data.templates || []);
+        setMetaTemplates(sorted);
+        if (data.businessAccountId) setFetchedWabaId(data.businessAccountId);
+        if (data.fetchedAt) setFetchedTemplatesAt(data.fetchedAt);
+        addNotification(
+          'Templates Fetched',
+          `Retrieved ${sorted.length} live template(s) from Meta${data.businessAccountId ? ` (WABA: ${data.businessAccountId})` : ''}.`,
+          'success'
+        );
       } else {
         setMetaFetchError(data.error || 'Failed to fetch templates from Meta.');
         addNotification('Fetch Failed', data.error || 'Could not fetch message templates.', 'error');
@@ -847,14 +878,24 @@ export default function AdminPanel({
     if (metaTemplates.length === 0) {
       setIsFetchingMetaTemplates(true);
       try {
-        const response = await fetch('/api/admin/whatsapp-templates/fetch', {
+        const adminAuthToken = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+        const response = await fetch(`/api/admin/whatsapp-templates/fetch?_t=${Date.now()}`, {
+          method: 'POST',
+          cache: 'no-store',
           headers: {
-            'Authorization': `Bearer ${localStorage.getItem('session_token') || ''}`
-          }
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${adminAuthToken}`,
+            'Cache-Control': 'no-cache'
+          },
+          body: JSON.stringify({
+            whatsappToken: whatsappToken?.trim() || undefined,
+            whatsappBusinessId: whatsappBusinessId?.trim() || undefined
+          })
         });
         const data = await response.json();
         if (response.ok && data.success) {
-          setMetaTemplates(data.templates || []);
+          setMetaTemplates(sortMetaTemplates(data.templates || []));
+          if (data.businessAccountId) setFetchedWabaId(data.businessAccountId);
           if (data.templates && data.templates.length > 0) {
             // Pick 'order_confirmation' if it exists, otherwise the first template
             const foundOrderConf = data.templates.find((t: any) => t.name === 'order_confirmation');
@@ -2424,10 +2465,10 @@ export default function AdminPanel({
     }, 800);
   };
 
-  const handleSetOrderConfirmationTemplate = async (templateName: string) => {
+  const handleSetWhatsappTemplateMapping = async (eventKey: 'order_confirmation' | 'login_otp', templateName: string) => {
     const updatedTemplates = {
       ...whatsappTemplates,
-      order_confirmation: templateName
+      [eventKey]: templateName
     };
     setWhatsappTemplates(updatedTemplates);
 
@@ -2457,7 +2498,11 @@ export default function AdminPanel({
 
       const data = await response.json();
       if (response.ok && data.success) {
-        addNotification('Template Set', `Mapped '${templateName}' as the active Order Confirmation template.`, 'success');
+        addNotification(
+          'Template Set',
+          `Mapped '${templateName}' as the active ${eventKey === 'login_otp' ? 'Login OTP' : 'Order Confirmation'} template.`,
+          'success'
+        );
       } else {
         addNotification('Save Failed', data.error || 'Could not save template mapping.', 'error');
       }
@@ -2466,6 +2511,9 @@ export default function AdminPanel({
       addNotification('Network Error', 'Failed to connect to template mapping API.', 'error');
     }
   };
+
+  const handleSetOrderConfirmationTemplate = (templateName: string) =>
+    handleSetWhatsappTemplateMapping('order_confirmation', templateName);
 
   return (
     <div className="bg-slate-50 text-slate-850 min-h-screen flex flex-col md:flex-row" id="admin-panel-module">
@@ -7905,7 +7953,7 @@ export default function AdminPanel({
             </div>
 
             {/* META APPROVED WHATSAPP TEMPLATES LIST CARD */}
-            <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm max-w-3xl space-y-6" id="meta-whatsapp-templates-card">
+            <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm max-w-4xl space-y-6" id="meta-whatsapp-templates-card">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                   <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5">
@@ -7913,8 +7961,25 @@ export default function AdminPanel({
                     Meta-Approved WhatsApp Templates
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Retrieve message templates approved on your Meta WhatsApp Business dashboard, and configure the active template to be sent to customers with their Order Details.
+                    Retrieve message templates approved on your Meta WhatsApp Business dashboard, and configure active templates for Order Details &amp; Login OTP.
                   </p>
+                  {(fetchedWabaId || whatsappBusinessId) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-mono text-slate-500">
+                      <span className="px-2 py-0.5 bg-slate-100 rounded-md font-bold text-slate-700">
+                        WABA ID: {fetchedWabaId || whatsappBusinessId}
+                      </span>
+                      {metaTemplates.length > 0 && (
+                        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-150 rounded-md font-bold">
+                          {metaTemplates.length} templates loaded
+                        </span>
+                      )}
+                      {fetchedTemplatesAt && (
+                        <span className="text-slate-400">
+                          Synced {new Date(fetchedTemplatesAt).toLocaleTimeString()}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <button
                   id="fetch-meta-templates-btn"
@@ -7976,28 +8041,35 @@ export default function AdminPanel({
                       <span className="col-span-2">Status</span>
                       <span className="col-span-4 text-right">Fulfillment Mapping</span>
                     </div>
-                    <div className="divide-y divide-slate-150 max-h-[350px] overflow-y-auto">
+                    <div className="divide-y divide-slate-150 max-h-[480px] overflow-y-auto">
                       {metaTemplates.map((template: any) => {
                         const isActiveOrderConf = whatsappTemplates.order_confirmation === template.name;
-                        const bodyComponent = template.components?.find((c: any) => c.type === 'BODY');
-                        const previewText = bodyComponent?.text || '';
+                        const isActiveLoginOtp = whatsappTemplates.login_otp === template.name;
+                        const bodyComponent = template.components?.find((c: any) => String(c.type || '').toUpperCase() === 'BODY');
+                        const previewText = bodyComponent?.text || (String(template.category || '').toUpperCase() === 'AUTHENTICATION' ? '*{{1}}* is your verification code.' : 'Template preview unavailable');
+                        const isApprovedStatus = ['APPROVED', 'ACTIVE'].includes(String(template.status || '').toUpperCase());
 
                         return (
-                          <div key={template.name + '-' + template.language} className="p-3.5 bg-white text-xs hover:bg-slate-50/40 transition-all grid grid-cols-12 gap-2 items-center">
+                          <div key={template.id || (template.name + '-' + template.language)} className="p-3.5 bg-white text-xs hover:bg-slate-50/40 transition-all grid grid-cols-12 gap-2 items-center">
                             <div className="col-span-4 font-mono font-bold text-slate-800 break-words">
                               {template.name}
+                              {template.category && (
+                                <span className="block text-[9px] font-sans font-semibold text-slate-400 uppercase mt-0.5">
+                                  {template.category}
+                                </span>
+                              )}
                             </div>
                             <div className="col-span-2 uppercase font-mono text-slate-500">
                               {template.language}
                             </div>
                             <div className="col-span-2">
                               <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
-                                template.status === 'APPROVED' ? 'bg-green-50 text-green-700 border border-green-150' : 'bg-amber-50 text-amber-700 border border-amber-150'
+                                isApprovedStatus ? 'bg-green-50 text-green-700 border border-green-150' : 'bg-amber-50 text-amber-700 border border-amber-150'
                               }`}>
                                 {template.status}
                               </span>
                             </div>
-                            <div className="col-span-4 text-right">
+                            <div className="col-span-4 text-right flex flex-wrap items-center justify-end gap-1.5">
                               {isActiveOrderConf ? (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-600 font-sans">
                                   <CheckCircle2 className="w-4 h-4 text-emerald-500" />
@@ -8008,11 +8080,26 @@ export default function AdminPanel({
                                   id={`set-order-template-${template.name}-btn`}
                                   type="button"
                                   onClick={() => handleSetOrderConfirmationTemplate(template.name)}
-                                  className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer font-sans"
+                                  className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer font-sans"
                                 >
-                                  Set as Order Confirmation
+                                  Set as Order
                                 </button>
                               )}
+                              {isActiveLoginOtp ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-indigo-600 font-sans">
+                                  <CheckCircle2 className="w-4 h-4 text-indigo-500" />
+                                  Active OTP Template
+                                </span>
+                              ) : String(template.category || '').toUpperCase() === 'AUTHENTICATION' || template.name.toLowerCase().includes('otp') ? (
+                                <button
+                                  id={`set-otp-template-${template.name}-btn`}
+                                  type="button"
+                                  onClick={() => handleSetWhatsappTemplateMapping('login_otp', template.name)}
+                                  className="px-2.5 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer font-sans"
+                                >
+                                  Set as Login OTP
+                                </button>
+                              ) : null}
                             </div>
                             <div className="col-span-12 mt-2 bg-slate-50 border border-slate-100 p-2.5 rounded-xl text-[11px] text-slate-500 font-sans relative">
                               <span className="absolute top-1.5 right-2 text-[9px] text-slate-400 font-mono tracking-wider">Preview Text</span>

@@ -790,14 +790,21 @@ function cleanConfigValue(val: string | undefined, envVal: string | undefined): 
 let lastSyncTime = 0;
 let cachedNotificationSettings: NotificationSettings | null = null;
 
-async function syncNotificationSettingsFromSupabase(): Promise<NotificationSettings> {
+function updateInMemoryNotificationCache(settings: NotificationSettings) {
+  cachedNotificationSettings = settings;
+  lastSyncTime = Date.now();
+  setWhatsAppSettingsInMemory(settings);
+}
+
+async function syncNotificationSettingsFromSupabase(forceRefresh = false): Promise<NotificationSettings> {
   const now = Date.now();
-  if (cachedNotificationSettings && (now - lastSyncTime < 10000)) { // 10 seconds cache
+  if (!forceRefresh && cachedNotificationSettings && (now - lastSyncTime < 10000)) { // 10 seconds cache
     return cachedNotificationSettings;
   }
 
   const localSettings = readNotificationSettings();
   if (!isSupabaseConfigured || !supabaseServer) {
+    updateInMemoryNotificationCache(localSettings);
     return localSettings;
   }
 
@@ -819,15 +826,13 @@ async function syncNotificationSettingsFromSupabase(): Promise<NotificationSetti
             value: localSettings,
             updated_at: new Date().toISOString()
           });
-        cachedNotificationSettings = localSettings;
-        lastSyncTime = now;
+        updateInMemoryNotificationCache(localSettings);
         return localSettings;
       }
       if (error.code === "42P01" || error.code === "42501" || error.code === "PGRST205" || (error.message && (error.message.includes("relation") || error.message.includes("does not exist") || error.message.includes("permission denied") || error.message.includes("schema cache")))) {
         console.warn("\n⚠️  [SUPABASE-SETTINGS] WARNING: The 'settings' table does not exist or is not fully initialized in your Supabase database.");
         console.warn("👉 Action Required: Run 'supabase_schema.sql' and then 'supabase_seed_all.sql' in your Supabase SQL Editor to initialize and seed all products, categories, and keys.\n");
-        cachedNotificationSettings = localSettings;
-        lastSyncTime = now;
+        updateInMemoryNotificationCache(localSettings);
         return localSettings;
       }
       console.error("[SUPABASE-SETTINGS] Error fetching settings:", JSON.stringify(error));
@@ -846,13 +851,13 @@ async function syncNotificationSettingsFromSupabase(): Promise<NotificationSetti
       }
       writeNotificationSettings(merged);
       await saveNotificationSettingsToSupabase(merged);
-      cachedNotificationSettings = merged;
-      lastSyncTime = now;
+      updateInMemoryNotificationCache(merged);
       return merged;
     }
   } catch (err) {
     console.error("[SUPABASE-SETTINGS] Exception during sync:", err);
   }
+  updateInMemoryNotificationCache(localSettings);
   return localSettings;
 }
 
@@ -5462,6 +5467,7 @@ app.use(async (req, res, next) => {
 
       writeNotificationSettings(settings);
       await saveNotificationSettingsToSupabase(settings);
+      updateInMemoryNotificationCache(settings);
       console.log("[NOTIFY] Saved updated notification & SMTP credentials successfully to Supabase and local file.");
       
       const safeSettings = { ...settings };
@@ -5496,6 +5502,7 @@ app.use(async (req, res, next) => {
       };
       writeNotificationSettings(defaultSettings);
       await saveNotificationSettingsToSupabase(defaultSettings);
+      updateInMemoryNotificationCache(defaultSettings);
       console.log("[NOTIFY] Reset notification & SMTP credentials to defaults.");
       
       const safeSettings = { ...defaultSettings };
@@ -5616,6 +5623,7 @@ app.use(async (req, res, next) => {
       
       writeNotificationSettings(settings);
       await saveNotificationSettingsToSupabase(settings);
+      updateInMemoryNotificationCache(settings);
       return res.json({
         success: true,
         message: "WhatsApp configurations and templates saved successfully."
@@ -5626,49 +5634,67 @@ app.use(async (req, res, next) => {
     }
   });
 
-  // 9.6D FETCH WHATSAPP MESSAGE TEMPLATES FROM META GRAPH API
-  app.get("/api/admin/whatsapp-templates/fetch", authenticateJwt, requireAdmin, async (req, res) => {
+  // 9.6D FETCH WHATSAPP MESSAGE TEMPLATES FROM META GRAPH API (supports GET & POST, never cached)
+  const handleFetchMetaTemplates = async (req: any, res: any) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
     try {
-      const settings = await syncNotificationSettingsFromSupabase();
-      const whatsappToken = cleanConfigValue(settings.whatsappToken, process.env.WHATSAPP_API_TOKEN);
-      const whatsappBusinessId = cleanConfigValue(settings.whatsappBusinessId, process.env.WHATSAPP_BUSINESS_ID);
+      const settings = await syncNotificationSettingsFromSupabase(true);
+      const overrideToken = typeof req.body?.whatsappToken === "string" ? req.body.whatsappToken.trim() : "";
+      const overrideBusinessId = typeof req.body?.whatsappBusinessId === "string" ? req.body.whatsappBusinessId.trim() : "";
+      const whatsappToken = cleanConfigValue(overrideToken || settings.whatsappToken, process.env.WHATSAPP_API_TOKEN);
+      const whatsappBusinessId = cleanConfigValue(overrideBusinessId || settings.whatsappBusinessId, process.env.WHATSAPP_BUSINESS_ID);
 
       if (!whatsappToken || !whatsappBusinessId) {
         return res.status(400).json({ error: "WhatsApp API Token or WhatsApp Business ID is not configured." });
       }
 
-      console.log(`[WHATSAPP-FETCH-TEMPLATES] Fetching templates for Business ID: ${whatsappBusinessId}...`);
-      const url = `https://graph.facebook.com/v20.0/${whatsappBusinessId}/message_templates?limit=100`;
-      
-      const response = await fetch(url, {
-        headers: {
-          "Authorization": `Bearer ${whatsappToken}`
-        }
-      });
+      console.log(`[WHATSAPP-FETCH-TEMPLATES] Fetching live templates for Business ID: ${whatsappBusinessId}...`);
+      const allTemplates: any[] = [];
+      let nextUrl: string | null = `https://graph.facebook.com/v20.0/${whatsappBusinessId}/message_templates?fields=id,name,status,language,category,components&limit=200`;
+      let pageCount = 0;
 
-      const data = await response.json();
-      if (!response.ok) {
-        const metaDetail = data.error?.error_user_msg
-          ? `${data.error.message} — ${data.error.error_user_msg}`
-          : (data.error?.message || "Failed to fetch templates from Meta API.");
-        return res.status(response.status).json({
-          error: metaDetail
+      while (nextUrl && pageCount < 10) {
+        pageCount++;
+        const response = await fetch(nextUrl, {
+          cache: "no-store",
+          headers: {
+            "Authorization": `Bearer ${whatsappToken}`
+          }
         });
+
+        const data = await response.json();
+        if (!response.ok) {
+          const metaDetail = data.error?.error_user_msg
+            ? `${data.error.message} — ${data.error.error_user_msg}`
+            : (data.error?.message || "Failed to fetch templates from Meta API.");
+          return res.status(response.status).json({
+            error: metaDetail
+          });
+        }
+
+        if (Array.isArray(data.data)) {
+          allTemplates.push(...data.data);
+        }
+        nextUrl = data.paging?.next || null;
       }
 
-      if (Array.isArray(data.data)) {
-        saveTemplatesToCache(data.data);
-      }
+      saveTemplatesToCache(allTemplates);
 
       return res.json({
         success: true,
-        templates: data.data || []
+        businessAccountId: whatsappBusinessId,
+        fetchedAt: new Date().toISOString(),
+        templates: allTemplates
       });
     } catch (err: any) {
       console.error("[WHATSAPP-FETCH-TEMPLATES] Error:", err);
       return res.status(500).json({ error: `Exception while fetching templates: ${err.message}` });
     }
-  });
+  };
+  app.get("/api/admin/whatsapp-templates/fetch", authenticateJwt, requireAdmin, handleFetchMetaTemplates);
+  app.post("/api/admin/whatsapp-templates/fetch", authenticateJwt, requireAdmin, handleFetchMetaTemplates);
 
   // 9.6E DISPATCH WHATSAPP TEST TEMPLATE (e.g., order_confirmation or other event templates)
   app.post("/api/admin/whatsapp-templates/test-dispatch", authenticateJwt, requireAdmin, csrfProtection, async (req, res) => {

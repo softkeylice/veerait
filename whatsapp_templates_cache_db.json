@@ -1,8 +1,10 @@
 [
   {
+    "id": "1215899427662989",
     "name": "softkey_login_otp_v1",
-    "message_send_ttl_seconds": 300,
-    "parameter_format": "POSITIONAL",
+    "status": "APPROVED",
+    "language": "en",
+    "category": "AUTHENTICATION",
     "components": [
       {
         "type": "BODY",
@@ -34,17 +36,14 @@
           }
         ]
       }
-    ],
-    "language": "en",
-    "status": "APPROVED",
-    "category": "AUTHENTICATION",
-    "disable_ios_autofill": false,
-    "is_primary_device_delivery_only": false,
-    "id": "1215899427662989"
+    ]
   },
   {
+    "id": "1526332982743574",
     "name": "order_confirmation",
-    "parameter_format": "POSITIONAL",
+    "status": "APPROVED",
+    "language": "en",
+    "category": "UTILITY",
     "components": [
       {
         "type": "BODY",
@@ -62,13 +61,6 @@
           ]
         }
       }
-    ],
-    "language": "en",
-    "status": "PENDING",
-    "category": "UTILITY",
-    "sub_category": "CUSTOM",
-    "disable_ios_autofill": false,
-    "is_primary_device_delivery_only": false,
-    "id": "1526332982743574"
+    ]
   }
 ]

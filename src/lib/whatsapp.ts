@@ -101,16 +101,29 @@ export async function fetchAndCacheTemplatesOnTheFly(): Promise<any[]> {
   if (!whatsappToken || !whatsappBusinessId) return [];
 
   try {
-    const url = `https://graph.facebook.com/v20.0/${whatsappBusinessId}/message_templates?limit=100`;
-    const response = await fetch(url, {
-      headers: {
-        "Authorization": `Bearer ${whatsappToken}`
+    const allTemplates: any[] = [];
+    let nextUrl: string | null = `https://graph.facebook.com/v20.0/${whatsappBusinessId}/message_templates?fields=id,name,status,language,category,components&limit=200`;
+    let pageCount = 0;
+
+    while (nextUrl && pageCount < 10) {
+      pageCount++;
+      const response = await fetch(nextUrl, {
+        cache: "no-store",
+        headers: {
+          "Authorization": `Bearer ${whatsappToken}`
+        }
+      });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.data)) {
+        break;
       }
-    });
-    const data = await response.json();
-    if (response.ok && Array.isArray(data.data)) {
-      saveTemplatesToCache(data.data);
-      return data.data;
+      allTemplates.push(...data.data);
+      nextUrl = data.paging?.next || null;
+    }
+
+    if (allTemplates.length > 0) {
+      saveTemplatesToCache(allTemplates);
+      return allTemplates;
     }
   } catch (err) {
     console.error("[WHATSAPP] On-the-fly template fetch failed:", err);
