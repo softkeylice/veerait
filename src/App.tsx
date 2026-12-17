@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { Product, Order, Coupon, PromoBanner, LicenseKey, AppNotification, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction } from './types';
 import { INITIAL_PRODUCTS, INITIAL_COUPONS, INITIAL_BANNERS, INITIAL_LICENSE_KEYS, INITIAL_CATEGORIES } from './data/initialData';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
+import { isDummyOrTestOrder } from './utils/salesFilter';
 
 import CustomerHeader from './components/CustomerHeader';
 import CustomerWebsite from './components/CustomerWebsite';
@@ -554,8 +555,16 @@ export default function App() {
   });
 
   const [orders, setOrdersState] = useState<Order[]>(() => {
-    const saved = localStorage.getItem('supabase_orders');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('supabase_orders');
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed)
+        ? parsed.filter((o: any) => !isDummyOrTestOrder(o) && o.paymentStatus !== 'failed' && o.paymentStatus !== 'created')
+        : [];
+    } catch {
+      return [];
+    }
   });
 
   const [categories, setCategoriesState] = useState<Category[]>(() => {
@@ -564,108 +573,31 @@ export default function App() {
   });
 
   const [resellers, setResellersState] = useState<B2BReseller[]>(() => {
+    const demoIds = new Set(['reseller-ravi', 'reseller-amit', 'reseller-anushka']);
     const saved = localStorage.getItem('supabase_b2b_resellers');
-    let list: B2BReseller[] = [];
     if (saved) {
       try {
-        list = JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed.filter((r: any) => !demoIds.has(r.userId)) : [];
       } catch (e) {
-        list = [];
+        return [];
       }
     }
-    
-    // If list is empty or doesn't have the default high-fidelity resellers, populate them
-    if (list.length === 0) {
-      list = [
-        {
-          userId: 'reseller-ravi',
-          email: 'ravi@reseller.com',
-          name: 'Ravi Kumar',
-          phone: '9876500123',
-          referralCode: 'RAVI10',
-          commissionRate: 10,
-          walletBalance: 2450,
-          lifetimeEarnings: 4500,
-          joinedAt: '2026-06-15T10:00:00.000Z',
-          status: 'active'
-        },
-        {
-          userId: 'reseller-amit',
-          email: 'amit@partner.com',
-          name: 'Amit Sharma',
-          phone: '9988776655',
-          referralCode: 'AMITPARTNER',
-          commissionRate: 12,
-          walletBalance: 0,
-          lifetimeEarnings: 1250,
-          joinedAt: '2026-07-01T12:30:00.000Z',
-          status: 'active'
-        }
-      ];
-    }
-
-    // Ensure ANUSHKA05 is ALWAYS present in the B2B Resellers list
-    if (!list.some(r => r.referralCode.toUpperCase() === 'ANUSHKA05')) {
-      list.push({
-        userId: 'reseller-anushka',
-        email: 'anushka@partner.com',
-        name: 'Anushka Sharma',
-        phone: '9876390527',
-        referralCode: 'ANUSHKA05',
-        commissionRate: 10,
-        walletBalance: 1200,
-        lifetimeEarnings: 2400,
-        joinedAt: '2026-07-10T11:00:00.000Z',
-        status: 'active'
-      });
-    }
-
-    return list;
+    return [];
   });
 
   const [walletTransactions, setWalletTransactionsState] = useState<WalletTransaction[]>(() => {
+    const demoTxIds = new Set(['tx-1', 'tx-2', 'tx-3', 'tx-4']);
     const saved = localStorage.getItem('supabase_b2b_transactions');
-    if (saved) return JSON.parse(saved);
-    // Initial high-fidelity transactions
-    return [
-      {
-        id: 'tx-1',
-        resellerId: 'reseller-ravi',
-        type: 'commission',
-        amount: 1250,
-        status: 'completed',
-        description: 'Referral commission earned from Order #SK-92837',
-        createdAt: '2026-06-20T14:35:00.000Z'
-      },
-      {
-        id: 'tx-2',
-        resellerId: 'reseller-ravi',
-        type: 'commission',
-        amount: 3250,
-        status: 'completed',
-        description: 'Referral commission earned from Order #SK-93102',
-        createdAt: '2026-06-25T11:20:00.000Z'
-      },
-      {
-        id: 'tx-3',
-        resellerId: 'reseller-ravi',
-        type: 'withdrawal',
-        amount: 2050,
-        status: 'completed',
-        description: 'UPI Payout transferred to ravi@paytm',
-        payoutDetails: { method: 'upi', upiId: 'ravi@paytm' },
-        createdAt: '2026-06-28T18:00:00.000Z'
-      },
-      {
-        id: 'tx-4',
-        resellerId: 'reseller-amit',
-        type: 'commission',
-        amount: 1250,
-        status: 'completed',
-        description: 'Referral commission earned from Order #SK-94110',
-        createdAt: '2026-07-02T16:45:00.000Z'
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed.filter((tx: any) => !demoTxIds.has(tx.id)) : [];
+      } catch (e) {
+        return [];
       }
-    ];
+    }
+    return [];
   });
 
   const setResellers = (value: B2BReseller[] | ((prev: B2BReseller[]) => B2BReseller[])) => {
@@ -913,6 +845,11 @@ export default function App() {
     });
   };
 
+  const replaceOrdersFromServer = (serverOrders: Order[]) => {
+    setOrdersState(serverOrders);
+    localStorage.setItem('supabase_orders', JSON.stringify(serverOrders));
+  };
+
   const setOrders: React.Dispatch<React.SetStateAction<Order[]>> = (value) => {
     setOrdersState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
@@ -923,6 +860,7 @@ export default function App() {
           await supabase.from('orders').delete().eq('id', o.id);
         });
         next.forEach(async o => {
+          if (isDummyOrTestOrder(o)) return;
           const old = prev.find(oldO => oldO.id === o.id);
           if (!old || JSON.stringify(old) !== JSON.stringify(o)) {
             await supabase.from('orders').upsert({
@@ -1207,8 +1145,8 @@ export default function App() {
       try {
         const { data: dbKeys, error: keyErr } = await supabase.from('license_keys').select('*');
         if (keyErr) throw keyErr;
-        if (dbKeys && dbKeys.length > 0) {
-          setLicenseKeysState(dbKeys.map(k => ({
+        if (Array.isArray(dbKeys)) {
+          const mappedKeys = dbKeys.map(k => ({
             id: k.id,
             productId: k.product_id,
             productName: '',
@@ -1217,7 +1155,9 @@ export default function App() {
             assignedToEmail: k.assigned_to_email || undefined,
             assignedOrderId: k.assigned_order_id || undefined,
             assignedAt: k.assigned_at || undefined
-          })));
+          }));
+          setLicenseKeysState(mappedKeys);
+          localStorage.setItem('supabase_license_keys', JSON.stringify(mappedKeys));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load license keys:', err);
@@ -1227,8 +1167,8 @@ export default function App() {
       try {
         const { data: dbHistory, error: histErr } = await supabase.from('license_key_history').select('*');
         if (histErr) throw histErr;
-        if (dbHistory && dbHistory.length > 0) {
-          setLicenseHistoryState(dbHistory.map(h => ({
+        if (Array.isArray(dbHistory)) {
+          const mappedHistory = dbHistory.map(h => ({
             id: h.id,
             keyId: h.key_id,
             keyString: h.key_string,
@@ -1237,24 +1177,29 @@ export default function App() {
             action: h.action,
             details: h.details,
             timestamp: h.created_at || new Date().toISOString()
-          })));
+          }));
+          setLicenseHistoryState(mappedHistory);
+          localStorage.setItem('supabase_license_history', JSON.stringify(mappedHistory));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load license key history:', err);
       }
 
-      // 7. Fetch Orders & Order Items
+      // 7. Fetch Orders & Order Items (live Supabase data only, synced to cache)
       try {
         const { data: dbOrders, error: ordErr } = await supabase.from('orders').select('*, order_items(*)');
         if (ordErr) throw ordErr;
-        if (dbOrders && dbOrders.length > 0) {
-          setOrdersState(dbOrders.map(o => {
+        if (Array.isArray(dbOrders)) {
+          const mappedOrders: Order[] = dbOrders.map(o => {
             const items = (o.order_items || []).map((oi: any) => {
               const matchedProd = (mappedProducts.length > 0 
                 ? mappedProducts.find(p => p.id === oi.product_id) 
                 : null) || INITIAL_PRODUCTS[0];
               return {
-                product: matchedProd,
+                product: {
+                  ...matchedProd,
+                  price: Number(oi.price_at_sale ?? matchedProd.price ?? 0)
+                },
                 quantity: oi.quantity,
                 assignedKeys: oi.assigned_keys || []
               };
@@ -1281,7 +1226,9 @@ export default function App() {
               shippingPin: o.shipping_pin || undefined,
               createdAt: o.created_at
             };
-          }));
+          }).filter(o => !isDummyOrTestOrder(o) && o.paymentStatus !== 'failed' && o.paymentStatus !== 'created');
+          setOrdersState(mappedOrders);
+          localStorage.setItem('supabase_orders', JSON.stringify(mappedOrders));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load orders:', err);
@@ -1289,27 +1236,32 @@ export default function App() {
 
       // 8. Fetch B2B Resellers
       try {
+        const demoResellerIds = new Set(['reseller-ravi', 'reseller-amit', 'reseller-anushka']);
         const { data: dbResellers, error: resellerErr } = await supabase.from('b2b_resellers').select('*');
         if (resellerErr) throw resellerErr;
-        if (dbResellers && dbResellers.length > 0) {
-          setResellersState(dbResellers.map(r => ({
-            userId: r.user_id,
-            email: r.email,
-            name: r.name,
-            phone: r.phone || undefined,
-            referralCode: r.referral_code,
-            commissionRate: Number(r.commission_rate),
-            walletBalance: Number(r.wallet_balance),
-            lifetimeEarnings: Number(r.lifetime_earnings),
-            joinedAt: r.joined_at,
-            status: r.status,
-            businessName: r.business_name || undefined,
-            gstin: r.gstin || undefined,
-            pan: r.pan || undefined,
-            businessAddress: r.business_address || undefined,
-            verificationMethod: r.verification_method || undefined,
-            autoVerifiedDetails: r.auto_verified_details || undefined
-          })));
+        if (Array.isArray(dbResellers)) {
+          const mappedResellers = dbResellers
+            .filter(r => !demoResellerIds.has(r.user_id))
+            .map(r => ({
+              userId: r.user_id,
+              email: r.email,
+              name: r.name,
+              phone: r.phone || undefined,
+              referralCode: r.referral_code,
+              commissionRate: Number(r.commission_rate),
+              walletBalance: Number(r.wallet_balance),
+              lifetimeEarnings: Number(r.lifetime_earnings),
+              joinedAt: r.joined_at,
+              status: r.status,
+              businessName: r.business_name || undefined,
+              gstin: r.gstin || undefined,
+              pan: r.pan || undefined,
+              businessAddress: r.business_address || undefined,
+              verificationMethod: r.verification_method || undefined,
+              autoVerifiedDetails: r.auto_verified_details || undefined
+            }));
+          setResellersState(mappedResellers);
+          localStorage.setItem('supabase_b2b_resellers', JSON.stringify(mappedResellers));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load B2B resellers:', err);
@@ -1317,20 +1269,25 @@ export default function App() {
 
       // 9. Fetch Wallet Transactions
       try {
+        const demoTxIds = new Set(['tx-1', 'tx-2', 'tx-3', 'tx-4']);
         const { data: dbTransactions, error: txErr } = await supabase.from('wallet_transactions').select('*');
         if (txErr) throw txErr;
-        if (dbTransactions && dbTransactions.length > 0) {
-          setWalletTransactionsState(dbTransactions.map(tx => ({
-            id: tx.id,
-            resellerId: tx.reseller_id,
-            type: tx.type,
-            amount: Number(tx.amount),
-            status: tx.status,
-            description: tx.description,
-            orderId: tx.order_id || undefined,
-            payoutDetails: tx.payout_details || undefined,
-            createdAt: tx.created_at
-          })));
+        if (Array.isArray(dbTransactions)) {
+          const mappedTx = dbTransactions
+            .filter(tx => !demoTxIds.has(tx.id))
+            .map(tx => ({
+              id: tx.id,
+              resellerId: tx.reseller_id,
+              type: tx.type,
+              amount: Number(tx.amount),
+              status: tx.status,
+              description: tx.description,
+              orderId: tx.order_id || undefined,
+              payoutDetails: tx.payout_details || undefined,
+              createdAt: tx.created_at
+            }));
+          setWalletTransactionsState(mappedTx);
+          localStorage.setItem('supabase_b2b_transactions', JSON.stringify(mappedTx));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load wallet transactions:', err);
@@ -1826,6 +1783,7 @@ export default function App() {
               setProducts={setProducts}
               orders={orders}
               setOrders={setOrders}
+              onReplaceOrdersFromServer={replaceOrdersFromServer}
               coupons={coupons}
               setCoupons={setCoupons}
               banners={banners}

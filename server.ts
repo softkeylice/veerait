@@ -231,7 +231,14 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
   let customerGst = "";
   let customerState = "";
   
-  if (isSupabaseConfigured && supabaseServer) {
+  const isSimulatedOrDummy = isDummyOrTestOrder({
+    id: orderId,
+    paymentId,
+    customerEmail: paymentRecord.customerEmail,
+    total: paymentRecord.amount,
+  });
+
+  if (isSupabaseConfigured && supabaseServer && !isSimulatedOrDummy) {
     try {
       // Check if order was already fulfilled in Supabase to avoid duplicate orders/notifications
       const { data: existingOrder } = await supabaseServer
@@ -6217,6 +6224,130 @@ app.use(async (req, res, next) => {
     }
   });
 
+  // Fetch live orders directly from Supabase (service role) with fallback to local payments DB
+  app.get("/api/admin/orders", authenticateJwt, requireAdmin, async (req: any, res: any) => {
+    try {
+      let mappedOrders: any[] = [];
+
+      if (isSupabaseConfigured && supabaseServer) {
+        const [{ data: dbProducts }, { data: dbOrders, error: ordErr }] = await Promise.all([
+          supabaseServer.from("products").select("*"),
+          supabaseServer.from("orders").select("*, order_items(*)").order("created_at", { ascending: false }),
+        ]);
+
+        if (ordErr) {
+          throw ordErr;
+        }
+
+        const productMap = new Map<string, any>();
+        for (const p of (dbProducts || [])) {
+          productMap.set(p.id, {
+            id: p.id,
+            name: p.name,
+            description: p.description || "",
+            category: p.category || "software",
+            price: Number(p.price || 0),
+            originalPrice: Number(p.original_price || p.price || 0),
+            image: p.image || "",
+            stock: Number(p.stock || 0),
+            licenseRequired: Boolean(p.license_required),
+          });
+        }
+
+        mappedOrders = (dbOrders || []).map((o: any) => {
+          const items = (o.order_items || []).map((oi: any) => {
+            const matchedProd = productMap.get(oi.product_id) || {
+              id: oi.product_id || "sw-product",
+              name: "Software License / Product",
+              category: "software",
+              price: Number(oi.price_at_sale || o.total || 0),
+              image: "",
+              stock: 0,
+              licenseRequired: true,
+            };
+            return {
+              product: {
+                ...matchedProd,
+                price: Number(oi.price_at_sale ?? matchedProd.price ?? 0),
+              },
+              quantity: Number(oi.quantity || 1),
+              assignedKeys: oi.assigned_keys || [],
+            };
+          });
+
+          return {
+            id: o.id,
+            customerEmail: o.customer_email || "",
+            customerName: o.customer_name || "Customer",
+            customerPhone: o.customer_phone || "",
+            items,
+            subtotal: Number(o.subtotal || o.total || 0),
+            discount: Number(o.discount || 0),
+            total: Number(o.total || 0),
+            couponCode: o.coupon_code || undefined,
+            paymentId: o.payment_id || "",
+            paymentStatus: o.payment_status || "paid",
+            shippingStatus: o.shipping_status || "not_applicable",
+            trackingId: o.tracking_id || undefined,
+            courierName: o.courier_name || undefined,
+            b2bReferralCode: o.b2b_referral_code || undefined,
+            optInWhatsApp: Boolean(o.opt_in_whatsapp),
+            shippingAddress: o.shipping_address || undefined,
+            shippingCity: o.shipping_city || undefined,
+            shippingPin: o.shipping_pin || undefined,
+            createdAt: o.created_at || new Date().toISOString(),
+          };
+        });
+      } else {
+        const payments = await syncPaymentsFromSupabase();
+        mappedOrders = payments
+          .slice()
+          .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+          .map((p) => ({
+            id: p.orderId,
+            customerEmail: p.customerEmail || "",
+            customerName: p.customerName || "Customer",
+            customerPhone: p.customerPhone || "",
+            items: Array.isArray(p.cart) ? p.cart.map((ci: any) => ({
+              product: ci.product || { id: ci.id || "sw-product", name: ci.name || "Product", price: Number(ci.price || p.amount || 0), category: "software" },
+              quantity: Number(ci.quantity || 1),
+              assignedKeys: ci.assignedKeys || [],
+            })) : [],
+            subtotal: Number(p.subtotal || p.amount || 0),
+            discount: Number(p.discount || 0),
+            total: Number(p.amount || 0),
+            couponCode: p.couponCode || undefined,
+            paymentId: p.paymentId || "",
+            paymentStatus: p.status || "created",
+            shippingStatus: "not_applicable",
+            b2bReferralCode: p.b2bReferralCode || undefined,
+            shippingAddress: p.shippingAddress || undefined,
+            shippingCity: p.shippingCity || undefined,
+            shippingPin: p.shippingPin || undefined,
+            createdAt: p.createdAt || new Date().toISOString(),
+          }));
+      }
+
+      const liveOrders = mappedOrders.filter(
+        (o) => !isDummyOrTestOrder(o) && o.paymentStatus !== "failed" && o.paymentStatus !== "created"
+      );
+      const dummyCount = mappedOrders.filter(
+        (o) => isDummyOrTestOrder(o) || o.paymentStatus === "failed" || o.paymentStatus === "created"
+      ).length;
+
+      return res.json({
+        success: true,
+        source: isSupabaseConfigured ? "supabase" : "local",
+        orders: liveOrders,
+        allOrders: mappedOrders,
+        dummyCount,
+      });
+    } catch (err: any) {
+      console.error("[ADMIN-ORDERS-SYNC] Error:", err);
+      return res.status(500).json({ error: err.message || "Failed to load orders from Supabase." });
+    }
+  });
+
   // Purge dummy, simulated, test, unpaid, or old pre-launch test orders from Supabase & local payments DB
   app.post("/api/admin/orders/purge-dummy", authenticateJwt, requireAdmin, csrfProtection, async (req: any, res: any) => {
     const { mode = "dummy_only", beforeDate } = req.body || {};
@@ -6279,6 +6410,10 @@ app.use(async (req, res, next) => {
             await supabaseServer.from("orders").delete().in("id", batch);
           }
         }
+
+        // Also clean any seeded demo reseller/wallet records if they exist in Supabase
+        await supabaseServer.from("wallet_transactions").delete().in("id", ["tx-1", "tx-2", "tx-3", "tx-4"]);
+        await supabaseServer.from("b2b_resellers").delete().in("user_id", ["reseller-ravi", "reseller-amit", "reseller-anushka"]);
       }
 
       // 3. Remove from local payments_db + Supabase settings payments_db

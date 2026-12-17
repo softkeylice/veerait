@@ -16,6 +16,7 @@ interface AdminPanelProps {
   setProducts: React.Dispatch<React.SetStateAction<Product[]>>;
   orders: Order[];
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>;
+  onReplaceOrdersFromServer?: (orders: Order[]) => void;
   coupons: Coupon[];
   setCoupons: React.Dispatch<React.SetStateAction<Coupon[]>>;
   banners: PromoBanner[];
@@ -38,6 +39,7 @@ export default function AdminPanel({
   setProducts,
   orders,
   setOrders,
+  onReplaceOrdersFromServer,
   coupons,
   setCoupons,
   banners,
@@ -256,8 +258,41 @@ export default function AdminPanel({
   const [selectedCourier, setSelectedCourier] = useState('BlueDart Express');
   const [selectedTrackingId, setSelectedTrackingId] = useState('');
   const [selectedShippingStatus, setSelectedShippingStatus] = useState<Order['shippingStatus']>('pending');
-  const [ordersFilterMode, setOrdersFilterMode] = useState<'real' | 'all'>('real');
   const [isPurgingDummyOrders, setIsPurgingDummyOrders] = useState(false);
+  const [isSyncingOrders, setIsSyncingOrders] = useState(false);
+  const [dbDummyCount, setDbDummyCount] = useState(0);
+
+  const syncLiveOrdersFromSupabase = async (silent = false) => {
+    const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+    if (!token) return;
+    setIsSyncingOrders(true);
+    try {
+      const res = await fetch('/api/admin/orders', {
+        cache: 'no-store',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      if (res.ok && data.success && Array.isArray(data.orders)) {
+        setDbDummyCount(Number(data.dummyCount || 0));
+        if (onReplaceOrdersFromServer) {
+          onReplaceOrdersFromServer(data.orders);
+        } else {
+          setOrders(data.orders);
+        }
+        if (!silent) {
+          addNotification('Supabase Synced', `Loaded ${data.orders.length} live order(s) directly from database.`, 'success');
+        }
+      }
+    } catch (err: any) {
+      if (!silent) {
+        addNotification('Sync Failed', err?.message || 'Could not sync live orders.', 'error');
+      }
+    } finally {
+      setIsSyncingOrders(false);
+    }
+  };
 
   // --- Software License Key Management System States & Logic ---
   const [importMethodTab, setImportMethodTab] = useState<'single' | 'csv' | 'excel'>('single');
@@ -435,6 +470,9 @@ export default function AdminPanel({
 
     if (activeTab === 'payments' || activeTab === 'webhook-logs') {
       fetchWebhookLogs();
+    }
+    if (activeTab === 'metrics' || activeTab === 'orders' || activeTab === 'customers' || activeTab === 'reports') {
+      syncLiveOrdersFromSupabase(true);
     }
   }, [activeTab]);
 
@@ -2332,15 +2370,10 @@ export default function AdminPanel({
         throw new Error(data.error || 'Failed to purge dummy orders.');
       }
 
-      const removedSet = new Set<string>(data.removedOrderIds || []);
-      setOrders(prev => prev.filter(o => {
-        if (removedSet.has(o.id)) return false;
-        if (isDummyOrTestOrder(o) || o.paymentStatus === 'failed') return false;
-        if (mode === 'before_date' && beforeDate && (o.createdAt || '').slice(0, 10) < beforeDate) return false;
-        return true;
-      }));
+      setDbDummyCount(0);
+      await syncLiveOrdersFromSupabase(true);
 
-      addNotification('Sales Data Cleaned', data.message || `Removed ${removedSet.size} dummy/test order(s).`, 'success');
+      addNotification('Sales Data Cleaned', data.message || `Removed ${data.removedCount || 0} dummy/test order(s).`, 'success');
     } catch (err: any) {
       addNotification('Cleanup Failed', err.message || 'Could not clean dummy orders.', 'error');
     } finally {
@@ -2427,9 +2460,13 @@ export default function AdminPanel({
     ...data
   })).sort((a, b) => b.revenue - a.revenue);
 
-  // License Key Sales Report
-  const licenseKeySalesList = licenseKeys.filter(k => k.status === 'sold' || k.status === 'assigned').map(k => {
-    const order = realPaidOrders.find(o => o.id === k.assignedOrderId) || orders.find(o => o.id === k.assignedOrderId);
+  // License Key Sales Report (live real orders only)
+  const liveRealOrderIdSet = new Set(realPaidOrders.map(o => o.id));
+  const licenseKeySalesList = licenseKeys.filter(k =>
+    (k.status === 'sold' || k.status === 'assigned') &&
+    (k.assignedOrderId ? liveRealOrderIdSet.has(k.assignedOrderId) : !isDummyOrTestOrder({ customerEmail: k.assignedToEmail }))
+  ).map(k => {
+    const order = realPaidOrders.find(o => o.id === k.assignedOrderId);
     return {
       key: k.key,
       productName: k.productName,
@@ -4866,42 +4903,36 @@ export default function AdminPanel({
             <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Customer Order Deliveries & Real Sales</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Supervise verified orders, shipping statuses, and clean out test/dummy entries.</p>
+                  <h3 className="text-base font-bold text-slate-900">Live Customer Orders (Supabase)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Showing only live verified orders synced directly from Supabase ({orders.filter(o => !isDummyOrTestOrder(o) && (o.paymentStatus === 'paid' || o.paymentStatus === 'pending')).length}).</p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
-                    onClick={() => setOrdersFilterMode('real')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${ordersFilterMode === 'real' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                    disabled={isSyncingOrders}
+                    onClick={() => syncLiveOrdersFromSupabase(false)}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                   >
-                    Real Orders ({orders.filter(o => !isDummyOrTestOrder(o)).length})
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingOrders ? 'animate-spin' : ''}`} />
+                    {isSyncingOrders ? 'Syncing...' : 'Sync Supabase'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setOrdersFilterMode('all')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${ordersFilterMode === 'all' ? 'bg-slate-800 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
-                  >
-                    All ({orders.length})
-                  </button>
-                  {dummyOrTestOrdersCount > 0 && (
+                  {(dbDummyCount > 0 || dummyOrTestOrdersCount > 0) && (
                     <button
                       type="button"
                       disabled={isPurgingDummyOrders}
                       onClick={() => handlePurgeDummyOrders('dummy_only')}
                       className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
                     >
-                      {isPurgingDummyOrders ? 'Purging...' : `Purge ${dummyOrTestOrdersCount} Dummy/Test`}
+                      {isPurgingDummyOrders ? 'Purging...' : `Purge ${Math.max(dbDummyCount, dummyOrTestOrdersCount)} Dummy/Test`}
                     </button>
                   )}
                 </div>
               </div>
               
               <div className="grid grid-cols-1 gap-4">
-                {orders.filter(o => ordersFilterMode === 'all' || !isDummyOrTestOrder(o)).map(order => {
+                {orders.filter(o => !isDummyOrTestOrder(o) && (o.paymentStatus === 'paid' || o.paymentStatus === 'pending')).map(order => {
                   const isEditingThis = editingOrderId === order.id;
                   const isHardware = order.items.some(it => it.product.category === 'hardware');
-                  const isDummyOrder = isDummyOrTestOrder(order);
                   
                   return (
                     <div key={order.id} className={`p-5 border rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-sm transition-all ${
@@ -4919,11 +4950,6 @@ export default function AdminPanel({
                           ) : (
                             <span className="bg-emerald-100 border border-emerald-200 text-emerald-800 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider font-mono">
                               {order.paymentStatus.toUpperCase()}
-                            </span>
-                          )}
-                          {isDummyOrder && (
-                            <span className="bg-rose-100 border border-rose-200 text-rose-700 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider font-mono">
-                              DUMMY/TEST
                             </span>
                           )}
                         </div>
@@ -5042,9 +5068,9 @@ export default function AdminPanel({
                     </div>
                   );
                 })}
-                {orders.filter(o => ordersFilterMode === 'all' || !isDummyOrTestOrder(o)).length === 0 && (
+                {orders.filter(o => !isDummyOrTestOrder(o) && (o.paymentStatus === 'paid' || o.paymentStatus === 'pending')).length === 0 && (
                   <div className="py-12 text-center text-slate-500">
-                    No real orders registered yet.
+                    No live orders found in Supabase yet.
                   </div>
                 )}
               </div>
@@ -6917,10 +6943,11 @@ export default function AdminPanel({
                         addresses: { address: string; city: string; pin: string }[];
                       }> = {};
 
-                      // Seed B2B Resellers into customer list so all dealers appear
+                      // Seed real Supabase B2B Resellers into customer list (exclude any legacy demo emails)
+                      const ignoredDemoEmails = new Set(['ravi@reseller.com', 'amit@partner.com', 'anushka@partner.com', 'test@veerait.com', 'customer@veerait.com', 'direct-upi@veeracomputers.com']);
                       resellers.forEach(r => {
                         const email = (r.email || '').toLowerCase().trim();
-                        if (!email) return;
+                        if (!email || ignoredDemoEmails.has(email)) return;
                         if (!emailGroups[email]) {
                           emailGroups[email] = {
                             email: email,
@@ -7781,10 +7808,19 @@ export default function AdminPanel({
                   Real Verified Sales Reports Only
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Showing {realPaidOrders.length} verified paid order(s) (₹{grossRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}). Dummy/simulated/failed entries ({dummyOrTestOrdersCount}) are automatically excluded.
+                  Showing {realPaidOrders.length} verified paid order(s) from Supabase (₹{grossRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}). Dummy/simulated/failed entries ({Math.max(dbDummyCount, dummyOrTestOrdersCount)}) are automatically excluded.
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  disabled={isSyncingOrders}
+                  onClick={() => syncLiveOrdersFromSupabase(false)}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingOrders ? 'animate-spin' : ''}`} />
+                  {isSyncingOrders ? 'Syncing...' : 'Sync Supabase'}
+                </button>
                 <button
                   type="button"
                   disabled={isPurgingDummyOrders}
@@ -7900,7 +7936,10 @@ export default function AdminPanel({
                   </div>
                   {products.map(p => {
                     const totalKeysForProduct = licenseKeys.filter(k => k.productId === p.id);
-                    const assignedCount = totalKeysForProduct.filter(k => k.status === 'sold' || k.status === 'assigned').length;
+                    const assignedCount = totalKeysForProduct.filter(k =>
+                      (k.status === 'sold' || k.status === 'assigned') &&
+                      (k.assignedOrderId ? liveRealOrderIdSet.has(k.assignedOrderId) : !isDummyOrTestOrder({ customerEmail: k.assignedToEmail }))
+                    ).length;
                     const unassignedCount = totalKeysForProduct.filter(k => k.status === 'available').length;
                     return (
                       <div key={p.id} className="py-2.5 flex justify-between items-center">

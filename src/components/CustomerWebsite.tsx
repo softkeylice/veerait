@@ -1049,14 +1049,14 @@ export default function CustomerWebsite({
         addNotification('Payment Confirmed', `Payment of ₹${netPayable.toFixed(2)} received via Razorpay (${methodUsed}).`, 'success');
         createSuccessfulOrder(paymentId, `Razorpay (${methodUsed})`, 'paid', verifyData.order);
       } else {
-        const fallbackOrder = createSuccessfulOrder(paymentId, `Razorpay (${methodUsed})`, 'paid');
-        setRazorpaySuccessOrder(fallbackOrder);
-        setRazorpayStep('success');
+        setIsRazorpayOpen(false);
+        setIsCheckoutOpen(true);
+        addNotification('Payment Verification Failed', verifyData.error || 'Could not verify payment. No order was created.', 'error');
       }
     } catch (err: any) {
-      const fallbackOrder = createSuccessfulOrder(paymentId, `Razorpay (${methodUsed})`, 'paid');
-      setRazorpaySuccessOrder(fallbackOrder);
-      setRazorpayStep('success');
+      setIsRazorpayOpen(false);
+      setIsCheckoutOpen(true);
+      addNotification('Payment Verification Error', err?.message || 'Unable to verify payment.', 'error');
     } finally {
       setIsVerifyingRazorpay(false);
     }
