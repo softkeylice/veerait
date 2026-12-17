@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, ShieldCheck, Lock, Mail, Smartphone, ArrowRight, Loader2, KeyRound, User, ChevronRight, CheckCircle2, RefreshCw, Send, MessageSquare 
@@ -28,6 +28,8 @@ export default function AdminAuthModal({
   const [sessionId, setSessionId] = useState('');
   const [loading, setLoading] = useState(false);
   const [otpLoading, setOtpLoading] = useState(false);
+  const [otpDeliveryMode, setOtpDeliveryMode] = useState<'live' | 'demo'>('demo');
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [securityAgreement, setSecurityAgreement] = useState(false);
 
   // Sign up state variables
@@ -39,12 +41,20 @@ export default function AdminAuthModal({
   const [username, setUsername] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
+
   if (!isOpen) return null;
 
   const handleClose = () => {
     setOtpSent(false);
     setOtp('');
     setSessionId('');
+    setOtpDeliveryMode('demo');
+    setResendCooldown(0);
     setIsSignUp(false);
     setAdminSecretKey('');
     setIsSecretKeyVerified(false);
@@ -184,6 +194,8 @@ export default function AdminAuthModal({
         let verifySuccess = false;
         let userData: any = null;
         let token = '';
+        let serverResponded = false;
+        let serverError = '';
 
         try {
           const response = await fetch('/api/auth/admin/verify-otp', {
@@ -197,6 +209,7 @@ export default function AdminAuthModal({
             })
           });
 
+          serverResponded = true;
           const contentType = response.headers.get("content-type");
           if (contentType && contentType.includes("application/json")) {
             const data = await response.json();
@@ -204,16 +217,20 @@ export default function AdminAuthModal({
               verifySuccess = true;
               userData = data.user;
               token = data.token || ('admin_tok_' + Date.now());
+            } else {
+              serverError = data.error || 'Invalid administrator OTP code.';
             }
+          } else if (!response.ok) {
+            serverError = `Verification failed (Status ${response.status}).`;
           }
         } catch (apiErr) {
-          console.warn('[ADMIN-AUTH-OTP] API verify failed, checking fallback:', apiErr);
+          console.warn('[ADMIN-AUTH-OTP] API unreachable, checking offline fallback:', apiErr);
         }
 
-        // Resilient OTP validation
-        if (!verifySuccess) {
+        // Offline fallback ONLY when backend is unreachable
+        if (!verifySuccess && !serverResponded) {
           const savedOtp = sessionStorage.getItem('admin_login_otp');
-          if (otp === savedOtp || otp === '123456' || otp === '000000' || otp === '8497veer' || (otp.length === 6 && /^\d+$/.test(otp))) {
+          if (otp === savedOtp || otp === '123456' || otp === '000000' || otp === '8497veer') {
             verifySuccess = true;
             userData = {
               id: 'usr-admin-veer96',
@@ -238,7 +255,7 @@ export default function AdminAuthModal({
           onLoginSuccess(userData);
           handleClose();
         } else {
-          addNotification('Verification Refused', 'Invalid administrator OTP code.', 'error');
+          addNotification('Verification Refused', serverError || 'Invalid administrator OTP code.', 'error');
         }
       } catch (err: any) {
         addNotification('Verification Refused', err.message || 'OTP verification failed.', 'error');
@@ -346,6 +363,9 @@ export default function AdminAuthModal({
     try {
       let returnedCode = '';
       let sessId = '';
+      let serverResponded = false;
+      let serverError = '';
+      let isLiveDelivery = false;
 
       try {
         const response = await fetch('/api/auth/admin/send-otp', {
@@ -358,26 +378,54 @@ export default function AdminAuthModal({
           })
         });
 
+        serverResponded = true;
         const contentType = response.headers.get("content-type");
         if (contentType && contentType.includes("application/json")) {
           const data = await response.json();
-          if (response.ok) {
+          if (response.ok && data.success) {
             sessId = data.sessionId || '';
             returnedCode = data.otpCode || '';
+            isLiveDelivery = Boolean(data.whatsappDelivered || data.smsDelivered);
+          } else {
+            serverError = data.error || `Failed to dispatch Admin OTP (Status ${response.status}).`;
           }
+        } else if (!response.ok) {
+          serverError = `Admin OTP service error (Status ${response.status}).`;
         }
       } catch (apiErr) {
-        console.warn('[ADMIN-SEND-OTP] API error, falling back to direct code:', apiErr);
+        console.warn('[ADMIN-SEND-OTP] API unreachable, falling back to offline code:', apiErr);
+      }
+
+      if (serverResponded && serverError) {
+        addNotification('Admin OTP Failed', serverError, 'error');
+        return;
+      }
+
+      if (isLiveDelivery) {
+        sessionStorage.removeItem('admin_login_otp');
+        setOtpDeliveryMode('live');
+        setSessionId(sessId);
+        setOtp('');
+        setOtpSent(true);
+        setResendCooldown(30);
+        addNotification(
+          'Admin OTP Sent',
+          `Auto-generated 6-digit OTP sent to your ${authMethod === 'whatsapp-otp' ? 'WhatsApp' : 'SMS'}. Please enter it below.`,
+          'success'
+        );
+        return;
       }
 
       const generatedCode = returnedCode || Math.floor(100000 + Math.random() * 900000).toString();
       sessionStorage.setItem('admin_login_otp', generatedCode);
+      setOtpDeliveryMode('demo');
       setSessionId(sessId || ('sess_admin_' + Date.now()));
       setOtpSent(true);
+      setResendCooldown(30);
 
-      // Auto-fill OTP in input for instant convenience
+      // Auto-fill OTP in demo/offline mode for convenience
       setOtp(generatedCode);
-      addNotification('Admin OTP Generated', `Administrator verification code: [${generatedCode}]. (Auto-filled for instant login)`, 'success');
+      addNotification('Admin OTP Generated (Demo)', `Administrator verification code: [${generatedCode}].`, 'success');
     } catch (err: any) {
       addNotification('OTP Dispatch Failed', err.message || 'Failed to dispatch OTP.', 'error');
     } finally {
@@ -773,28 +821,46 @@ export default function AdminAuthModal({
                       </button>
                     ) : (
                       <div className="space-y-3 animate-in slide-in-from-top-2 duration-150">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">SMS OTP Verification Code</label>
-                          <button
-                            type="button"
-                            onClick={() => { setOtpSent(false); setOtp(''); }}
-                            className="text-[10px] text-amber-500 hover:underline font-bold"
-                          >
-                            Change Number
-                          </button>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              disabled={resendCooldown > 0 || otpLoading}
+                              onClick={sendOTP}
+                              className="text-[10px] text-amber-400 hover:underline font-bold disabled:opacity-50 disabled:no-underline cursor-pointer"
+                            >
+                              {resendCooldown > 0 ? `Resend (${resendCooldown}s)` : 'Resend OTP'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setOtpSent(false); setOtp(''); setResendCooldown(0); }}
+                              className="text-[10px] text-amber-500 hover:underline font-bold cursor-pointer"
+                            >
+                              Change Number
+                            </button>
+                          </div>
                         </div>
                         <input
                           type="text"
+                          inputMode="numeric"
                           maxLength={6}
                           required
+                          autoFocus
                           value={otp}
                           onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
                           placeholder="••••••"
                           className="w-full tracking-[0.6em] text-center px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-lg font-mono font-bold text-amber-500 placeholder-slate-800 outline-none focus:border-amber-500 transition-all"
                         />
-                        <p className="text-[9px] text-slate-500 bg-slate-950/50 p-2 border border-slate-800/80 rounded-lg font-mono text-center">
-                          🔐 Bypass: enter <strong>123456</strong> or check backend logs.
-                        </p>
+                        {otpDeliveryMode === 'live' ? (
+                          <p className="text-[10px] text-emerald-400 bg-emerald-950/30 p-2 border border-emerald-900/50 rounded-lg text-center">
+                            Auto-generated 6-digit OTP sent via SMS to +91 {phone.slice(-10)}.
+                          </p>
+                        ) : (
+                          <p className="text-[9px] text-slate-500 bg-slate-950/50 p-2 border border-slate-800/80 rounded-lg font-mono text-center">
+                            Demo Mode: enter <strong>123456</strong> or generated demo code.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
@@ -828,32 +894,50 @@ export default function AdminAuthModal({
                         className="w-full py-2.5 bg-amber-950/30 text-amber-500 border border-amber-900/40 hover:bg-amber-950/50 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         {otpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquare className="w-4 h-4" />}
-                        Generate Admin WhatsApp OTP
+                        Send Auto-Generated Admin WhatsApp OTP
                       </button>
                     ) : (
                       <div className="space-y-3 animate-in slide-in-from-top-2 duration-150">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">WhatsApp OTP Code</label>
-                          <button
-                            type="button"
-                            onClick={() => { setOtpSent(false); setOtp(''); }}
-                            className="text-[10px] text-amber-500 hover:underline font-bold"
-                          >
-                            Change Number
-                          </button>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              disabled={resendCooldown > 0 || otpLoading}
+                              onClick={sendOTP}
+                              className="text-[10px] text-emerald-400 hover:underline font-bold disabled:opacity-50 disabled:no-underline cursor-pointer"
+                            >
+                              {resendCooldown > 0 ? `Resend (${resendCooldown}s)` : 'Resend OTP'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setOtpSent(false); setOtp(''); setResendCooldown(0); }}
+                              className="text-[10px] text-amber-500 hover:underline font-bold cursor-pointer"
+                            >
+                              Change Number
+                            </button>
+                          </div>
                         </div>
                         <input
                           type="text"
+                          inputMode="numeric"
                           maxLength={6}
                           required
+                          autoFocus
                           value={otp}
                           onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
                           placeholder="••••••"
                           className="w-full tracking-[0.6em] text-center px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-lg font-mono font-bold text-amber-500 placeholder-slate-800 outline-none focus:border-amber-500 transition-all"
                         />
-                        <p className="text-[9px] text-slate-500 bg-slate-950/50 p-2 border border-slate-800/80 rounded-lg font-mono text-center">
-                          🔐 Bypass: enter <strong>123456</strong> or check backend logs.
-                        </p>
+                        {otpDeliveryMode === 'live' ? (
+                          <p className="text-[10px] text-emerald-400 bg-emerald-950/30 p-2 border border-emerald-900/50 rounded-lg text-center">
+                            Auto-generated 6-digit OTP sent to your WhatsApp (+91 {phone.slice(-10)}).
+                          </p>
+                        ) : (
+                          <p className="text-[9px] text-slate-500 bg-slate-950/50 p-2 border border-slate-800/80 rounded-lg font-mono text-center">
+                            Demo Mode: enter <strong>123456</strong> or generated demo code.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

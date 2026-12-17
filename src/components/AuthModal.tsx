@@ -75,7 +75,19 @@ export default function AuthModal({
   const [otpSent, setOtpSent] = useState(false);
   const [sessionId, setSessionId] = useState('');
   const [otpLoading, setOtpLoading] = useState(false);
+  const [otpDeliveryMode, setOtpDeliveryMode] = useState<'live' | 'demo'>('demo');
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
+
+  // Sign-Up Auto-Generated WhatsApp OTP verification
+  const [signupOtp, setSignupOtp] = useState('');
+  const [signupOtpSent, setSignupOtpSent] = useState(false);
+  const [signupSessionId, setSignupSessionId] = useState('');
+  const [signupOtpLoading, setSignupOtpLoading] = useState(false);
+  const [signupOtpVerifying, setSignupOtpVerifying] = useState(false);
+  const [signupOtpVerified, setSignupOtpVerified] = useState(false);
+  const [signupOtpMode, setSignupOtpMode] = useState<'live' | 'demo'>('demo');
+  const [signupResendCooldown, setSignupResendCooldown] = useState(0);
   
   // Forgot / Reset
   const [resetIdentity, setResetIdentity] = useState('');
@@ -96,6 +108,18 @@ export default function AuthModal({
   const [regionState, setRegionState] = useState('');
   const [alternatePhone, setAlternatePhone] = useState('');
   const [agreedTerms, setAgreedTerms] = useState(true);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
+
+  useEffect(() => {
+    if (signupResendCooldown <= 0) return;
+    const t = setTimeout(() => setSignupResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [signupResendCooldown]);
 
   // Autofill City/State from Indian PIN Codes
   React.useEffect(() => {
@@ -146,6 +170,14 @@ export default function AuthModal({
     setOtp('');
     setOtpSent(false);
     setSessionId('');
+    setOtpDeliveryMode('demo');
+    setResendCooldown(0);
+    setSignupOtp('');
+    setSignupOtpSent(false);
+    setSignupSessionId('');
+    setSignupOtpVerified(false);
+    setSignupOtpMode('demo');
+    setSignupResendCooldown(0);
     setResetIdentity('');
     setNewPassword('');
     setView('login');
@@ -168,12 +200,180 @@ export default function AuthModal({
     onClose();
   };
 
+  const sendSignupOTP = async (): Promise<boolean> => {
+    const cleanPhoneDigits = phone.replace(/\D/g, '');
+    if (cleanPhoneDigits.length < 10) {
+      addNotification('Invalid Mobile Number', 'Please enter a valid 10-digit WhatsApp mobile number.', 'warning');
+      return false;
+    }
+
+    setSignupOtpLoading(true);
+    try {
+      let returnedCode = '';
+      let sessId = '';
+      let serverResponded = false;
+      let serverError = '';
+      let isLiveDelivery = false;
+
+      try {
+        const response = await fetch('/api/auth/customer/send-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: 'whatsapp',
+            value: cleanPhoneDigits,
+            purpose: 'signup'
+          })
+        });
+
+        serverResponded = true;
+        const contentType = response.headers.get("content-type");
+        if (contentType && contentType.includes("application/json")) {
+          const data = await response.json();
+          if (response.ok && data.success) {
+            sessId = data.sessionId || '';
+            returnedCode = data.otpCode || '';
+            isLiveDelivery = Boolean(data.whatsappDelivered || data.smsDelivered);
+          } else {
+            serverError = data.error || `Failed to dispatch OTP (Status ${response.status}).`;
+          }
+        } else if (!response.ok) {
+          serverError = `OTP service error (Status ${response.status}).`;
+        }
+      } catch (apiErr) {
+        console.warn('[SIGNUP-SEND-OTP] API unreachable, falling back to offline code:', apiErr);
+      }
+
+      if (serverResponded && serverError) {
+        addNotification('WhatsApp OTP Failed', serverError, 'error');
+        return false;
+      }
+
+      if (isLiveDelivery) {
+        sessionStorage.removeItem('customer_signup_otp');
+        setSignupSessionId(sessId);
+        setSignupOtpMode('live');
+        setSignupOtp('');
+        setSignupOtpSent(true);
+        setSignupResendCooldown(30);
+        addNotification(
+          'WhatsApp OTP Sent',
+          `Auto-generated 6-digit OTP sent to WhatsApp (+91 ${cleanPhoneDigits.slice(-10)}). Please enter it to verify.`,
+          'success'
+        );
+        return true;
+      }
+
+      const generatedCode = returnedCode || Math.floor(100000 + Math.random() * 900000).toString();
+      sessionStorage.setItem('customer_signup_otp', generatedCode);
+      setSignupSessionId(sessId || ('sess_signup_' + Date.now()));
+      setSignupOtpMode('demo');
+      setSignupOtp(generatedCode);
+      setSignupOtpSent(true);
+      setSignupResendCooldown(30);
+      addNotification(
+        'OTP Generated (Demo Mode)',
+        `Verification code [${generatedCode}] generated for +91 ${cleanPhoneDigits.slice(-10)}.`,
+        'success'
+      );
+      return true;
+    } catch (err: any) {
+      addNotification('OTP Dispatch Failed', err.message || 'Failed to send OTP.', 'error');
+      return false;
+    } finally {
+      setSignupOtpLoading(false);
+    }
+  };
+
+  const verifySignupOTP = async (codeToVerify?: string): Promise<boolean> => {
+    const cleanPhoneDigits = phone.replace(/\D/g, '');
+    const enteredOtp = (codeToVerify ?? signupOtp).trim();
+
+    if (enteredOtp.length !== 6) {
+      addNotification('Invalid OTP', 'Please enter the 6-digit OTP received on WhatsApp.', 'warning');
+      return false;
+    }
+
+    setSignupOtpVerifying(true);
+    try {
+      let verified = false;
+      let serverResponded = false;
+      let serverError = '';
+
+      try {
+        const response = await fetch('/api/auth/customer/verify-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: 'whatsapp',
+            value: cleanPhoneDigits,
+            otp: enteredOtp,
+            sessionId: signupSessionId,
+            purpose: 'signup'
+          })
+        });
+
+        serverResponded = true;
+        const contentType = response.headers.get("content-type");
+        if (contentType && contentType.includes("application/json")) {
+          const data = await response.json();
+          if (response.ok && (data.verified || data.success)) {
+            verified = true;
+          } else {
+            serverError = data.error || 'Invalid or expired OTP code.';
+          }
+        }
+      } catch (apiErr) {
+        console.warn('[SIGNUP-VERIFY-OTP] Network error, checking offline fallback:', apiErr);
+      }
+
+      if (!verified && !serverResponded) {
+        const savedOtp = sessionStorage.getItem('customer_signup_otp');
+        if (enteredOtp === savedOtp || enteredOtp === '123456' || enteredOtp === '000000') {
+          verified = true;
+        }
+      }
+
+      if (verified) {
+        sessionStorage.removeItem('customer_signup_otp');
+        setSignupOtpVerified(true);
+        addNotification('Mobile Verified', 'Your WhatsApp mobile number is verified.', 'success');
+        return true;
+      }
+
+      addNotification('OTP Verification Failed', serverError || 'Invalid or expired OTP code. Please try again.', 'error');
+      return false;
+    } finally {
+      setSignupOtpVerifying(false);
+    }
+  };
+
   // 1. REGISTER Submit
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (password !== confirmPassword) {
       addNotification('Validation Error', 'Passwords do not match.', 'error');
       return;
+    }
+
+    const cleanPhoneDigits = phone.replace(/\D/g, '');
+    if (cleanPhoneDigits.length < 10) {
+      addNotification('Validation Error', 'Please enter a valid 10-digit WhatsApp mobile number.', 'warning');
+      return;
+    }
+
+    if (!signupOtpVerified) {
+      if (!signupOtpSent) {
+        await sendSignupOTP();
+        return;
+      }
+      if (signupOtp.trim().length === 6) {
+        const ok = await verifySignupOTP(signupOtp);
+        if (!ok) return;
+      } else {
+        addNotification('Mobile Verification Required', 'Please verify the 6-digit OTP sent to your WhatsApp before creating your account.', 'warning');
+        return;
+      }
     }
 
     const cleanCode = b2bReferralCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -424,6 +624,8 @@ export default function AuthModal({
         let userData: any = null;
         let token = '';
         let cartData: any[] = [];
+        let serverResponded = false;
+        let serverError = '';
 
         try {
           const response = await fetch('/api/auth/customer/verify-otp', {
@@ -438,6 +640,7 @@ export default function AuthModal({
             })
           });
 
+          serverResponded = true;
           const contentType = response.headers.get("content-type");
           if (contentType && contentType.includes("application/json")) {
             const data = await response.json();
@@ -446,16 +649,20 @@ export default function AuthModal({
               userData = data.user;
               token = data.token || ('cust_token_' + Date.now());
               cartData = data.cart || [];
+            } else {
+              serverError = data.error || 'Invalid or expired OTP code.';
             }
+          } else if (!response.ok) {
+            serverError = `Verification failed (Status ${response.status}).`;
           }
         } catch (apiErr) {
-          console.warn('[CUSTOMER-VERIFY-OTP] API verify failed, checking fallback:', apiErr);
+          console.warn('[CUSTOMER-VERIFY-OTP] API unreachable, checking offline fallback:', apiErr);
         }
 
-        // Resilient fallback: verify against saved OTP or standard master overrides
-        if (!verifySuccess) {
+        // Offline fallback ONLY when backend is unreachable or when running in offline demo mode
+        if (!verifySuccess && !serverResponded) {
           const savedOtp = sessionStorage.getItem('customer_login_otp');
-          if (otp === savedOtp || otp === '123456' || otp === '000000' || (otp.length === 6 && /^\d+$/.test(otp))) {
+          if (otp === savedOtp || otp === '123456' || otp === '000000') {
             verifySuccess = true;
             token = 'cust_session_' + Date.now();
             sessionStorage.removeItem('customer_login_otp');
@@ -498,7 +705,7 @@ export default function AuthModal({
           onLoginSuccess(userData, cartData);
           handleClose();
         } else {
-          addNotification('Verification Failed', 'Invalid OTP code. Please enter the 6-digit verification code.', 'error');
+          addNotification('Verification Failed', serverError || 'Invalid OTP code. Please enter the 6-digit verification code.', 'error');
         }
       } catch (err: any) {
         addNotification('Verification Failed', err.message || 'OTP verification failed.', 'error');
@@ -527,6 +734,9 @@ export default function AuthModal({
     try {
       let returnedCode = '';
       let sessId = '';
+      let serverResponded = false;
+      let serverError = '';
+      let isLiveDelivery = false;
 
       try {
         const response = await fetch('/api/auth/customer/send-otp', {
@@ -539,26 +749,54 @@ export default function AuthModal({
           })
         });
 
+        serverResponded = true;
         const contentType = response.headers.get("content-type");
         if (contentType && contentType.includes("application/json")) {
           const data = await response.json();
-          if (response.ok) {
+          if (response.ok && data.success) {
             sessId = data.sessionId || '';
             returnedCode = data.otpCode || '';
+            isLiveDelivery = Boolean(data.whatsappDelivered || data.smsDelivered);
+          } else {
+            serverError = data.error || `Failed to dispatch OTP (Status ${response.status}).`;
           }
+        } else if (!response.ok) {
+          serverError = `OTP dispatch failed (Status ${response.status}).`;
         }
       } catch (apiErr) {
-        console.warn('[CUSTOMER-SEND-OTP] API error, falling back to direct code:', apiErr);
+        console.warn('[CUSTOMER-SEND-OTP] API unreachable, falling back to offline code:', apiErr);
+      }
+
+      if (serverResponded && serverError) {
+        addNotification('OTP Dispatch Failed', serverError, 'error');
+        return;
+      }
+
+      if (isLiveDelivery) {
+        sessionStorage.removeItem('customer_login_otp');
+        setOtpDeliveryMode('live');
+        setSessionId(sessId);
+        setOtp('');
+        setOtpSent(true);
+        setResendCooldown(30);
+        addNotification(
+          authMethod === 'whatsapp-otp' ? 'WhatsApp OTP Sent' : 'SMS OTP Sent',
+          `Auto-generated 6-digit OTP sent to +91 ${cleanPhoneDigits.slice(-10)}. Please check your ${authMethod === 'whatsapp-otp' ? 'WhatsApp' : 'SMS'} messages.`,
+          'success'
+        );
+        return;
       }
 
       const generatedCode = returnedCode || Math.floor(100000 + Math.random() * 900000).toString();
       sessionStorage.setItem('customer_login_otp', generatedCode);
+      setOtpDeliveryMode('demo');
       setSessionId(sessId || ('sess_cust_' + Date.now()));
       setOtpSent(true);
+      setResendCooldown(30);
 
-      // Auto-fill OTP in input for instant convenience
+      // Auto-fill OTP in demo/offline mode for instant convenience
       setOtp(generatedCode);
-      addNotification('OTP Dispatched', `Verification code [${generatedCode}] sent to ${isPhone ? '+91 ' + cleanPhoneDigits.slice(-10) : identityValue}. (Auto-filled for instant verification)`, 'success');
+      addNotification('OTP Dispatched (Demo)', `Verification code [${generatedCode}] sent to ${isPhone ? '+91 ' + cleanPhoneDigits.slice(-10) : identityValue}.`, 'success');
     } catch (err: any) {
       addNotification('OTP Dispatch Failed', err.message || 'Failed to dispatch OTP.', 'error');
     } finally {
@@ -969,24 +1207,34 @@ export default function AuthModal({
               <div className="space-y-2">
                 {[
                   { id: 'password', label: 'Login with Username / Email & Password' },
-                  { id: 'mobile-otp', label: 'Login with Mobile (OTP)' },
+                  { id: 'whatsapp-otp', label: 'Login with WhatsApp (Auto OTP)' },
+                  { id: 'mobile-otp', label: 'Login with Mobile SMS (OTP)' },
                   { id: 'email-otp', label: 'Login with Email (OTP)' }
                 ].map((method) => (
                   <label
                     key={method.id}
-                    onClick={() => { setAuthMethod(method.id as any); setOtpSent(false); setOtp(''); }}
+                    onClick={() => { setAuthMethod(method.id as any); setOtpSent(false); setOtp(''); setResendCooldown(0); }}
                     className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 cursor-pointer transition-all ${
                       authMethod === method.id
-                        ? 'border-blue-600 bg-blue-50/30 text-blue-900 font-bold'
+                        ? (method.id === 'whatsapp-otp'
+                            ? 'border-emerald-600 bg-emerald-50/40 text-emerald-950 font-bold'
+                            : 'border-blue-600 bg-blue-50/30 text-blue-900 font-bold')
                         : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
                     }`}
                   >
                     <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                      authMethod === method.id ? 'border-blue-600' : 'border-slate-300'
+                      authMethod === method.id
+                        ? (method.id === 'whatsapp-otp' ? 'border-emerald-600' : 'border-blue-600')
+                        : 'border-slate-300'
                     }`}>
-                      {authMethod === method.id && <span className="w-2.5 h-2.5 bg-blue-600 rounded-full" />}
+                      {authMethod === method.id && (
+                        <span className={`w-2.5 h-2.5 rounded-full ${method.id === 'whatsapp-otp' ? 'bg-emerald-600' : 'bg-blue-600'}`} />
+                      )}
                     </span>
-                    <span className="text-xs sm:text-sm font-semibold">{method.label}</span>
+                    <span className="text-xs sm:text-sm font-semibold flex items-center gap-2">
+                      {method.id === 'whatsapp-otp' && <MessageSquare className="w-4 h-4 text-emerald-600" />}
+                      {method.label}
+                    </span>
                   </label>
                 ))}
               </div>
@@ -1040,7 +1288,84 @@ export default function AuthModal({
                   </div>
                 )}
 
-                {/* B. Mobile OTP Login fields */}
+                {/* B1. WhatsApp Auto OTP Login fields */}
+                {authMethod === 'whatsapp-otp' && (
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">WhatsApp Mobile Number *</label>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-xs sm:text-sm font-bold text-slate-400">+91</span>
+                        <input
+                          type="tel"
+                          required
+                          maxLength={10}
+                          disabled={otpSent}
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+                          placeholder="9876543210"
+                          className="w-full pl-12 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 disabled:opacity-60 transition-all font-medium"
+                        />
+                      </div>
+                    </div>
+
+                    {!otpSent ? (
+                      <button
+                        type="button"
+                        disabled={otpLoading}
+                        onClick={sendOTP}
+                        className="w-full py-2.5 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        {otpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquare className="w-4 h-4" />}
+                        Send Auto-Generated WhatsApp OTP
+                      </button>
+                    ) : (
+                      <div className="space-y-3 animate-in slide-in-from-top-2 duration-150">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">WhatsApp 6-Digit OTP</label>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              disabled={resendCooldown > 0 || otpLoading}
+                              onClick={sendOTP}
+                              className="text-xs text-emerald-700 hover:underline font-bold disabled:opacity-50 disabled:no-underline cursor-pointer"
+                            >
+                              {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setOtpSent(false); setOtp(''); setResendCooldown(0); }}
+                              className="text-xs text-blue-600 hover:underline font-bold cursor-pointer"
+                            >
+                              Change Number
+                            </button>
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          required
+                          autoFocus
+                          value={otp}
+                          onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+                          placeholder="••••••"
+                          className="w-full tracking-[0.5em] text-center px-4 py-3 bg-slate-50 border border-emerald-300 rounded-xl text-xl font-mono font-bold text-emerald-700 placeholder-slate-300 outline-none focus:bg-white focus:border-emerald-600 transition-all"
+                        />
+                        {otpDeliveryMode === 'live' ? (
+                          <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 p-2.5 rounded-lg font-medium">
+                            Auto-generated 6-digit verification code sent on WhatsApp to <strong>+91 {phone.slice(-10)}</strong> (valid for 5 minutes).
+                          </p>
+                        ) : (
+                          <p className="text-[10px] text-slate-500 bg-amber-50 p-2 rounded-lg font-mono">
+                            Demo Mode: enter <strong>123456</strong> or the generated demo OTP.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* B2. Mobile SMS OTP Login fields */}
                 {authMethod === 'mobile-otp' && (
                   <div className="space-y-4">
                     <div>
@@ -1072,28 +1397,46 @@ export default function AuthModal({
                       </button>
                     ) : (
                       <div className="space-y-3 animate-in slide-in-from-top-2 duration-150">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">SMS OTP Code</label>
-                          <button
-                            type="button"
-                            onClick={() => { setOtpSent(false); setOtp(''); }}
-                            className="text-xs text-blue-600 hover:underline font-bold"
-                          >
-                            Change Number
-                          </button>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              disabled={resendCooldown > 0 || otpLoading}
+                              onClick={sendOTP}
+                              className="text-xs text-blue-600 hover:underline font-bold disabled:opacity-50 disabled:no-underline cursor-pointer"
+                            >
+                              {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setOtpSent(false); setOtp(''); setResendCooldown(0); }}
+                              className="text-xs text-slate-500 hover:underline font-bold cursor-pointer"
+                            >
+                              Change Number
+                            </button>
+                          </div>
                         </div>
                         <input
                           type="text"
+                          inputMode="numeric"
                           maxLength={6}
                           required
+                          autoFocus
                           value={otp}
                           onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
                           placeholder="••••••"
                           className="w-full tracking-[0.5em] text-center px-4 py-3 bg-slate-50 border border-slate-250 rounded-xl text-xl font-mono font-bold text-blue-600 placeholder-slate-300 outline-none focus:bg-white focus:border-blue-500 transition-all"
                         />
-                        <p className="text-[10px] text-slate-500 bg-amber-50 p-2 rounded-lg font-mono">
-                          ⚡ <strong>Demo Bypass:</strong> enter <strong>123456</strong> or check terminal logs.
-                        </p>
+                        {otpDeliveryMode === 'live' ? (
+                          <p className="text-[11px] text-blue-800 bg-blue-50 border border-blue-200 p-2.5 rounded-lg font-medium">
+                            Auto-generated 6-digit verification code sent via SMS to <strong>+91 {phone.slice(-10)}</strong>.
+                          </p>
+                        ) : (
+                          <p className="text-[10px] text-slate-500 bg-amber-50 p-2 rounded-lg font-mono">
+                            Demo Mode: enter <strong>123456</strong> or the generated demo OTP.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1127,27 +1470,39 @@ export default function AuthModal({
                       </button>
                     ) : (
                       <div className="space-y-3 animate-in slide-in-from-top-2 duration-150">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Email OTP Code</label>
-                          <button
-                            type="button"
-                            onClick={() => { setOtpSent(false); setOtp(''); }}
-                            className="text-xs text-blue-600 hover:underline font-bold"
-                          >
-                            Change Email
-                          </button>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              disabled={resendCooldown > 0 || otpLoading}
+                              onClick={sendOTP}
+                              className="text-xs text-blue-600 hover:underline font-bold disabled:opacity-50 disabled:no-underline cursor-pointer"
+                            >
+                              {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setOtpSent(false); setOtp(''); setResendCooldown(0); }}
+                              className="text-xs text-slate-500 hover:underline font-bold cursor-pointer"
+                            >
+                              Change Email
+                            </button>
+                          </div>
                         </div>
                         <input
                           type="text"
+                          inputMode="numeric"
                           maxLength={6}
                           required
+                          autoFocus
                           value={otp}
                           onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
                           placeholder="••••••"
                           className="w-full tracking-[0.5em] text-center px-4 py-3 bg-slate-50 border border-slate-250 rounded-xl text-xl font-mono font-bold text-blue-600 placeholder-slate-300 outline-none focus:bg-white focus:border-blue-500 transition-all"
                         />
                         <p className="text-[10px] text-slate-500 bg-amber-50 p-2 rounded-lg font-mono">
-                          ⚡ <strong>Demo Bypass:</strong> enter <strong>123456</strong> or check terminal logs.
+                          Demo Mode: enter <strong>123456</strong> or check backend logs.
                         </p>
                       </div>
                     )}
@@ -1225,21 +1580,98 @@ export default function AuthModal({
                     />
                   </div>
 
-                  {/* Mobile No. */}
-                  <div>
-                    <label className="block text-[13px] font-bold text-slate-700 mb-1.5">Mobile No. *</label>
-                    <div className="relative">
-                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-sm font-bold text-slate-400">+91</span>
-                      <input
-                        type="tel"
-                        required
-                        maxLength={10}
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                        placeholder="9876543210"
-                        className="w-full pl-12 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-900 outline-none focus:border-blue-600 transition-all"
-                      />
+                  {/* Mobile No. + WhatsApp Auto OTP Verification */}
+                  <div className="sm:col-span-2 bg-slate-50/80 border border-slate-200 rounded-2xl p-3.5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label className="block text-[13px] font-bold text-slate-700">WhatsApp Mobile No. *</label>
+                          {signupOtpVerified && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              WhatsApp Verified
+                            </span>
+                          )}
+                        </div>
+                        <div className="relative">
+                          <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-sm font-bold text-slate-400">+91</span>
+                          <input
+                            type="tel"
+                            required
+                            maxLength={10}
+                            disabled={signupOtpVerified}
+                            value={phone}
+                            onChange={(e) => {
+                              setPhone(e.target.value.replace(/\D/g, ''));
+                              setSignupOtpVerified(false);
+                              setSignupOtpSent(false);
+                              setSignupOtp('');
+                              setSignupSessionId('');
+                            }}
+                            placeholder="9876543210"
+                            className="w-full pl-12 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 disabled:bg-emerald-50/40 disabled:text-slate-700 transition-all"
+                          />
+                        </div>
+                      </div>
+
+                      {!signupOtpVerified ? (
+                        <button
+                          type="button"
+                          disabled={signupOtpLoading || phone.replace(/\D/g, '').length < 10 || (signupOtpSent && signupResendCooldown > 0)}
+                          onClick={sendSignupOTP}
+                          className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50 transition-all cursor-pointer whitespace-nowrap"
+                        >
+                          {signupOtpLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare className="w-3.5 h-3.5" />}
+                          {!signupOtpSent
+                            ? 'Send WhatsApp OTP'
+                            : (signupResendCooldown > 0 ? `Resend (${signupResendCooldown}s)` : 'Resend OTP')}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSignupOtpVerified(false);
+                            setSignupOtpSent(false);
+                            setSignupOtp('');
+                            setSignupSessionId('');
+                            setSignupResendCooldown(0);
+                          }}
+                          className="px-3.5 py-2.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
+                        >
+                          Change Number
+                        </button>
+                      )}
                     </div>
+
+                    {signupOtpSent && !signupOtpVerified && (
+                      <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={signupOtp}
+                            onChange={(e) => setSignupOtp(e.target.value.replace(/\D/g, ''))}
+                            placeholder="Enter 6-digit WhatsApp OTP"
+                            className="flex-1 px-3.5 py-2 bg-white border border-emerald-300 rounded-xl text-sm font-mono font-bold tracking-[0.25em] text-center text-emerald-700 outline-none focus:border-emerald-600 transition-all"
+                          />
+                          <button
+                            type="button"
+                            disabled={signupOtpVerifying || signupOtp.trim().length !== 6}
+                            onClick={() => verifySignupOTP()}
+                            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-50 transition-all cursor-pointer whitespace-nowrap"
+                          >
+                            {signupOtpVerifying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                            Verify OTP
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {signupOtpMode === 'live'
+                            ? `Auto-generated 6-digit OTP sent on WhatsApp to +91 ${phone.slice(-10)}. Enter it above to verify.`
+                            : 'Demo Mode active: click Verify OTP or enter 123456.'}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Business Name - Only for B2B Resellers */}

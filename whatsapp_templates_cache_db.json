@@ -1,0 +1,74 @@
+[
+  {
+    "name": "softkey_login_otp_v1",
+    "message_send_ttl_seconds": 300,
+    "parameter_format": "POSITIONAL",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "*{{1}}* is your verification code. For your security, do not share this code.",
+        "add_security_recommendation": true,
+        "example": {
+          "body_text": [
+            [
+              "123456"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Expires in 5 minutes.",
+        "code_expiration_minutes": 5
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Copy code",
+            "url": "https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code_expiration_minutes=5&code=otp{{1}}",
+            "example": [
+              "https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code_expiration_minutes=5&code=otp123456"
+            ]
+          }
+        ]
+      }
+    ],
+    "language": "en",
+    "status": "APPROVED",
+    "category": "AUTHENTICATION",
+    "disable_ios_autofill": false,
+    "is_primary_device_delivery_only": false,
+    "id": "1215899427662989"
+  },
+  {
+    "name": "order_confirmation",
+    "parameter_format": "POSITIONAL",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Hello {{1}},\n\nYour order has been confirmed and payment of {{2}} has been received.\n\nOrder ID: {{3}}\nProduct: {{4}}\nDetails: {{5}}\n\nTrack or view your order: {{6}}\n\nThank you for your purchase.",
+        "example": {
+          "body_text": [
+            [
+              "Rahul Sharma",
+              "₹1,499.00",
+              "ORD-2026-1042",
+              "Windows 11 Pro License Key (x1)",
+              "Order is confirmed. License keys and download instructions are sent.",
+              "https://veerait.com"
+            ]
+          ]
+        }
+      }
+    ],
+    "language": "en",
+    "status": "PENDING",
+    "category": "UTILITY",
+    "sub_category": "CUSTOM",
+    "disable_ios_autofill": false,
+    "is_primary_device_delivery_only": false,
+    "id": "1526332982743574"
+  }
+]

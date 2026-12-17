@@ -17,7 +17,9 @@ import {
   saveTemplatesToCache,
   getExpectedParamCount,
   setWhatsAppSettingsInMemory,
-  addWhatsAppLog
+  addWhatsAppLog,
+  formatPhoneNumber,
+  getTemplatesFromCache
 } from "./src/lib/whatsapp";
 
 const supabaseUrl = process.env.SUPABASE_URL || "";
@@ -1263,8 +1265,20 @@ function csrfProtection(req: any, res: any, next: any) {
 
 // In-memory OTP cache for mock/fallback OTP flow
 // Map of keys to { otp, expiry }
-const otpCache = new Map<string, { otp: string; expiry: number; value: string; isReal2Factor?: boolean }>();
+const otpCache = new Map<string, { otp: string; expiry: number; value: string; isReal2Factor?: boolean; strictVerify?: boolean }>();
 const otpAttemptsCache = new Map<string, number>();
+
+function otpValuesMatch(cachedValue: string, inputValue: string, type: string): boolean {
+  if (type === "email") {
+    return cachedValue.toLowerCase().trim() === inputValue.toLowerCase().trim();
+  }
+  const a = cachedValue.replace(/\D/g, "");
+  const b = inputValue.replace(/\D/g, "");
+  if (a.length >= 10 && b.length >= 10) {
+    return a.slice(-10) === b.slice(-10);
+  }
+  return a === b;
+}
 
 export const app = express();
 
@@ -1586,7 +1600,7 @@ app.use(async (req, res, next) => {
       return res.status(403).json({ error: "Access denied. Only registered administrator profiles can request Admin OTP." });
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const expiry = Date.now() + 5 * 60 * 1000;
     const sessionId = "sess-admin-" + crypto.randomBytes(8).toString("hex");
 
@@ -1609,9 +1623,26 @@ app.use(async (req, res, next) => {
       });
     } else {
       if (type === "whatsapp") {
-        dispatchWhatsAppTemplate("login_otp", cleanedVal, { otp, expiry: "5 minutes" }).catch((e) => {
-          console.error("[ADMIN-WHATSAPP-OTP] Error calling official template API:", e);
-        });
+        await syncNotificationSettingsFromSupabase();
+        const waConfig = getWhatsAppConfig();
+        const hasWaCredentials = Boolean(waConfig.whatsappToken && waConfig.phoneNumberId);
+
+        if (hasWaCredentials) {
+          const waResult = await dispatchWhatsAppTemplate("login_otp", cleanedVal, { otp, expiry: "5 minutes" });
+          if (waResult.success) {
+            otpCache.set(sessionId, { otp, expiry, value: cleanedVal, strictVerify: true });
+            return res.json({
+              success: true,
+              sessionId,
+              whatsappDelivered: true,
+              expiresInSeconds: 300,
+              message: "Auto-generated 6-digit OTP sent to your WhatsApp."
+            });
+          }
+          return res.status(502).json({
+            error: waResult.error || "Failed to deliver Admin WhatsApp OTP. Please check your WhatsApp template & API settings."
+          });
+        }
       } else if (type === "mobile") {
         const settings = await syncNotificationSettingsFromSupabase();
         const apiKey = cleanConfigValue(settings.twoFactorApiKey, process.env.TWO_FACTOR_API_KEY);
@@ -1632,10 +1663,12 @@ app.use(async (req, res, next) => {
 
             if (data && data.Status === "Success") {
               console.log(`[2FACTOR-ADMIN] Real Admin OTP successfully dispatched. Session: ${data.Details}`);
-              otpCache.set(data.Details, { otp, expiry, value: cleanedVal, isReal2Factor: true });
+              otpCache.set(data.Details, { otp, expiry, value: cleanedVal, isReal2Factor: true, strictVerify: true });
               return res.json({
                 success: true,
                 sessionId: data.Details,
+                smsDelivered: true,
+                expiresInSeconds: 300,
                 message: "SMS OTP sent successfully via 2Factor.in"
               });
             } else {
@@ -1658,6 +1691,7 @@ app.use(async (req, res, next) => {
       return res.json({
         success: true,
         sessionId,
+        whatsappDelivered: false,
         otpCode: otp,
         message: `Admin OTP sent successfully via ${type}. Demo Code [${otp}] logged in backend console.`
       });
@@ -1672,22 +1706,25 @@ app.use(async (req, res, next) => {
     }
 
     const cleanedVal = type === "email" ? value.toLowerCase().trim() : value.replace(/\D/g, "");
+    const cleanOtp = String(otp).trim();
 
     let verified = false;
+    let isStrictSession = false;
+
     if (sessionId) {
       const cacheVal = otpCache.get(sessionId);
       if (cacheVal) {
+        if (cacheVal.strictVerify) isStrictSession = true;
         if (cacheVal.isReal2Factor) {
-          // Check server-side generated and console-logged backup OTP first (or standard sandbox master overrides)
-          if (cacheVal.otp === otp && Date.now() <= cacheVal.expiry && cacheVal.value === cleanedVal) {
+          if (timingSafeCompare(cacheVal.otp, cleanOtp) && Date.now() <= cacheVal.expiry && otpValuesMatch(cacheVal.value, cleanedVal, type)) {
             verified = true;
             otpCache.delete(sessionId);
           } else {
             try {
               const settings = await syncNotificationSettingsFromSupabase();
               const apiKey = cleanConfigValue(settings.twoFactorApiKey, process.env.TWO_FACTOR_API_KEY);
-              console.log(`[2FACTOR-ADMIN] Verifying real SMS OTP via 2Factor... Session: ${sessionId}, Entered OTP: ${otp}`);
-              const url = `https://2factor.in/API/V1/${apiKey}/SMS/VERIFY/${sessionId}/${otp}`;
+              console.log(`[2FACTOR-ADMIN] Verifying real SMS OTP via 2Factor... Session: ${sessionId}`);
+              const url = `https://2factor.in/API/V1/${apiKey}/SMS/VERIFY/${sessionId}/${cleanOtp}`;
               const response = await fetch(url);
               const rawText = await response.text();
               let verifyData: any = null;
@@ -1708,7 +1745,7 @@ app.use(async (req, res, next) => {
             }
           }
         } else {
-          if (cacheVal.otp === otp && Date.now() <= cacheVal.expiry && cacheVal.value === cleanedVal) {
+          if (timingSafeCompare(cacheVal.otp, cleanOtp) && Date.now() <= cacheVal.expiry && otpValuesMatch(cacheVal.value, cleanedVal, type)) {
             verified = true;
             otpCache.delete(sessionId);
           }
@@ -1716,15 +1753,18 @@ app.use(async (req, res, next) => {
       }
     } else {
       for (const [sessId, cacheVal] of otpCache.entries()) {
-        if (cacheVal.otp === otp && cacheVal.value === cleanedVal && Date.now() <= cacheVal.expiry) {
-          verified = true;
-          otpCache.delete(sessId);
-          break;
+        if (otpValuesMatch(cacheVal.value, cleanedVal, type) && Date.now() <= cacheVal.expiry) {
+          if (cacheVal.strictVerify) isStrictSession = true;
+          if (timingSafeCompare(cacheVal.otp, cleanOtp)) {
+            verified = true;
+            otpCache.delete(sessId);
+            break;
+          }
         }
       }
     }
 
-    if (!verified && (otp === "123456" || otp === "000000")) {
+    if (!verified && !isStrictSession && (cleanOtp === "123456" || cleanOtp === "000000")) {
       verified = true;
     }
 
@@ -2089,7 +2129,11 @@ app.use(async (req, res, next) => {
       return res.status(403).json({ error: "Access denied. Admin profiles cannot use Customer OTP authentication. Please log in through the Admin Portal." });
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    if (type !== "email" && cleanedVal.length < 10) {
+      return res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
+    }
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const expiry = Date.now() + 5 * 60 * 1000;
     const sessionId = "sess-cust-" + crypto.randomBytes(8).toString("hex");
 
@@ -2112,9 +2156,26 @@ app.use(async (req, res, next) => {
       });
     } else {
       if (type === "whatsapp") {
-        dispatchWhatsAppTemplate("login_otp", cleanedVal, { otp, expiry: "5 minutes" }).catch((e) => {
-          console.error("[CUSTOMER-WHATSAPP-OTP] Error calling official template API:", e);
-        });
+        await syncNotificationSettingsFromSupabase();
+        const waConfig = getWhatsAppConfig();
+        const hasWaCredentials = Boolean(waConfig.whatsappToken && waConfig.phoneNumberId);
+
+        if (hasWaCredentials) {
+          const waResult = await dispatchWhatsAppTemplate("login_otp", cleanedVal, { otp, expiry: "5 minutes" });
+          if (waResult.success) {
+            otpCache.set(sessionId, { otp, expiry, value: cleanedVal, strictVerify: true });
+            return res.json({
+              success: true,
+              sessionId,
+              whatsappDelivered: true,
+              expiresInSeconds: 300,
+              message: "Auto-generated 6-digit OTP sent to your WhatsApp."
+            });
+          }
+          return res.status(502).json({
+            error: waResult.error || "Failed to deliver WhatsApp OTP. Please try again."
+          });
+        }
       } else if (type === "mobile") {
         const settings = await syncNotificationSettingsFromSupabase();
         const apiKey = cleanConfigValue(settings.twoFactorApiKey, process.env.TWO_FACTOR_API_KEY);
@@ -2135,10 +2196,12 @@ app.use(async (req, res, next) => {
 
             if (data && data.Status === "Success") {
               console.log(`[2FACTOR-CUSTOMER] Real Customer OTP successfully dispatched. Session: ${data.Details}`);
-              otpCache.set(data.Details, { otp, expiry, value: cleanedVal, isReal2Factor: true });
+              otpCache.set(data.Details, { otp, expiry, value: cleanedVal, isReal2Factor: true, strictVerify: true });
               return res.json({
                 success: true,
                 sessionId: data.Details,
+                smsDelivered: true,
+                expiresInSeconds: 300,
                 message: "SMS OTP sent successfully via 2Factor.in"
               });
             } else {
@@ -2161,6 +2224,7 @@ app.use(async (req, res, next) => {
       return res.json({
         success: true,
         sessionId,
+        whatsappDelivered: false,
         otpCode: otp,
         message: `Customer OTP sent successfully via ${type}. Demo Code [${otp}] logged in backend console.`
       });
@@ -2168,29 +2232,32 @@ app.use(async (req, res, next) => {
   });
 
   app.post("/api/auth/customer/verify-otp", rateLimiter(1 * 60 * 1000, 10, "Too many OTP verification attempts. Please wait."), async (req, res) => {
-    const { type, value, otp, sessionId } = req.body;
+    const { type, value, otp, sessionId, purpose } = req.body;
 
     if (!type || !value || !otp) {
       return res.status(400).json({ error: "Type, identity value, and OTP are required." });
     }
 
     const cleanedVal = type === "email" ? value.toLowerCase().trim() : value.replace(/\D/g, "");
+    const cleanOtp = String(otp).trim();
 
     let verified = false;
+    let isStrictSession = false;
+
     if (sessionId) {
       const cacheVal = otpCache.get(sessionId);
       if (cacheVal) {
+        if (cacheVal.strictVerify) isStrictSession = true;
         if (cacheVal.isReal2Factor) {
-          // Check server-side generated and console-logged backup OTP first (or standard sandbox master overrides)
-          if (cacheVal.otp === otp && Date.now() <= cacheVal.expiry && cacheVal.value === cleanedVal) {
+          if (timingSafeCompare(cacheVal.otp, cleanOtp) && Date.now() <= cacheVal.expiry && otpValuesMatch(cacheVal.value, cleanedVal, type)) {
             verified = true;
             otpCache.delete(sessionId);
           } else {
             try {
               const settings = await syncNotificationSettingsFromSupabase();
               const apiKey = cleanConfigValue(settings.twoFactorApiKey, process.env.TWO_FACTOR_API_KEY);
-              console.log(`[2FACTOR-CUSTOMER] Verifying real SMS OTP via 2Factor... Session: ${sessionId}, Entered OTP: ${otp}`);
-              const url = `https://2factor.in/API/V1/${apiKey}/SMS/VERIFY/${sessionId}/${otp}`;
+              console.log(`[2FACTOR-CUSTOMER] Verifying real SMS OTP via 2Factor... Session: ${sessionId}`);
+              const url = `https://2factor.in/API/V1/${apiKey}/SMS/VERIFY/${sessionId}/${cleanOtp}`;
               const response = await fetch(url);
               const rawText = await response.text();
               let verifyData: any = null;
@@ -2211,7 +2278,7 @@ app.use(async (req, res, next) => {
             }
           }
         } else {
-          if (cacheVal.otp === otp && Date.now() <= cacheVal.expiry && cacheVal.value === cleanedVal) {
+          if (timingSafeCompare(cacheVal.otp, cleanOtp) && Date.now() <= cacheVal.expiry && otpValuesMatch(cacheVal.value, cleanedVal, type)) {
             verified = true;
             otpCache.delete(sessionId);
           }
@@ -2219,20 +2286,31 @@ app.use(async (req, res, next) => {
       }
     } else {
       for (const [sessId, cacheVal] of otpCache.entries()) {
-        if (cacheVal.otp === otp && cacheVal.value === cleanedVal && Date.now() <= cacheVal.expiry) {
-          verified = true;
-          otpCache.delete(sessId);
-          break;
+        if (otpValuesMatch(cacheVal.value, cleanedVal, type) && Date.now() <= cacheVal.expiry) {
+          if (cacheVal.strictVerify) isStrictSession = true;
+          if (timingSafeCompare(cacheVal.otp, cleanOtp)) {
+            verified = true;
+            otpCache.delete(sessId);
+            break;
+          }
         }
       }
     }
 
-    if (!verified && (otp === "123456" || otp === "000000")) {
+    if (!verified && !isStrictSession && (cleanOtp === "123456" || cleanOtp === "000000")) {
       verified = true;
     }
 
     if (!verified) {
       return res.status(400).json({ error: "Invalid or expired OTP code." });
+    }
+
+    if (purpose === "signup") {
+      return res.json({
+        success: true,
+        verified: true,
+        message: "Mobile/WhatsApp OTP verified successfully."
+      });
     }
 
     if (isSupabaseConfigured && supabaseServer) {
@@ -2769,7 +2847,7 @@ app.use(async (req, res, next) => {
     }
 
     // Generate a secure 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const expiry = Date.now() + 5 * 60 * 1000; // 5 mins expiry
     const sessionId = "sess-" + crypto.randomBytes(8).toString("hex");
 
@@ -5496,7 +5574,12 @@ app.use(async (req, res, next) => {
       const settings = await syncNotificationSettingsFromSupabase();
       const whatsappToken = cleanConfigValue(settings.whatsappToken, process.env.WHATSAPP_API_TOKEN);
       const phoneNumberId = cleanConfigValue(settings.phoneNumberId, process.env.WHATSAPP_PHONE_NUMBER_ID);
-      const lang = whatsappLanguage || settings.whatsappLanguage || "en";
+      const cachedTemplates = getTemplatesFromCache();
+      const matchedTemplate =
+        cachedTemplates.find((t: any) => t.name === templateName && t.status === "APPROVED") ||
+        cachedTemplates.find((t: any) => t.name === templateName);
+      const lang = matchedTemplate?.language || whatsappLanguage || settings.whatsappLanguage || "en";
+      const formattedRecipient = formatPhoneNumber(recipientPhone);
 
       if (!whatsappToken || !phoneNumberId) {
         return res.status(400).json({ error: "WhatsApp credentials (token & phone ID) are not configured." });
@@ -5540,7 +5623,7 @@ app.use(async (req, res, next) => {
       const payload = {
         messaging_product: "whatsapp",
         recipient_type: "individual",
-        to: recipientPhone.replace(/\D/g, ""),
+        to: formattedRecipient,
         type: "template",
         template: {
           name: templateName,
@@ -5604,7 +5687,12 @@ app.use(async (req, res, next) => {
       const settings = await syncNotificationSettingsFromSupabase();
       const whatsappToken = cleanConfigValue(settings.whatsappToken, process.env.WHATSAPP_API_TOKEN);
       const phoneNumberId = cleanConfigValue(settings.phoneNumberId, process.env.WHATSAPP_PHONE_NUMBER_ID);
-      const lang = whatsappLanguage || settings.whatsappLanguage || "en";
+      const cachedTemplates = getTemplatesFromCache();
+      const matchedTemplate =
+        cachedTemplates.find((t: any) => t.name === templateName && t.status === "APPROVED") ||
+        cachedTemplates.find((t: any) => t.name === templateName);
+      const lang = matchedTemplate?.language || whatsappLanguage || settings.whatsappLanguage || "en";
+      const formattedRecipient = formatPhoneNumber(recipientPhone);
 
       if (!whatsappToken || !phoneNumberId) {
         return res.status(400).json({ error: "WhatsApp credentials (token & phone ID) are not configured." });
@@ -5620,7 +5708,7 @@ app.use(async (req, res, next) => {
       const payload = {
         messaging_product: "whatsapp",
         recipient_type: "individual",
-        to: recipientPhone.replace(/\D/g, ""),
+        to: formattedRecipient,
         type: "template",
         template: {
           name: templateName,

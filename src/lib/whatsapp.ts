@@ -540,11 +540,20 @@ export async function dispatchWhatsAppTemplate(
   
   // Pre-emptive check: If template cache is populated, and templateName is not in the approved cache list,
   // silently fallback to "order_confirmation" to prevent API error #132001
-  const approvedTemplates = getTemplatesFromCache();
+  let approvedTemplates = getTemplatesFromCache();
   if (approvedTemplates.length > 0) {
-    const isApproved = approvedTemplates.some(
-      (t: any) => t.name === templateName && t.status === "APPROVED"
+    let isApproved = approvedTemplates.some(
+      (t: any) => t.name === templateName && (t.status === "APPROVED" || t.status === "ACTIVE")
     );
+    if (!isApproved && whatsappToken && config.whatsappBusinessId) {
+      const refreshed = await fetchAndCacheTemplatesOnTheFly();
+      if (refreshed.length > 0) {
+        approvedTemplates = refreshed;
+        isApproved = approvedTemplates.some(
+          (t: any) => t.name === templateName && (t.status === "APPROVED" || t.status === "ACTIVE")
+        );
+      }
+    }
     if (!isApproved && templateName !== "order_confirmation") {
       const isEligibleForFallback = 
         eventType === "order_confirmation" || 
@@ -640,13 +649,52 @@ export async function dispatchWhatsAppTemplate(
     text: String(v).replace(/\r?\n/g, " | "), // Clean newlines to avoid Meta API rejection!
   }));
 
+  const latestCachedTemplates = getTemplatesFromCache();
   let templateLanguage = whatsappLanguage || "en";
-  if (approvedTemplates && approvedTemplates.length > 0) {
-    const cachedTemplate = approvedTemplates.find(
-      (t: any) => t.name === templateName && t.status === "APPROVED"
+  let cachedTemplate: any = null;
+  if (latestCachedTemplates && latestCachedTemplates.length > 0) {
+    cachedTemplate = latestCachedTemplates.find(
+      (t: any) => t.name === templateName && (t.status === "APPROVED" || t.status === "ACTIVE")
     );
     if (cachedTemplate && cachedTemplate.language) {
       templateLanguage = cachedTemplate.language;
+    }
+  }
+
+  const components: any[] = [
+    {
+      type: "body",
+      parameters,
+    },
+  ];
+
+  // If the Meta-approved template is an Authentication OTP template with a Copy Code / URL button ({{1}}),
+  // Meta Cloud API requires the button parameter in addition to the body parameter.
+  if (cachedTemplate && Array.isArray(cachedTemplate.components)) {
+    const buttonsComp = cachedTemplate.components.find(
+      (c: any) => String(c.type || "").toUpperCase() === "BUTTONS" && Array.isArray(c.buttons)
+    );
+    if (buttonsComp) {
+      buttonsComp.buttons.forEach((btn: any, idx: number) => {
+        const btnType = String(btn.type || "").toUpperCase();
+        const hasUrlParam = typeof btn.url === "string" && btn.url.includes("{{1}}");
+        const isOtpCopyButton =
+          btnType === "OTP" ||
+          (btnType === "URL" && (hasUrlParam || String(cachedTemplate.category || "").toUpperCase() === "AUTHENTICATION"));
+        if (isOtpCopyButton && variables[0]) {
+          components.push({
+            type: "button",
+            sub_type: "url",
+            index: String(idx),
+            parameters: [
+              {
+                type: "text" as const,
+                text: String(variables[0]).replace(/\r?\n/g, " ").trim(),
+              },
+            ],
+          });
+        }
+      });
     }
   }
 
@@ -660,12 +708,7 @@ export async function dispatchWhatsAppTemplate(
       language: {
         code: templateLanguage,
       },
-      components: [
-        {
-          type: "body",
-          parameters,
-        },
-      ],
+      components,
     },
   };
 

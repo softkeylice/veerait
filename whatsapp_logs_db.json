@@ -1,5 +1,66 @@
 [
   {
+    "eventType": "login_otp",
+    "templateName": "softkey_login_otp_v1",
+    "recipientPhone": "919876543210",
+    "variables": [
+      "635521"
+    ],
+    "status": "success",
+    "attempts": 1,
+    "requestPayload": {
+      "messaging_product": "whatsapp",
+      "recipient_type": "individual",
+      "to": "919876543210",
+      "type": "template",
+      "template": {
+        "name": "softkey_login_otp_v1",
+        "language": {
+          "code": "en"
+        },
+        "components": [
+          {
+            "type": "body",
+            "parameters": [
+              {
+                "type": "text",
+                "text": "635521"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "sub_type": "url",
+            "index": "0",
+            "parameters": [
+              {
+                "type": "text",
+                "text": "635521"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "id": "393bf9b7-e746-4037-9e96-996cbf7ced5e",
+    "timestamp": "2026-12-17T07:15:47.772Z",
+    "responsePayload": {
+      "messaging_product": "whatsapp",
+      "contacts": [
+        {
+          "input": "919876543210",
+          "wa_id": "919876543210"
+        }
+      ],
+      "messages": [
+        {
+          "id": "wamid.HBgMOTE5ODc2NTQzMjEwFQIAERgSNTMzNDM1RTdDQTEyRDRBRDcwAA==",
+          "message_status": "accepted"
+        }
+      ]
+    }
+  },
+  {
     "eventType": "new_order_notifications",
     "templateName": "softkey_new_order_notify_v1",
     "recipientPhone": "919876543210",

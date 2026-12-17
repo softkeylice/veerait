@@ -795,6 +795,9 @@ export default function AdminPanel({
       return;
     }
 
+    const matchedTemplate = metaTemplates.find((t: any) => t.name === templateName);
+    const effectiveLanguage = matchedTemplate?.language || whatsappLanguage;
+
     setIsSendingTestWhatsApp(true);
     setTestFeedback(null);
     try {
@@ -807,7 +810,7 @@ export default function AdminPanel({
         body: JSON.stringify({
           recipientPhone: testRecipientPhone,
           templateName,
-          whatsappLanguage
+          whatsappLanguage: effectiveLanguage
         })
       });
       const data = await response.json();
@@ -5840,11 +5843,16 @@ export default function AdminPanel({
                           <select
                             value={whatsappTemplates['order_confirmation'] || ''}
                             onChange={(e) => {
+                              const chosenName = e.target.value;
+                              const chosenObj = metaTemplates.find((t: any) => t.name === chosenName);
                               setWhatsappTemplates({
                                 ...whatsappTemplates,
-                                order_confirmation: e.target.value
+                                order_confirmation: chosenName
                               });
-                              addNotification('Template Selected', `Mapped '${e.target.value}' as your order confirmation template.`, 'info');
+                              if (chosenObj?.language) {
+                                setWhatsappLanguage(chosenObj.language);
+                              }
+                              addNotification('Template Selected', `Mapped '${chosenName}' as your order confirmation template.`, 'info');
                             }}
                             className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-600"
                           >
