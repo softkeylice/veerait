@@ -19,7 +19,7 @@ interface CustomerWebsiteProps {
   setCart: React.Dispatch<React.SetStateAction<{ product: Product; quantity: number }[]>>;
   isCartOpen: boolean;
   setIsCartOpen: (isOpen: boolean) => void;
-  user: { email: string; name: string; phone?: string; walletBalance?: number } | null;
+  user: { email: string; name: string; phone?: string; walletBalance?: number; address?: string; city?: string; state?: string; pin?: string; company?: string; gstNo?: string; id?: string; role?: string } | null;
   setUser?: (user: any) => void;
   addNotification: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
   onOrderPlaced: (order: Order) => void;
@@ -224,7 +224,7 @@ export default function CustomerWebsite({
   const [razorpayCardNumber, setRazorpayCardNumber] = useState('4532 8921 7384 9920');
   const [razorpayCardExpiry, setRazorpayCardExpiry] = useState('08/29');
   const [razorpayCardCvv, setRazorpayCardCvv] = useState('382');
-  const [razorpayCardName, setRazorpayCardName] = useState(user?.name || 'Krishna Salunke');
+  const [razorpayCardName, setRazorpayCardName] = useState(user?.name || '');
   const [razorpaySelectedBank, setRazorpaySelectedBank] = useState('State Bank of India (SBI)');
   const [razorpayUpiVpa, setRazorpayUpiVpa] = useState('krishman08@ybl');
   const [razorpayOtp, setRazorpayOtp] = useState('749210');
@@ -233,6 +233,16 @@ export default function CustomerWebsite({
   const [razorpaySuccessOrder, setRazorpaySuccessOrder] = useState<any>(null);
   const [razorpayOrderData, setRazorpayOrderData] = useState<any>(null);
   const [copiedRazorpayKeyId, setCopiedRazorpayKeyId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    setCustomerPhone(user?.phone || '');
+    setCustomerName(user?.name || '');
+    setCustomerEmail(user?.email || '');
+    setRazorpayCardName(user?.name || '');
+    setShippingAddress(user?.address || '');
+    setShippingCity(user?.city || '');
+    setShippingPin(user?.pin || '');
+  }, [user]);
 
   // Paytm PG simulation states
   const [isPaytmOpen, setIsPaytmOpen] = useState(false);

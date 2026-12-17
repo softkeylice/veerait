@@ -242,9 +242,34 @@ export default function App() {
     }
   }, [user]);
 
+  const normalizeClientUser = (raw: any) => {
+    if (!raw) return raw;
+    const company = raw.company || raw.businessName || raw.business_name || '';
+    const gstNo = raw.gstNo || raw.gstNumber || raw.gst_number || '';
+    const pin = raw.pin || raw.pinCode || raw.pin_code || '';
+    const alternateMobile = raw.alternateMobile || raw.alternatePhone || raw.alternate_phone || '';
+    return {
+      ...raw,
+      name: raw.name || raw.full_name || (raw.phone ? `Customer (+91 ${String(raw.phone).replace(/\D/g, '').slice(-10)})` : 'Customer'),
+      phone: raw.phone || raw.phone_number || '',
+      company,
+      businessName: company,
+      gstNo,
+      gstNumber: gstNo,
+      pin,
+      pinCode: pin,
+      city: raw.city || '',
+      state: raw.state || '',
+      address: raw.address || '',
+      alternateMobile,
+      alternatePhone: alternateMobile,
+    };
+  };
+
   const setUser = (newUser: { email: string; name: string; phone?: string; id?: string; address?: string; role?: string; gstNo?: string; company?: string; alternateMobile?: string; city?: string; state?: string; pin?: string } | null | ((prev: any) => any)) => {
     if (newUser === null) {
       localStorage.removeItem('supabase_user_session');
+      localStorage.removeItem('customer_user');
       localStorage.removeItem('session_token');
       localStorage.removeItem('customer_session_token');
       localStorage.removeItem('admin_session_token');
@@ -255,11 +280,16 @@ export default function App() {
       return;
     }
     setUserState(prev => {
-      const updated = typeof newUser === 'function' ? newUser(prev) : newUser;
+      const rawUpdated = typeof newUser === 'function' ? newUser(prev) : newUser;
+      const updated = normalizeClientUser(rawUpdated);
       if (updated) {
         localStorage.setItem('supabase_user_session', JSON.stringify(updated));
+        if (updated.role !== 'admin') {
+          localStorage.setItem('customer_user', JSON.stringify(updated));
+        }
       } else {
         localStorage.removeItem('supabase_user_session');
+        localStorage.removeItem('customer_user');
         localStorage.removeItem('session_token');
         localStorage.removeItem('customer_session_token');
         localStorage.removeItem('admin_session_token');
@@ -1744,28 +1774,31 @@ export default function App() {
 
         {currentScreen === 'dashboard' && (
           (user && user.role !== 'admin') ? (
-            <CustomerDashboard
-              orders={orders}
-              user={user}
-              addNotification={addNotification}
-              setCurrentScreen={setCurrentScreen}
-              setUser={setUser}
-              handleLogout={() => {
-                setUser(null);
-                setCart([]);
-                setIsCartOpen(false);
-                localStorage.removeItem('supabase_cart');
-                localStorage.removeItem('session_token');
-                localStorage.removeItem('customer_session_token');
-                localStorage.removeItem('admin_session_token');
-                setCurrentScreen('store');
-                addNotification('Logged Out', 'You have been signed out successfully.', 'info');
-              }}
-              resellers={resellers}
-              setResellers={setResellers}
-              walletTransactions={walletTransactions}
-              setWalletTransactions={setWalletTransactions}
-            />
+            <React.Fragment key={user.id || user.phone || user.email || 'guest'}>
+              <CustomerDashboard
+                orders={orders}
+                user={user}
+                addNotification={addNotification}
+                setCurrentScreen={setCurrentScreen}
+                setUser={setUser}
+                handleLogout={() => {
+                  setUser(null);
+                  setCart([]);
+                  setIsCartOpen(false);
+                  localStorage.removeItem('supabase_cart');
+                  localStorage.removeItem('customer_user');
+                  localStorage.removeItem('session_token');
+                  localStorage.removeItem('customer_session_token');
+                  localStorage.removeItem('admin_session_token');
+                  setCurrentScreen('store');
+                  addNotification('Logged Out', 'You have been signed out successfully.', 'info');
+                }}
+                resellers={resellers}
+                setResellers={setResellers}
+                walletTransactions={walletTransactions}
+                setWalletTransactions={setWalletTransactions}
+              />
+            </React.Fragment>
           ) : (
             <div className="max-w-md mx-auto my-12 p-6 bg-white rounded-2xl border border-blue-100 shadow-sm text-center">
               <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">

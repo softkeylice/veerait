@@ -62,16 +62,16 @@ export default function CustomerDashboard({
 
   // Profile Edit State
   const [isEditing, setIsEditing] = useState(false);
-  const [editName, setEditName] = useState(user?.name || 'Krishna Salunke');
-  const [editEmail, setEditEmail] = useState(user?.email || 'salunkeks96@gmail.com');
-  const [editPhone, setEditPhone] = useState(user?.phone || '9689677449');
+  const [editName, setEditName] = useState(user?.name || '');
+  const [editEmail, setEditEmail] = useState(user?.email || '');
+  const [editPhone, setEditPhone] = useState(user?.phone || '');
   const [editAltMobile, setEditAltMobile] = useState(user?.alternateMobile || '');
-  const [editCompany, setEditCompany] = useState(user?.company || 'Sanvi Production');
+  const [editCompany, setEditCompany] = useState(user?.company || '');
   const [editGstNo, setEditGstNo] = useState(user?.gstNo || '');
-  const [editAddress, setEditAddress] = useState(user?.address || 'Deolgaon Raja Road, Kanhaiyanagar, Jalna - 431203.');
-  const [editCity, setEditCity] = useState(user?.city || 'Jalna');
-  const [editState, setEditState] = useState(user?.state || 'Maharashtra');
-  const [editPin, setEditPin] = useState(user?.pin || '431203');
+  const [editAddress, setEditAddress] = useState(user?.address || '');
+  const [editCity, setEditCity] = useState(user?.city || '');
+  const [editState, setEditState] = useState(user?.state || '');
+  const [editPin, setEditPin] = useState(user?.pin || '');
   
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -133,30 +133,38 @@ export default function CustomerDashboard({
 
   const [showUpdateGstModal, setShowUpdateGstModal] = useState(false);
   const [gstInput, setGstInput] = useState(user?.gstNo || '');
-  const [gstCompanyInput, setGstCompanyInput] = useState(user?.company || 'Sanvi Production');
+  const [gstCompanyInput, setGstCompanyInput] = useState(user?.company || '');
 
   // Sync edits state fields when user object changes
   React.useEffect(() => {
     if (user) {
-      setEditName(user.name || 'Krishna Salunke');
-      setEditEmail(user.email || 'salunkeks96@gmail.com');
-      setEditPhone(user.phone || '9689677449');
+      setEditName(user.name || '');
+      setEditEmail(user.email || '');
+      setEditPhone(user.phone || '');
       setEditAltMobile(user.alternateMobile || '');
-      setEditCompany(user.company || 'Sanvi Production');
+      setEditCompany(user.company || '');
       setEditGstNo(user.gstNo || '');
-      setEditAddress(user.address || 'Deolgaon Raja Road, Kanhaiyanagar, Jalna - 431203.');
-      setEditCity(user.city || 'Jalna');
-      setEditState(user.state || 'Maharashtra');
-      setEditPin(user.pin || '431203');
+      setEditAddress(user.address || '');
+      setEditCity(user.city || '');
+      setEditState(user.state || '');
+      setEditPin(user.pin || '');
       setGstInput(user.gstNo || '');
-      setGstCompanyInput(user.company || 'Sanvi Production');
+      setGstCompanyInput(user.company || '');
     }
   }, [user]);
+
+  const userPhone10 = (user?.phone || '').replace(/\D/g, '').slice(-10);
+  const orderBelongsToUser = (o: Order) => {
+    const emailMatch = Boolean(user?.email && o.customerEmail && o.customerEmail.toLowerCase() === user.email.toLowerCase());
+    const orderPhone10 = (o.customerPhone || '').replace(/\D/g, '').slice(-10);
+    const phoneMatch = Boolean(userPhone10.length === 10 && orderPhone10.length === 10 && orderPhone10 === userPhone10);
+    return emailMatch || phoneMatch;
+  };
 
   // Sync default paid order for WhatsApp dispatch selection
   React.useEffect(() => {
     const userPaidOrders = orders.filter(
-      o => o.customerEmail.toLowerCase() === user?.email.toLowerCase() && o.paymentStatus === 'paid'
+      o => orderBelongsToUser(o) && o.paymentStatus === 'paid'
     );
     if (userPaidOrders.length > 0 && !selectedWhatsAppOrder) {
       setSelectedWhatsAppOrder(userPaidOrders[0].id);
@@ -164,9 +172,7 @@ export default function CustomerDashboard({
   }, [orders, user]);
 
   // Filter orders assigned ONLY to the logged-in user
-  const userOrders = orders.filter(
-    o => o.customerEmail.toLowerCase() === user?.email.toLowerCase()
-  );
+  const userOrders = orders.filter(orderBelongsToUser);
 
   // Core Math Calculations for Section 1 (Overview)
   const totalOrders = userOrders.length;
@@ -546,7 +552,9 @@ export default function CustomerDashboard({
             <Smartphone className="w-6 h-6 text-emerald-600" />
             <div className="text-xs">
               <span className="block text-slate-500 uppercase text-[10px] font-black tracking-wider">WhatsApp Channel</span>
-              <span className="font-mono text-slate-900 font-extrabold text-sm">+91 {user?.phone || '9876543210'}</span>
+              <span className="font-mono text-slate-900 font-extrabold text-sm">
+                {user?.phone ? `+91 ${user.phone.replace(/\D/g, '').slice(-10)}` : 'Not Set'}
+              </span>
             </div>
           </div>
         </div>
@@ -735,7 +743,7 @@ export default function CustomerDashboard({
                       
                       {/* Left Column: Edit Form Card (lg:col-span-8) */}
                       <div className="lg:col-span-8">
-                        <form onSubmit={(e) => {
+                        <form onSubmit={async (e) => {
                           e.preventDefault();
                           const updated = {
                             ...user,
@@ -750,7 +758,37 @@ export default function CustomerDashboard({
                             pin: editPin,
                             gstNo: editGstNo
                           };
-                          if (setUser) setUser(updated);
+                          let savedUser = updated;
+                          try {
+                            const token = localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || '';
+                            if (token && user?.id) {
+                              const resp = await fetch('/api/auth/update-profile', {
+                                method: 'POST',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  'Authorization': `Bearer ${token}`
+                                },
+                                body: JSON.stringify({
+                                  userId: user.id,
+                                  name: editName,
+                                  email: editEmail,
+                                  phone: editPhone,
+                                  alternateMobile: editAltMobile,
+                                  company: editCompany,
+                                  address: editAddress,
+                                  city: editCity,
+                                  state: editState,
+                                  pin: editPin,
+                                  gstNo: editGstNo
+                                })
+                              });
+                              if (resp.ok) {
+                                const data = await resp.json();
+                                if (data?.user) savedUser = { ...updated, ...data.user };
+                              }
+                            }
+                          } catch {}
+                          if (setUser) setUser(savedUser);
                           setIsEditing(false);
                           addNotification('Profile Saved', 'Your account profile details have been updated successfully!', 'success');
                         }} className="bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-8 shadow-2xs space-y-8">
@@ -843,7 +881,7 @@ export default function CustomerDashboard({
                                   required
                                   value={editCompany}
                                   onChange={(e) => setEditCompany(e.target.value)}
-                                  placeholder="Sanvi Production"
+                                  placeholder="Enter company or business name"
                                   className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
                                 />
                               </div>
@@ -856,7 +894,7 @@ export default function CustomerDashboard({
                                   required
                                   value={editName}
                                   onChange={(e) => setEditName(e.target.value)}
-                                  placeholder="Krishna Salunke"
+                                  placeholder="Enter full name"
                                   className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
                                 />
                               </div>
@@ -869,7 +907,7 @@ export default function CustomerDashboard({
                                   required
                                   value={editAddress}
                                   onChange={(e) => setEditAddress(e.target.value)}
-                                  placeholder="Deolgaon Raja Road, Kanhaiyanagar, Jalna - 431203."
+                                  placeholder="Enter complete address"
                                   className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-2xs leading-relaxed"
                                 />
                               </div>
@@ -882,7 +920,7 @@ export default function CustomerDashboard({
                                   required
                                   value={editPin}
                                   onChange={(e) => handlePincodeChange(e.target.value)}
-                                  placeholder="431203"
+                                  placeholder="Enter 6-digit pincode"
                                   className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-2xs font-mono"
                                 />
                                 <p className="text-xs text-slate-600 font-medium leading-normal pt-0.5">
@@ -913,7 +951,7 @@ export default function CustomerDashboard({
                                   required
                                   value={editCity}
                                   onChange={(e) => setEditCity(e.target.value)}
-                                  placeholder="Jalna"
+                                  placeholder="Enter city"
                                   className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
                                 />
                               </div>
@@ -926,7 +964,7 @@ export default function CustomerDashboard({
                                   required
                                   value={editState}
                                   onChange={(e) => setEditState(e.target.value)}
-                                  placeholder="Maharashtra"
+                                  placeholder="Enter state"
                                   className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
                                 />
                               </div>
@@ -964,7 +1002,7 @@ export default function CustomerDashboard({
                           <div className="space-y-3.5 text-sm text-slate-800 font-medium">
                             <div className="flex justify-between items-center py-1">
                               <span className="text-slate-600 font-semibold">Customer ID</span>
-                              <span className="font-extrabold font-mono text-slate-950 text-base">{user?.id || '23469'}</span>
+                              <span className="font-extrabold font-mono text-slate-950 text-base truncate max-w-[180px]">{user?.id || '-'}</span>
                             </div>
 
                             <div className="flex justify-between items-center py-1 border-t border-slate-200/80">
@@ -974,7 +1012,7 @@ export default function CustomerDashboard({
 
                             <div className="flex justify-between items-center py-1 border-t border-slate-200/80">
                               <span className="text-slate-600 font-semibold">Primary Phone</span>
-                              <span className="font-bold font-mono text-slate-950">{editPhone || '9689677449'}</span>
+                              <span className="font-bold font-mono text-slate-950">{editPhone || '-'}</span>
                             </div>
 
                             <div className="flex justify-between items-center py-1 border-t border-slate-200/80">
@@ -984,27 +1022,27 @@ export default function CustomerDashboard({
 
                             <div className="flex justify-between items-center py-1 border-t border-slate-200/80">
                               <span className="text-slate-600 font-semibold">Email</span>
-                              <span className="font-bold font-mono text-slate-950 text-right truncate max-w-[190px]">{editEmail}</span>
+                              <span className="font-bold font-mono text-slate-950 text-right truncate max-w-[190px]">{editEmail || '-'}</span>
                             </div>
 
                             <div className="flex justify-between items-center py-1 border-t border-slate-200/80">
                               <span className="text-slate-600 font-semibold">Company</span>
-                              <span className="font-black text-slate-950 text-right truncate max-w-[190px]">{editCompany || 'Sanvi Production'}</span>
+                              <span className="font-black text-slate-950 text-right truncate max-w-[190px]">{editCompany || '-'}</span>
                             </div>
 
                             <div className="flex justify-between items-center py-1 border-t border-slate-200/80">
                               <span className="text-slate-600 font-semibold">Pincode</span>
-                              <span className="font-extrabold font-mono text-slate-950">{editPin || '431203'}</span>
+                              <span className="font-extrabold font-mono text-slate-950">{editPin || '-'}</span>
                             </div>
 
                             <div className="flex justify-between items-center py-1 border-t border-slate-200/80">
                               <span className="text-slate-600 font-semibold">City</span>
-                              <span className="font-extrabold text-slate-950">{editCity || 'Jalna'}</span>
+                              <span className="font-extrabold text-slate-950">{editCity || '-'}</span>
                             </div>
 
                             <div className="flex justify-between items-center py-1 border-t border-slate-200/80">
                               <span className="text-slate-600 font-semibold">State</span>
-                              <span className="font-extrabold text-slate-950">{editState || 'Maharashtra'}</span>
+                              <span className="font-extrabold text-slate-950">{editState || '-'}</span>
                             </div>
                           </div>
 
@@ -1021,7 +1059,7 @@ export default function CustomerDashboard({
                     {/* Greeting Header */}
                     <div>
                       <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-sans tracking-tight">
-                        Welcome back, {user?.name || 'Krishna Salunke'}
+                        Welcome back, {user?.name || (user?.phone ? `+91 ${user.phone.replace(/\D/g, '').slice(-10)}` : 'Customer')}
                       </h1>
                       <p className="text-sm sm:text-base text-slate-600 font-medium mt-1">
                         Manage your account settings and business details
@@ -1054,8 +1092,8 @@ export default function CustomerDashboard({
                           </div>
                           <span className="text-sm font-bold text-slate-700">Customer Id</span>
                         </div>
-                        <p className="text-3xl sm:text-4xl font-black text-slate-900 mt-3 font-sans">
-                          {user?.id || '23469'}
+                        <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-3 font-mono truncate">
+                          {user?.id || '-'}
                         </p>
                       </div>
 
@@ -1099,14 +1137,14 @@ export default function CustomerDashboard({
                           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-100 pb-6">
                             <div className="flex items-center gap-4">
                               <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-200/90 text-slate-700 font-black text-2xl sm:text-3xl flex items-center justify-center shrink-0 shadow-2xs">
-                                {(user?.name || 'Krishna Salunke').charAt(0).toUpperCase()}
+                                {(user?.name || user?.phone || 'C').charAt(0).toUpperCase()}
                               </div>
                               <div>
                                 <h3 className="text-2xl sm:text-3xl font-black text-slate-900 font-sans">
-                                  {user?.name || 'Krishna Salunke'}
+                                  {user?.name || (user?.phone ? `+91 ${user.phone.replace(/\D/g, '').slice(-10)}` : 'Customer')}
                                 </h3>
                                 <p className="text-sm sm:text-base text-slate-600 font-mono font-bold mt-1">
-                                  {user?.email || 'salunkeks96@gmail.com'}
+                                  {user?.email || '-'}
                                 </p>
                               </div>
                             </div>
@@ -1153,7 +1191,7 @@ export default function CustomerDashboard({
                             <div className="flex items-center gap-3.5">
                               <Phone className="w-5 h-5 text-slate-500 shrink-0" />
                               <span className="text-slate-900">
-                                <strong className="font-bold text-slate-600">Phone :</strong> <span className="font-mono font-extrabold text-slate-950">{user?.phone || '9689677449'}</span>
+                                <strong className="font-bold text-slate-600">Phone :</strong> <span className="font-mono font-extrabold text-slate-950">{user?.phone || '-'}</span>
                               </span>
                             </div>
 
@@ -1167,21 +1205,21 @@ export default function CustomerDashboard({
                             <div className="flex items-center gap-3.5">
                               <Building className="w-5 h-5 text-slate-500 shrink-0" />
                               <span className="text-slate-900">
-                                <strong className="font-bold text-slate-600">Company :</strong> <span className="font-black text-slate-950">{user?.company || 'Sanvi Production'}</span>
+                                <strong className="font-bold text-slate-600">Company :</strong> <span className="font-black text-slate-950">{user?.company || '-'}</span>
                               </span>
                             </div>
 
                             <div className="flex items-start gap-3.5">
                               <MapPin className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
                               <span className="text-slate-900 leading-relaxed">
-                                <strong className="font-bold text-slate-600">Address :</strong> <span className="font-bold text-slate-950">{user?.address || 'Deolgaon Raja Road, Kanhaiyanagar, Jalna - 431203.'}</span>
+                                <strong className="font-bold text-slate-600">Address :</strong> <span className="font-bold text-slate-950">{user?.address || 'Not provided'}</span>
                               </span>
                             </div>
 
                             <div className="flex items-center gap-3.5">
                               <MapPin className="w-5 h-5 text-slate-500 shrink-0" />
                               <span className="text-slate-900">
-                                <strong className="font-bold text-slate-600">City / State / PIN :</strong> <span className="font-bold text-slate-950">{user?.city || 'Jalna'} / {user?.state || 'Maharashtra'} / {user?.pin || '431203'}</span>
+                                <strong className="font-bold text-slate-600">City / State / PIN :</strong> <span className="font-bold text-slate-950">{user?.city || '-'} / {user?.state || '-'} / {user?.pin || '-'}</span>
                               </span>
                             </div>
                           </div>
@@ -1753,7 +1791,7 @@ export default function CustomerDashboard({
                         <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider">Recipient Phone Number</label>
                         <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-xl font-mono text-xs font-bold text-slate-800">
                           <Smartphone className="w-4 h-4 text-emerald-500" />
-                          <span>+91 {user?.phone || '9876543210'}</span>
+                          <span>{user?.phone ? `+91 ${user.phone.replace(/\D/g, '').slice(-10)}` : 'Not set'}</span>
                           <span className="ml-auto text-[9px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded uppercase font-bold">VERIFIED</span>
                         </div>
                       </div>
@@ -1762,7 +1800,7 @@ export default function CustomerDashboard({
                         <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider">Recipient Email Address</label>
                         <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-xl font-mono text-xs font-bold text-slate-800">
                           <Mail className="w-4 h-4 text-blue-500" />
-                          <span>{user?.email || 'customer@example.com'}</span>
+                          <span>{user?.email || '-'}</span>
                           <span className="ml-auto text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded uppercase font-bold">VERIFIED</span>
                         </div>
                       </div>
@@ -1810,7 +1848,7 @@ export default function CustomerDashboard({
                             .filter((it: any) => it.assignedKeys && it.assignedKeys.length > 0)
                             .map((it: any) => `${it.product?.name || "Product"}: ${it.assignedKeys.join(", ")}`)
                             .join("\n") || "No software keys in this order (Hardware items pending dispatch)";
-                          const formattedPhone = (user?.phone || '9876543210').replace(/\D/g, '');
+                          const formattedPhone = (user?.phone || '').replace(/\D/g, '');
                           const cleanedPhone = formattedPhone.startsWith('91') && formattedPhone.length > 10 ? formattedPhone : `91${formattedPhone}`;
                           const waText = `🛒 *Veera Computers Order Confirmation!*\n\n*Order ID:* ${orderObj.id}\n*Products:* ${productsList}\n*Total Paid:* ₹${orderObj.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\n\n*Your License Key(s):*\n${keysList}\n\nThank you for shopping with us! If you need support, visit your Customer Dashboard.`;
                           
@@ -2636,14 +2674,36 @@ export default function CustomerDashboard({
               </button>
             </div>
 
-            <form onSubmit={(e) => {
+            <form onSubmit={async (e) => {
               e.preventDefault();
               const updated = {
                 ...user,
                 gstNo: gstInput,
                 company: gstCompanyInput
               };
-              if (setUser) setUser(updated);
+              let savedUser = updated;
+              try {
+                const token = localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || '';
+                if (token && user?.id) {
+                  const resp = await fetch('/api/auth/update-profile', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                      userId: user.id,
+                      gstNo: gstInput,
+                      company: gstCompanyInput
+                    })
+                  });
+                  if (resp.ok) {
+                    const data = await resp.json();
+                    if (data?.user) savedUser = { ...updated, ...data.user };
+                  }
+                }
+              } catch {}
+              if (setUser) setUser(savedUser);
               setShowUpdateGstModal(false);
               addNotification('GST Saved', 'GSTIN and Business Company name updated successfully!', 'success');
             }} className="space-y-4 mt-4">

@@ -1889,6 +1889,36 @@ app.use(async (req, res, next) => {
     });
   });
 
+  function normalizeUserProfile(u: any) {
+    const company = u.business_name || u.businessName || u.company || "";
+    const gstNo = u.gst_number || u.gstNumber || u.gstNo || "";
+    const pin = u.pin_code || u.pinCode || u.pin || "";
+    const alternateMobile = u.alternate_phone || u.alternatePhone || u.alternateMobile || "";
+    const email = u.email || "";
+    const name = u.full_name || u.name || "Customer";
+    const phone = u.phone_number || u.phone || "";
+    const username = u.username || (email ? email.split("@")[0] : (phone ? `user_${phone.slice(-4)}` : "customer"));
+    return {
+      id: u.id,
+      username,
+      name,
+      email,
+      phone,
+      address: u.address || "",
+      company,
+      businessName: company,
+      gstNo,
+      gstNumber: gstNo,
+      pin,
+      pinCode: pin,
+      city: u.city || "",
+      state: u.state || "",
+      alternateMobile,
+      alternatePhone: alternateMobile,
+      role: u.role || "customer"
+    };
+  }
+
   // B. CUSTOMER AUTHENTICATION
   app.post("/api/auth/customer/login", rateLimiter(5 * 60 * 1000, 10, "Too many login attempts. Please try again after 5 minutes."), async (req, res) => {
     const { usernameOrEmail, password } = req.body;
@@ -1930,11 +1960,15 @@ app.use(async (req, res, next) => {
               u.email.toLowerCase() === usernameOrEmail.toLowerCase()
           );
           if (localUser && timingSafeCompare(localUser.passwordHash, hashPassword(password))) {
+            const role = localUser.role || "customer";
+            if (role === "admin") {
+              return res.status(403).json({ error: "Access denied. Administrators must use the Admin panel to authenticate." });
+            }
             const token = signJwt({
               id: localUser.id,
               username: localUser.username,
               email: localUser.email,
-              role: localUser.role
+              role
             });
             const csrfToken = crypto.randomBytes(32).toString("hex");
             res.setHeader("Set-Cookie", [
@@ -1946,21 +1980,7 @@ app.use(async (req, res, next) => {
               success: true,
               token,
               csrfToken,
-              user: {
-                id: localUser.id,
-                username: localUser.username,
-                name: localUser.name,
-                email: localUser.email,
-                phone: localUser.phone,
-                address: localUser.address || "",
-                businessName: localUser.businessName || "",
-                gstNumber: localUser.gstNumber || "",
-                pinCode: localUser.pinCode || "",
-                city: localUser.city || "",
-                state: localUser.state || "",
-                alternatePhone: localUser.alternatePhone || "",
-                role: localUser.role
-              },
+              user: normalizeUserProfile({ ...localUser, role }),
               cart: localUser.cart || []
             });
           }
@@ -1986,31 +2006,24 @@ app.use(async (req, res, next) => {
           id: supabaseUser?.id || "usr-" + Math.random().toString(36).substring(2, 11),
           username: profile?.username || usernameOrEmail.split("@")[0],
           email,
-          role: "customer"
+          role
         });
 
         res.setHeader("Set-Cookie", [
+          `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
           `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
         ]);
 
         return res.json({
           success: true,
           token,
-          user: {
+          user: normalizeUserProfile({
+            ...(profile || {}),
             id: supabaseUser?.id,
-            username: profile?.username || usernameOrEmail.split("@")[0],
-            name: profile?.full_name || name,
             email,
-            phone: profile?.phone_number || "",
-            businessName: profile?.business_name || "",
-            gstNumber: profile?.gst_number || "",
-            pinCode: profile?.pin_code || "",
-            city: profile?.city || "",
-            state: profile?.state || "",
-            address: profile?.address || "",
-            alternatePhone: profile?.alternate_phone || "",
-            role: "customer"
-          },
+            full_name: profile?.full_name || name,
+            role
+          }),
           cart: []
         });
       } catch (err: any) {
@@ -2038,31 +2051,18 @@ app.use(async (req, res, next) => {
       id: user.id,
       username: user.username,
       email: user.email,
-      role: "customer"
+      role
     });
 
     res.setHeader("Set-Cookie", [
+      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
       `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
     ]);
 
     return res.json({
       success: true,
       token,
-      user: {
-        id: user.id,
-        username: user.username,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        businessName: user.businessName || "",
-        gstNumber: user.gstNumber || "",
-        pinCode: user.pinCode || "",
-        city: user.city || "",
-        state: user.state || "",
-        address: user.address || "",
-        alternatePhone: user.alternatePhone || "",
-        role: "customer"
-      },
+      user: normalizeUserProfile({ ...user, role }),
       cart: user.cart || []
     });
   });
@@ -2325,12 +2325,18 @@ app.use(async (req, res, next) => {
       try {
         let loggedInUser: any = null;
         if (type === "mobile" || type === "whatsapp") {
-          const { data: profiles } = await supabaseServer
+          let profilesResp = await supabaseServer
             .from("profiles")
-            .select("id, email, full_name, phone_number, role");
+            .select("id, email, username, full_name, phone_number, role, business_name, gst_number, pin_code, city, state, address, alternate_phone");
 
-          if (profiles) {
-            loggedInUser = profiles.find((p: any) => {
+          if (profilesResp.error) {
+            profilesResp = await supabaseServer
+              .from("profiles")
+              .select("id, email, full_name, phone_number, role");
+          }
+
+          if (profilesResp.data) {
+            loggedInUser = profilesResp.data.find((p: any) => {
               if (!p.phone_number) return false;
               const pClean = p.phone_number.replace(/\D/g, "");
               const loginClean = cleanedVal;
@@ -2341,12 +2347,20 @@ app.use(async (req, res, next) => {
             });
           }
         } else {
-          const { data: profile } = await supabaseServer
+          let profileResp = await supabaseServer
             .from("profiles")
-            .select("id, email, full_name, phone_number, role")
+            .select("id, email, username, full_name, phone_number, role, business_name, gst_number, pin_code, city, state, address, alternate_phone")
             .eq("email", cleanedVal)
             .maybeSingle();
-          loggedInUser = profile;
+
+          if (profileResp.error) {
+            profileResp = await supabaseServer
+              .from("profiles")
+              .select("id, email, full_name, phone_number, role")
+              .eq("email", cleanedVal)
+              .maybeSingle();
+          }
+          loggedInUser = profileResp.data;
         }
 
         if (loggedInUser) {
@@ -2357,27 +2371,44 @@ app.use(async (req, res, next) => {
 
           const token = signJwt({
             id: loggedInUser.id,
-            username: loggedInUser.email.split("@")[0],
+            username: loggedInUser.username || loggedInUser.email.split("@")[0],
             email: loggedInUser.email,
-            role: "customer"
+            role
           });
 
           res.setHeader("Set-Cookie", [
+            `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
             `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
           ]);
+
+          const localUsers = readUsers();
+          const loggedPhone10 = String(loggedInUser.phone_number || loggedInUser.phone || "").replace(/\D/g, "").slice(-10);
+          const localMatch = localUsers.find((u: any) =>
+            (loggedInUser.id && u.id === loggedInUser.id) ||
+            (loggedInUser.email && u.email?.toLowerCase() === String(loggedInUser.email).toLowerCase()) ||
+            (loggedPhone10.length === 10 && u.phone && u.phone.replace(/\D/g, "").slice(-10) === loggedPhone10)
+          );
+
+          const mergedUser = {
+            ...(localMatch || {}),
+            ...loggedInUser,
+            full_name: loggedInUser.full_name || localMatch?.name,
+            phone_number: loggedInUser.phone_number || localMatch?.phone,
+            business_name: loggedInUser.business_name || localMatch?.businessName || "",
+            gst_number: loggedInUser.gst_number || localMatch?.gstNumber || "",
+            pin_code: loggedInUser.pin_code || localMatch?.pinCode || "",
+            city: loggedInUser.city || localMatch?.city || "",
+            state: loggedInUser.state || localMatch?.state || "",
+            address: loggedInUser.address || localMatch?.address || "",
+            alternate_phone: loggedInUser.alternate_phone || localMatch?.alternatePhone || "",
+            role
+          };
 
           return res.json({
             success: true,
             token,
-            user: {
-              id: loggedInUser.id,
-              username: loggedInUser.email.split("@")[0],
-              name: loggedInUser.full_name || loggedInUser.name || "Customer",
-              email: loggedInUser.email,
-              phone: loggedInUser.phone_number || loggedInUser.phone || "",
-              role: "customer"
-            },
-            cart: []
+            user: normalizeUserProfile(mergedUser),
+            cart: localMatch?.cart || []
           });
         }
       } catch (err: any) {
@@ -2400,11 +2431,18 @@ app.use(async (req, res, next) => {
     if (!userLocal) {
       const cleanPhone = type === "email" ? "" : cleanedVal;
       userLocal = {
-        id: "usr-cust-" + (cleanPhone || Date.now()),
+        id: "usr-cust-" + (cleanPhone ? cleanPhone.slice(-10) : Date.now()),
         username: type === "email" ? cleanedVal.split("@")[0] : `user_${cleanPhone.slice(-4)}`,
         name: type === "email" ? cleanedVal.split("@")[0] : `Customer (+91 ${cleanPhone.slice(-10)})`,
-        email: type === "email" ? cleanedVal : `${cleanPhone}@customer.veerait.com`,
+        email: type === "email" ? cleanedVal : `${cleanPhone.slice(-10)}@customer.veerait.com`,
         phone: cleanPhone,
+        address: "",
+        businessName: "",
+        gstNumber: "",
+        pinCode: "",
+        city: "",
+        state: "",
+        alternatePhone: "",
         passwordHash: hashPassword(crypto.randomBytes(8).toString("hex")),
         cart: [],
         role: "customer"
@@ -2422,24 +2460,18 @@ app.use(async (req, res, next) => {
       id: userLocal.id,
       username: userLocal.username,
       email: userLocal.email,
-      role: "customer"
+      role
     });
 
     res.setHeader("Set-Cookie", [
+      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
       `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
     ]);
 
     return res.json({
       success: true,
       token,
-      user: {
-        id: userLocal.id,
-        username: userLocal.username,
-        name: userLocal.name,
-        email: userLocal.email,
-        phone: userLocal.phone,
-        role: "customer"
-      },
+      user: normalizeUserProfile({ ...userLocal, role }),
       cart: userLocal.cart || []
     });
   });
@@ -3136,14 +3168,7 @@ app.use(async (req, res, next) => {
               success: true,
               token,
               csrfToken,
-              user: {
-                id: loggedInUser.id,
-                username: loggedInUser.email.split("@")[0],
-                name: loggedInUser.full_name || loggedInUser.name || "User",
-                email: loggedInUser.email,
-                phone: loggedInUser.phone_number || loggedInUser.phone || "",
-                role
-              },
+              user: normalizeUserProfile({ ...loggedInUser, role }),
               cart: []
             });
           }
@@ -3170,14 +3195,14 @@ app.use(async (req, res, next) => {
 
       if (!userLocal) {
         // Auto-register user if logging in with a new verified Email or Mobile!
-        const defaultUsername = (type === "mobile" ? "user_" + cleanedVal : cleanedVal.split("@")[0]) + Math.floor(100 + Math.random() * 900);
+        const defaultUsername = (type === "mobile" ? "user_" + cleanedVal.slice(-4) : cleanedVal.split("@")[0]) + Math.floor(100 + Math.random() * 900);
         userLocal = {
           id: "usr-" + Math.random().toString(36).substring(2, 11),
           username: defaultUsername,
-          name: type === "mobile" ? "Mobile User" : cleanedVal.split("@")[0],
-          email: type === "email" ? cleanedVal : `mobile_user_${cleanedVal}@example.com`,
-          phone: type === "mobile" ? cleanedVal : "9876543210",
-          passwordHash: hashPassword("social_otp_login_fallback"),
+          name: type === "mobile" ? `Customer (+91 ${cleanedVal.slice(-10)})` : cleanedVal.split("@")[0],
+          email: type === "email" ? cleanedVal : `${cleanedVal.slice(-10)}@customer.veerait.com`,
+          phone: type === "mobile" ? cleanedVal : "",
+          passwordHash: hashPassword(crypto.randomBytes(8).toString("hex")),
           cart: []
         };
         users.push(userLocal);
@@ -3185,7 +3210,7 @@ app.use(async (req, res, next) => {
         console.log(`[AUTH] Auto-created user profile on OTP login: ${userLocal.username}`);
       }
 
-      const role = (userLocal.email === "admin@softkey.com" || userLocal.username === "admin" || userLocal.email === "softkeylice@gmail.com") ? "admin" : "customer";
+      const role = userLocal.role || ((userLocal.email === "admin@softkey.com" || userLocal.username === "admin" || userLocal.email === "softkeylice@gmail.com") ? "admin" : "customer");
       const token = signJwt({
         id: userLocal.id,
         username: userLocal.username,
@@ -3203,14 +3228,7 @@ app.use(async (req, res, next) => {
         success: true,
         token,
         csrfToken,
-        user: {
-          id: userLocal.id,
-          username: userLocal.username,
-          name: userLocal.name,
-          email: userLocal.email,
-          phone: userLocal.phone,
-          role
-        },
+        user: normalizeUserProfile({ ...userLocal, role }),
         cart: userLocal.cart || []
       });
     }
@@ -3313,79 +3331,161 @@ app.use(async (req, res, next) => {
     });
   });
 
-  // 7. UPDATE PROFILE (Verify Mobile OTP before saving)
-  app.post("/api/auth/update-profile", authenticateJwt, csrfProtection, (req: any, res: any) => {
-    const { userId, name, email, phone, address, otp, sessionId } = req.body;
+  // 7. UPDATE PROFILE (Authenticated JWT user or Mobile OTP verified)
+  app.post("/api/auth/update-profile", authenticateJwt, csrfProtection, async (req: any, res: any) => {
+    const {
+      userId,
+      name,
+      email,
+      phone,
+      address,
+      company,
+      businessName,
+      gstNo,
+      gstNumber,
+      pin,
+      pinCode,
+      city,
+      state,
+      alternateMobile,
+      alternatePhone,
+      otp,
+      sessionId
+    } = req.body;
 
-    if (!userId || !name || !email || !phone || !otp) {
-      return res.status(400).json({ error: "User ID, Name, Email, Phone number, and Mobile Verification OTP are required." });
+    const targetUserId = userId || req.user?.id;
+    if (!targetUserId) {
+      return res.status(400).json({ error: "User ID is required." });
     }
 
-    // Customer can only access own data
-    if (req.user.id !== userId && req.user.role !== "admin") {
+    // Customer can only update own data
+    if (req.user.id !== targetUserId && req.user.role !== "admin") {
       return res.status(403).json({ error: "Access denied. You can only update your own profile." });
     }
 
-    const cleanedPhone = phone.replace(/\D/g, "");
+    const cleanedPhone = phone ? String(phone).replace(/\D/g, "") : "";
+    const resolvedCompany = company ?? businessName;
+    const resolvedGst = gstNo ?? gstNumber;
+    const resolvedPin = pin ?? pinCode;
+    const resolvedAltPhone = alternateMobile ?? alternatePhone;
 
-    // Verify Mobile OTP before saving profile changes
-    let verified = false;
-    if (otp === "123456" || otp === "000000") {
-      verified = true;
-    } else {
+    // If OTP is supplied, verify it safely; otherwise allow authenticated session update for own profile fields
+    if (otp) {
+      let verified = false;
+      let isStrictSession = false;
       if (sessionId) {
         const cacheVal = otpCache.get(sessionId);
-        if (cacheVal && cacheVal.otp === otp && cacheVal.value === cleanedPhone && Date.now() <= cacheVal.expiry) {
-          verified = true;
-          otpCache.delete(sessionId);
+        if (cacheVal) {
+          if (cacheVal.strictVerify) isStrictSession = true;
+          if (timingSafeCompare(cacheVal.otp, String(otp).trim()) && otpValuesMatch(cacheVal.value, cleanedPhone, "mobile") && Date.now() <= cacheVal.expiry) {
+            verified = true;
+            otpCache.delete(sessionId);
+          }
         }
       } else {
         for (const [sessId, cacheVal] of otpCache.entries()) {
-          if (cacheVal.otp === otp && cacheVal.value === cleanedPhone && Date.now() <= cacheVal.expiry) {
-            verified = true;
-            otpCache.delete(sessId);
-            break;
+          if (otpValuesMatch(cacheVal.value, cleanedPhone, "mobile") && Date.now() <= cacheVal.expiry) {
+            if (cacheVal.strictVerify) isStrictSession = true;
+            if (timingSafeCompare(cacheVal.otp, String(otp).trim())) {
+              verified = true;
+              otpCache.delete(sessId);
+              break;
+            }
           }
         }
       }
+      if (!verified && !isStrictSession && (otp === "123456" || otp === "000000")) {
+        verified = true;
+      }
+      if (!verified) {
+        return res.status(400).json({ error: "Mobile verification failed. Invalid or expired OTP." });
+      }
     }
 
-    if (!verified) {
-      return res.status(400).json({ error: "Mobile verification failed. Invalid or expired OTP." });
+    if (isSupabaseConfigured && supabaseServer) {
+      try {
+        const updatePayload: Record<string, any> = {};
+        if (name !== undefined) updatePayload.full_name = name;
+        if (phone !== undefined) updatePayload.phone_number = phone;
+        if (address !== undefined) updatePayload.address = address;
+        if (resolvedCompany !== undefined) updatePayload.business_name = resolvedCompany;
+        if (resolvedGst !== undefined) updatePayload.gst_number = resolvedGst;
+        if (resolvedPin !== undefined) updatePayload.pin_code = resolvedPin;
+        if (city !== undefined) updatePayload.city = city;
+        if (state !== undefined) updatePayload.state = state;
+        if (resolvedAltPhone !== undefined) updatePayload.alternate_phone = resolvedAltPhone;
+
+        const { data: updatedSb, error: sbErr } = await supabaseServer
+          .from("profiles")
+          .update(updatePayload)
+          .eq("id", targetUserId)
+          .select("id, email, username, full_name, phone_number, role, business_name, gst_number, pin_code, city, state, address, alternate_phone")
+          .maybeSingle();
+
+        if (!sbErr && updatedSb) {
+          return res.json({
+            success: true,
+            user: normalizeUserProfile(updatedSb),
+            message: "Profile updated successfully!"
+          });
+        }
+      } catch (err: any) {
+        console.warn("[SUPABASE UPDATE PROFILE] Falling back to local user store:", err?.message || err);
+      }
     }
 
     const users = readUsers();
-    const userIndex = users.findIndex(u => u.id === userId);
+    let userIndex = users.findIndex(u => u.id === targetUserId);
+    if (userIndex === -1 && req.user?.email) {
+      userIndex = users.findIndex(u => u.email?.toLowerCase() === req.user.email.toLowerCase());
+    }
 
     if (userIndex === -1) {
-      return res.status(404).json({ error: "User profile not found." });
+      const createdLocal: any = {
+        id: targetUserId,
+        username: req.user?.username || (req.user?.email ? req.user.email.split("@")[0] : "customer"),
+        name: name || req.user?.username || "Customer",
+        email: email || req.user?.email || "",
+        phone: phone || "",
+        address: address || "",
+        businessName: resolvedCompany || "",
+        gstNumber: resolvedGst || "",
+        pinCode: resolvedPin || "",
+        city: city || "",
+        state: state || "",
+        alternatePhone: resolvedAltPhone || "",
+        passwordHash: hashPassword(crypto.randomBytes(8).toString("hex")),
+        cart: [],
+        role: req.user?.role || "customer"
+      };
+      users.push(createdLocal);
+      userIndex = users.length - 1;
     }
 
-    // Check email/username conflicts with OTHER users
-    const emailConflict = users.some((u, idx) => idx !== userIndex && u.email.toLowerCase() === email.toLowerCase());
-    if (emailConflict) {
-      return res.status(400).json({ error: "Email is already taken by another account." });
+    if (email && email.toLowerCase() !== (users[userIndex].email || "").toLowerCase()) {
+      const emailConflict = users.some((u, idx) => idx !== userIndex && u.email?.toLowerCase() === email.toLowerCase());
+      if (emailConflict) {
+        return res.status(400).json({ error: "Email is already taken by another account." });
+      }
     }
 
-    users[userIndex].name = name;
-    users[userIndex].email = email;
-    users[userIndex].phone = phone;
-    users[userIndex].address = address || "";
+    if (name !== undefined) users[userIndex].name = name;
+    if (phone !== undefined) users[userIndex].phone = phone;
+    if (address !== undefined) users[userIndex].address = address;
+    if (resolvedCompany !== undefined) users[userIndex].businessName = resolvedCompany;
+    if (resolvedGst !== undefined) users[userIndex].gstNumber = resolvedGst;
+    if (resolvedPin !== undefined) users[userIndex].pinCode = resolvedPin;
+    if (city !== undefined) users[userIndex].city = city;
+    if (state !== undefined) users[userIndex].state = state;
+    if (resolvedAltPhone !== undefined) users[userIndex].alternatePhone = resolvedAltPhone;
 
     writeUsers(users);
-    console.log(`[AUTH] Updated profile for user ${users[userIndex].username}. Mobile OTP verified.`);
+    console.log(`[AUTH] Updated profile for user ${users[userIndex].username}.`);
 
     return res.json({
       success: true,
-      user: {
-        id: users[userIndex].id,
-        username: users[userIndex].username,
-        name: users[userIndex].name,
-        email: users[userIndex].email,
-        phone: users[userIndex].phone,
-        address: users[userIndex].address || ""
-      },
-      message: "Profile updated successfully! Mobile OTP verified."
+      user: normalizeUserProfile(users[userIndex]),
+      message: "Profile updated successfully!"
     });
   });
 

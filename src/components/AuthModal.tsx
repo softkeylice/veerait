@@ -705,6 +705,20 @@ export default function AuthModal({
             localStorage.setItem('session_token', token);
             localStorage.setItem('customer_session_token', token);
           }
+          try {
+            const savedUsersRaw = localStorage.getItem('supabase_users');
+            let savedUsers: any[] = savedUsersRaw ? JSON.parse(savedUsersRaw) : [];
+            if (!Array.isArray(savedUsers)) savedUsers = [];
+            const uPhone10 = (userData.phone || '').replace(/\D/g, '').slice(-10);
+            const idx = savedUsers.findIndex((u: any) =>
+              (userData.id && u.id === userData.id) ||
+              (uPhone10.length === 10 && (u.phone || '').replace(/\D/g, '').slice(-10) === uPhone10) ||
+              (userData.email && u.email?.toLowerCase() === userData.email.toLowerCase())
+            );
+            if (idx >= 0) savedUsers[idx] = { ...savedUsers[idx], ...userData };
+            else savedUsers.push(userData);
+            localStorage.setItem('supabase_users', JSON.stringify(savedUsers));
+          } catch {}
           localStorage.setItem('customer_user', JSON.stringify(userData));
           addNotification('OTP Verified', `Signed in successfully! Welcome, ${userData.name}.`, 'success');
           onLoginSuccess(userData, cartData);

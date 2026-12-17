@@ -310,7 +310,7 @@ export default function CustomerHeader({
                 <div className="min-w-0 flex-1">
                   <p className="text-[11px] text-slate-500 font-medium leading-none">Welcome back!</p>
                   <p className="text-xs sm:text-sm font-extrabold text-slate-800 mt-1 truncate">
-                    Hi, {user.name || 'Krishna Salunke'}
+                    Hi, {user.name || (user.phone ? `+91 ${user.phone.replace(/\D/g, '').slice(-10)}` : 'Customer')}
                   </p>
                 </div>
               </div>
