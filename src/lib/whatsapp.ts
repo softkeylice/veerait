@@ -371,11 +371,39 @@ export function generateTemplateVariables(eventType: WhatsAppEvent, data: any): 
   }
 }
 
+function formatAmountValue(rawAmount: any, defaultVal = "₹0.00"): string {
+  if (rawAmount === undefined || rawAmount === null) return defaultVal;
+  const trimmed = String(rawAmount).trim();
+  if (!trimmed || trimmed.toUpperCase() === "N/A") return defaultVal;
+  const numericOnly = trimmed.replace(/[₹,\s]/g, "").replace(/^Rs\.?/i, "").trim();
+  if (/^-?\d+(\.\d+)?$/.test(numericOnly)) {
+    const num = Number(numericOnly);
+    if (Number.isFinite(num)) {
+      return `₹${num.toFixed(2)}`;
+    }
+  }
+  if (trimmed.startsWith("$")) {
+    return `₹${trimmed.slice(1).trim()}`;
+  }
+  return trimmed.startsWith("₹") ? trimmed : `₹${trimmed}`;
+}
+
 // Helper to generate fallback parameters for the standard approved 'order_confirmation' template
-// (which expects exactly 6 parameters: name, amount, orderId, productName, deliveryDetails, helpLink)
+// (which expects 6 parameters: name, amount, orderId, productName, deliveryDetails, helpLink)
 export function getFallbackOrderConfirmationVariables(eventType: WhatsAppEvent, variablesData: any): string[] {
   let d = variablesData || {};
   if (Array.isArray(variablesData)) {
+    if (variablesData.length >= 6) {
+      // Already mapped in 6-variable order_confirmation format (e.g. log retry)
+      return [
+        variablesData[0] || "Customer",
+        formatAmountValue(variablesData[1], "N/A"),
+        variablesData[2] || "N/A",
+        variablesData[3] || "Catalog Purchase",
+        variablesData[4] || "Order is confirmed.",
+        variablesData[5] || "https://veerait.com",
+      ];
+    }
     d = {};
     if (eventType === "registration") {
       d.name = variablesData[0];
@@ -403,6 +431,7 @@ export function getFallbackOrderConfirmationVariables(eventType: WhatsAppEvent, 
       d.orderId = variablesData[1];
       d.productName = variablesData[2];
       d.licenseKeys = variablesData[3];
+      d.amount = variablesData[4];
     } else if (eventType === "software_download") {
       d.customerName = variablesData[0];
       d.productName = variablesData[1];
@@ -412,10 +441,12 @@ export function getFallbackOrderConfirmationVariables(eventType: WhatsAppEvent, 
       d.orderId = variablesData[1];
       d.trackingId = variablesData[2];
       d.estDelivery = variablesData[3];
+      d.amount = variablesData[4];
     } else if (eventType === "delivery_confirmation") {
       d.customerName = variablesData[0];
       d.orderId = variablesData[1];
       d.deliveredAt = variablesData[2];
+      d.amount = variablesData[3];
     } else if (eventType === "refund_initiated") {
       d.customerName = variablesData[0];
       d.orderId = variablesData[1];
@@ -434,11 +465,12 @@ export function getFallbackOrderConfirmationVariables(eventType: WhatsAppEvent, 
       d.orderId = variablesData[0];
       d.customerName = variablesData[1];
       d.summary = variablesData[2];
+      d.amount = variablesData[3];
     }
   }
 
   let name = "Customer";
-  let amount = "N/A";
+  let amount = "₹0.00";
   let orderId = "N/A";
   let productName = "Software License";
   let deliveryDetails = "Instant Delivery";
@@ -460,63 +492,63 @@ export function getFallbackOrderConfirmationVariables(eventType: WhatsAppEvent, 
     link = "https://veerait.com";
   } else if (eventType === "payment_success") {
     name = d.customerName || d.name || "Customer";
-    amount = d.amount || "N/A";
+    amount = formatAmountValue(d.amount ?? d.total);
     orderId = d.orderId || "N/A";
     productName = "Payment Successful";
     deliveryDetails = `Transaction ID: ${d.transactionId || "N/A"}. Order is confirmed.`;
     link = "https://veerait.com";
   } else if (eventType === "payment_failed") {
     name = d.customerName || d.name || "Customer";
-    amount = d.amount || "0.00";
+    amount = formatAmountValue(d.amount ?? d.total);
     orderId = d.orderId || "N/A";
     productName = "Payment Attempt Failed";
     deliveryDetails = `Reason: ${d.reason || "Declined by bank"}. Please try again.`;
     link = "https://veerait.com";
   } else if (eventType === "order_confirmation") {
     name = d.customerName || d.name || "Customer";
-    amount = d.amount || "0.00";
+    amount = formatAmountValue(d.amount ?? d.total);
     orderId = d.orderId || "N/A";
-    productName = d.items || "Catalog Purchase";
-    deliveryDetails = "Order is confirmed. License keys and download instructions are sent.";
+    productName = d.items || d.productName || "Catalog Purchase";
+    deliveryDetails = d.deliveryDetails || (d.licenseKeys ? `Keys: ${d.licenseKeys}` : "Order is confirmed. License keys and download instructions are sent.");
     link = "https://veerait.com";
   } else if (eventType === "license_key_delivery") {
     name = d.customerName || d.name || "Customer";
-    amount = "N/A";
+    amount = formatAmountValue(d.amount ?? d.total);
     orderId = d.orderId || "N/A";
-    productName = d.productName || "License Key Delivery";
-    deliveryDetails = `Keys: ${d.licenseKeys || "N/A"}`;
+    productName = d.productName || d.items || "License Key Delivery";
+    deliveryDetails = d.licenseKeys ? `Keys: ${d.licenseKeys}` : (d.deliveryDetails || "Instant Digital Delivery");
     link = "https://veerait.com";
   } else if (eventType === "software_download") {
     name = d.customerName || d.name || "Customer";
-    amount = "N/A";
+    amount = formatAmountValue(d.amount ?? d.total, "N/A");
     orderId = "DOWNLOAD";
     productName = d.productName || "Software Product";
     deliveryDetails = `Download Link: ${d.downloadUrl || "https://veerait.com/downloads"}`;
     link = d.downloadUrl || "https://veerait.com";
   } else if (eventType === "shipping_update") {
     name = d.customerName || d.name || "Customer";
-    amount = "N/A";
+    amount = formatAmountValue(d.amount ?? d.total, "N/A");
     orderId = d.orderId || "N/A";
-    productName = "Physical Product Shipping";
+    productName = d.productName || "Physical Product Shipping";
     deliveryDetails = `Tracking ID: ${d.trackingId || "PENDING"} (${d.estDelivery || "2-3 business days"})`;
     link = "https://veerait.com";
   } else if (eventType === "delivery_confirmation") {
     name = d.customerName || d.name || "Customer";
-    amount = "N/A";
+    amount = formatAmountValue(d.amount ?? d.total, "N/A");
     orderId = d.orderId || "N/A";
-    productName = "Product Delivered";
+    productName = d.productName || "Product Delivered";
     deliveryDetails = `Status: Marked as Delivered at ${d.deliveredAt || new Date().toLocaleString()}`;
     link = "https://veerait.com";
   } else if (eventType === "refund_initiated") {
     name = d.customerName || d.name || "Customer";
-    amount = d.amount || "0.00";
+    amount = formatAmountValue(d.amount ?? d.total);
     orderId = d.orderId || "N/A";
     productName = "Refund Initiated";
     deliveryDetails = `Estimated Timeline: ${d.timeline || "5-7 bank working days"}`;
     link = "https://veerait.com";
   } else if (eventType === "refund_completed") {
     name = d.customerName || d.name || "Customer";
-    amount = d.amount || "0.00";
+    amount = formatAmountValue(d.amount ?? d.total);
     orderId = d.orderId || "N/A";
     productName = "Refund Completed";
     deliveryDetails = `Refund Transaction ID: ${d.refundId || "N/A"}`;
@@ -530,7 +562,8 @@ export function getFallbackOrderConfirmationVariables(eventType: WhatsAppEvent, 
     link = "https://veerait.com";
   } else if (eventType === "new_order_notifications") {
     name = "Administrator";
-    amount = "N/A";
+    const summaryAmountMatch = typeof d.summary === "string" ? d.summary.match(/₹\s*[0-9,]+(?:\.[0-9]{1,2})?/) : null;
+    amount = formatAmountValue(d.amount ?? d.total ?? summaryAmountMatch?.[0]);
     orderId = d.orderId || "N/A";
     productName = "New Order Notification";
     deliveryDetails = `Customer: ${d.customerName || "Customer"}. Summary: ${d.summary || "N/A"}`;
@@ -600,7 +633,8 @@ export async function dispatchWhatsAppTemplate(
   // If the template is 'order_confirmation' (either by default or because of our fallback),
   // we should always populate the 6 fully descriptive variables!
   if (templateName === "order_confirmation") {
-    expectedCount = 6;
+    const cachedOrderConfCount = getExpectedParamCount("order_confirmation");
+    expectedCount = cachedOrderConfCount && cachedOrderConfCount > 0 ? cachedOrderConfCount : 6;
     variables = getFallbackOrderConfirmationVariables(eventType, variablesData);
   }
 

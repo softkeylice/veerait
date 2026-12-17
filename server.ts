@@ -425,6 +425,21 @@ async function fulfillOrderOnBackend(orderId: string, paymentId: string, payment
   return compiledOrder;
 }
 
+function formatOrderAmountInr(rawVal: any): string {
+  if (typeof rawVal === "string") {
+    const trimmed = rawVal.trim();
+    if (!trimmed) return "₹0.00";
+    const cleaned = trimmed.replace(/[₹,\s]/g, "").replace(/^Rs\.?/i, "").trim();
+    const parsed = Number(cleaned);
+    if (cleaned && Number.isFinite(parsed)) {
+      return `₹${parsed.toFixed(2)}`;
+    }
+    return trimmed.startsWith("₹") ? trimmed : `₹${trimmed}`;
+  }
+  const num = Number(rawVal ?? 0);
+  return `₹${(Number.isFinite(num) ? num : 0).toFixed(2)}`;
+}
+
 // Function to send notifications
 async function dispatchOrderNotifications(order: any) {
   const settings = await syncNotificationSettingsFromSupabase();
@@ -435,10 +450,11 @@ async function dispatchOrderNotifications(order: any) {
   const customerEmail = order.customerEmail;
   const customerName = order.customerName || "Customer";
   
-  const productsList = order.items.map((it: any) => `${it.product?.name || "Product"} (x${it.quantity})`).join(", ");
-  const amount = `₹${Number(order.total).toFixed(2)}`;
+  const orderItems = Array.isArray(order.items) ? order.items : [];
+  const productsList = orderItems.map((it: any) => `${it.product?.name || "Product"} (x${it.quantity || 1})`).join(", ") || "Catalog Purchase";
+  const amount = formatOrderAmountInr(order.total ?? order.amount ?? order.subtotal ?? 0);
   
-  const keysList = order.items
+  const keysList = orderItems
     .filter((it: any) => it.assignedKeys && it.assignedKeys.length > 0)
     .map((it: any) => `${it.product?.name || "Product"}: ${it.assignedKeys.join(", ")}`)
     .join("\n") || "No software keys in this order (Hardware items pending dispatch)";
@@ -451,17 +467,19 @@ async function dispatchOrderNotifications(order: any) {
     const phoneNumberId = cleanConfigValue(settings.phoneNumberId, process.env.WHATSAPP_PHONE_NUMBER_ID);
     const formattedPhone = customerPhone.replace(/\D/g, "");
 
-    const hasKeys = order.items && order.items.some((it: any) => it.assignedKeys && it.assignedKeys.length > 0);
+    const hasKeys = orderItems.some((it: any) => it.assignedKeys && it.assignedKeys.length > 0);
 
     if (whatsappToken && phoneNumberId) {
       if (hasKeys) {
-        // Send EXACTLY ONE message: License Key Delivery (with all keys listed)
+        // Send EXACTLY ONE message: License Key Delivery (with amount + all keys listed)
         console.log(`[NOTIFY-ENGINE] Dispatching SINGLE license_key_delivery template to +91 ${customerPhone}...`);
         dispatchWhatsAppTemplate("license_key_delivery", customerPhone, {
           customerName,
           orderId,
-          productName: productsList.substring(0, 50),
-          licenseKeys: keysList
+          productName: productsList.substring(0, 80),
+          items: productsList,
+          licenseKeys: keysList,
+          amount
         }).catch(err => console.error("[NOTIFY-ENGINE] license_key_delivery dispatch err:", err));
       } else {
         // Send EXACTLY ONE message: Order Confirmation Template
@@ -479,6 +497,7 @@ async function dispatchOrderNotifications(order: any) {
       dispatchWhatsAppTemplate("new_order_notifications", adminNum, {
         orderId,
         customerName,
+        amount,
         summary: `${productsList} (${amount})`
       }).catch(err => console.error("[NOTIFY-ENGINE] new_order_notifications dispatch err:", err));
 
@@ -492,7 +511,7 @@ async function dispatchOrderNotifications(order: any) {
         console.log(`[NOTIFY-ENGINE] 2Factor Gateway active as fallback. Dispatching order confirmation to +91 ${formattedPhone}...`);
         
         const cleanedPhone = formattedPhone.startsWith("91") && formattedPhone.length > 10 ? formattedPhone : `91${formattedPhone}`;
-        const msgBody = `🛒 *Veera IT Order Confirmation!*\n\n*Order ID:* ${orderId}\n*Products:* ${productsList}\n*Total Paid:* ₹${amount}\n\n*Your License Key(s):*\n${keysList}\n\nThank you for shopping with us! Visit https://veerait.com for details and support.`;
+        const msgBody = `🛒 *Veera IT Order Confirmation!*\n\n*Order ID:* ${orderId}\n*Products:* ${productsList}\n*Total Paid:* ${amount}\n\n*Your License Key(s):*\n${keysList}\n\nThank you for shopping with us! Visit https://veerait.com for details and support.`;
         
         const tsmsUrl = `https://2factor.in/API/V1/${apiKey}/ADDON_SERVICES/SEND/TSMS`;
         const waUrl = `https://2factor.in/API/V1/${apiKey}/ADDON_SERVICES/SEND/WHATSAPP`;
@@ -6047,12 +6066,14 @@ app.use(async (req, res, next) => {
       const phone = order.customer_phone || order.customerPhone || "9876543210";
       const name = order.customer_name || order.customerName || "Customer";
       const trkId = trackingId || order.tracking_id || order.trackingId || "TRK981273918";
+      const orderAmt = formatOrderAmountInr(order.total ?? order.amount ?? order.subtotal ?? 0);
 
       let notifyMessage = "Status updated successfully.";
       if (status === "shipped") {
         await dispatchWhatsAppTemplate("shipping_update", phone, {
           customerName: name,
           orderId: id,
+          amount: orderAmt,
           trackingId: trkId,
           estDelivery: "2-3 business days"
         });
@@ -6061,6 +6082,7 @@ app.use(async (req, res, next) => {
         await dispatchWhatsAppTemplate("delivery_confirmation", phone, {
           customerName: name,
           orderId: id,
+          amount: orderAmt,
           deliveredAt: new Date().toLocaleString()
         });
         notifyMessage = `Order status successfully updated to ${status} and Delivery WhatsApp notification sent.`;
@@ -6227,13 +6249,14 @@ app.use(async (req, res, next) => {
     const customerEmail = order.customerEmail;
     const customerName = order.customerName || "Customer";
     
-    const productsList = order.items.map((it: any) => `${it.product.name} (x${it.quantity})`).join(", ");
-    const amount = `₹${Number(order.total).toFixed(2)}`;
+    const orderItems = Array.isArray(order.items) ? order.items : [];
+    const productsList = orderItems.map((it: any) => `${it.product?.name || "Product"} (x${it.quantity || 1})`).join(", ") || "Catalog Purchase";
+    const amount = formatOrderAmountInr(order.total ?? order.amount ?? order.subtotal ?? 0);
     
     // Format license keys block
-    const keysList = order.items
+    const keysList = orderItems
       .filter((it: any) => it.assignedKeys && it.assignedKeys.length > 0)
-      .map((it: any) => `${it.product.name}: ${it.assignedKeys.join(", ")}`)
+      .map((it: any) => `${it.product?.name || "Product"}: ${it.assignedKeys.join(", ")}`)
       .join("\n") || "No software keys in this order (Hardware items pending dispatch)";
 
     // A. WhatsApp dispatch
@@ -6246,7 +6269,7 @@ app.use(async (req, res, next) => {
         try {
           console.log(`[WHATSAPP-NOTIFY] Resending templates via official Cloud API for Order: ${orderId} to +91 ${formattedPhone}...`);
           
-          const hasKeys = order.items && order.items.some((it: any) => it.assignedKeys && it.assignedKeys.length > 0);
+          const hasKeys = orderItems.some((it: any) => it.assignedKeys && it.assignedKeys.length > 0);
           let dispatchResult = null;
 
           if (hasKeys) {
@@ -6254,8 +6277,10 @@ app.use(async (req, res, next) => {
             dispatchResult = await dispatchWhatsAppTemplate("license_key_delivery", customerPhone, {
               customerName,
               orderId,
-              productName: productsList.substring(0, 50),
-              licenseKeys: keysList
+              productName: productsList.substring(0, 80),
+              items: productsList,
+              licenseKeys: keysList,
+              amount
             });
           } else {
             console.log(`[WHATSAPP-NOTIFY] Dispatching SINGLE order_confirmation template to +91 ${customerPhone}...`);
@@ -6293,7 +6318,7 @@ app.use(async (req, res, next) => {
               const cleanedPhone = formattedPhone.startsWith("91") && formattedPhone.length > 10 ? formattedPhone : `91${formattedPhone}`;
               
               // 2Factor Transactional SMS API & WhatsApp addon API
-              const msgBody = `🛒 *Veera IT Order Confirmation!*\n\n*Order ID:* ${orderId}\n*Products:* ${productsList}\n*Total Paid:* ₹${amount}\n\n*Your License Key(s):*\n${keysList}\n\nThank you for shopping with us! Visit https://veerait.com for details and support.`;
+              const msgBody = `🛒 *Veera IT Order Confirmation!*\n\n*Order ID:* ${orderId}\n*Products:* ${productsList}\n*Total Paid:* ${amount}\n\n*Your License Key(s):*\n${keysList}\n\nThank you for shopping with us! Visit https://veerait.com for details and support.`;
               
               const tsmsUrl = `https://2factor.in/API/V1/${apiKey}/ADDON_SERVICES/SEND/TSMS`;
               const waUrl = `https://2factor.in/API/V1/${apiKey}/ADDON_SERVICES/SEND/WHATSAPP`;
