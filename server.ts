@@ -183,8 +183,48 @@ async function savePaymentsToSupabase(payments: PaymentRecord[]): Promise<boolea
   }
 }
 
-// Order fulfillment and license allocation
+const fulfilledOrdersCache = new Map<string, any>();
+const inFlightFulfillments = new Map<string, Promise<any>>();
+const dispatchedOrderNotifications = new Set<string>();
+
+function hasOrderWhatsAppAlreadyDispatched(orderId: string): boolean {
+  if (!orderId) return false;
+  if (dispatchedOrderNotifications.has(orderId)) return true;
+  try {
+    const logs = getWhatsAppLogs();
+    return logs.some((l: any) => {
+      if (l.eventType !== "order_confirmation" && l.eventType !== "license_key_delivery") return false;
+      const inVars = Array.isArray(l.variables) && l.variables.some((v: any) => String(v || "").includes(orderId));
+      return inVars;
+    });
+  } catch {
+    return false;
+  }
+}
+
+// Order fulfillment and license allocation (strictly idempotent per orderId)
 async function fulfillOrderOnBackend(orderId: string, paymentId: string, paymentRecord: PaymentRecord) {
+  if (fulfilledOrdersCache.has(orderId)) {
+    return fulfilledOrdersCache.get(orderId);
+  }
+  if ((paymentRecord as any).compiledOrder) {
+    const cached = (paymentRecord as any).compiledOrder;
+    fulfilledOrdersCache.set(orderId, cached);
+    return cached;
+  }
+  if (inFlightFulfillments.has(orderId)) {
+    return inFlightFulfillments.get(orderId)!;
+  }
+
+  const fulfillmentPromise = executeFulfillOrderOnBackend(orderId, paymentId, paymentRecord)
+    .finally(() => {
+      inFlightFulfillments.delete(orderId);
+    });
+  inFlightFulfillments.set(orderId, fulfillmentPromise);
+  return fulfillmentPromise;
+}
+
+async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, paymentRecord: PaymentRecord) {
   const now = new Date().toISOString();
   let assignedItems: any[] = [];
   let customerGst = "";
@@ -192,6 +232,47 @@ async function fulfillOrderOnBackend(orderId: string, paymentId: string, payment
   
   if (isSupabaseConfigured && supabaseServer) {
     try {
+      // Check if order was already fulfilled in Supabase to avoid duplicate orders/notifications
+      const { data: existingOrder } = await supabaseServer
+        .from("orders")
+        .select("*")
+        .eq("id", orderId)
+        .single();
+
+      if (existingOrder) {
+        const { data: existingItems } = await supabaseServer
+          .from("order_items")
+          .select("*, products(*)")
+          .eq("order_id", orderId);
+
+        const reconstructedOrder = {
+          id: existingOrder.id,
+          customerEmail: existingOrder.customer_email,
+          customerName: existingOrder.customer_name,
+          customerPhone: existingOrder.customer_phone,
+          customerGst: "",
+          customerState: "",
+          items: (existingItems || []).map((item: any) => ({
+            product: item.products || { id: item.product_id, name: "Product", price: item.price_at_sale },
+            quantity: item.quantity,
+            assignedKeys: item.assigned_keys || []
+          })),
+          subtotal: existingOrder.subtotal,
+          discount: existingOrder.discount || 0,
+          total: existingOrder.total,
+          couponCode: existingOrder.coupon_code || undefined,
+          paymentId: existingOrder.payment_id || paymentId,
+          paymentStatus: "paid" as const,
+          shippingStatus: existingOrder.shipping_status || "not_applicable",
+          trackingId: existingOrder.tracking_id || undefined,
+          courierName: existingOrder.courier_name || undefined,
+          b2bReferralCode: existingOrder.b2b_referral_code || undefined,
+          createdAt: existingOrder.created_at
+        };
+        fulfilledOrdersCache.set(orderId, reconstructedOrder);
+        return reconstructedOrder;
+      }
+
       console.log(`[FULFILLMENT] Fulfilling order ${orderId} in Supabase Database...`);
       // 1. Fetch user profile if matches email
       let profileId: string | null = null;
@@ -374,8 +455,10 @@ async function fulfillOrderOnBackend(orderId: string, paymentId: string, payment
         createdAt: now
       };
 
-      // Dispatch notifications
+      // Dispatch notifications once
       await dispatchOrderNotifications(compiledOrder);
+      fulfilledOrdersCache.set(orderId, compiledOrder);
+      (paymentRecord as any).compiledOrder = compiledOrder;
 
       return compiledOrder;
     } catch (dbErr) {
@@ -419,8 +502,10 @@ async function fulfillOrderOnBackend(orderId: string, paymentId: string, payment
     createdAt: now
   };
 
-  // Dispatch notifications
+  // Dispatch notifications once
   await dispatchOrderNotifications(compiledOrder);
+  fulfilledOrdersCache.set(orderId, compiledOrder);
+  (paymentRecord as any).compiledOrder = compiledOrder;
 
   return compiledOrder;
 }
@@ -440,12 +525,19 @@ function formatOrderAmountInr(rawVal: any): string {
   return `₹${(Number.isFinite(num) ? num : 0).toFixed(2)}`;
 }
 
-// Function to send notifications
+// Function to send notifications (strictly once per orderId)
 async function dispatchOrderNotifications(order: any) {
+  const orderId = order?.id;
+  if (!orderId) return {};
+  if (hasOrderWhatsAppAlreadyDispatched(orderId)) {
+    console.log(`[NOTIFY-ENGINE] Skipping duplicate notification dispatch for already-notified Order: ${orderId}`);
+    return { whatsapp: "already_dispatched", email: "already_dispatched" };
+  }
+  dispatchedOrderNotifications.add(orderId);
+
   const settings = await syncNotificationSettingsFromSupabase();
   const results: any = {};
   
-  const orderId = order.id;
   const customerPhone = order.customerPhone || "9876543210";
   const customerEmail = order.customerEmail;
   const customerName = order.customerName || "Customer";
@@ -492,14 +584,26 @@ async function dispatchOrderNotifications(order: any) {
         }).catch(err => console.error("[NOTIFY-ENGINE] order_confirmation dispatch err:", err));
       }
 
-      // Always notify the Admin as well (to admin phone)
-      const adminNum = settings.adminPhone || "9876543210";
-      dispatchWhatsAppTemplate("new_order_notifications", adminNum, {
-        orderId,
-        customerName,
-        amount,
-        summary: `${productsList} (${amount})`
-      }).catch(err => console.error("[NOTIFY-ENGINE] new_order_notifications dispatch err:", err));
+      // Only send a separate Admin WhatsApp alert if a dedicated admin template is approved on Meta
+      // (never fallback to customer order_confirmation, and never double-send to the same customer number)
+      const adminNum = (settings.adminPhone || "").trim();
+      const adminDigits = adminNum.replace(/\D/g, "").slice(-10);
+      const custDigits = customerPhone.replace(/\D/g, "").slice(-10);
+      const adminTemplateName = settings.whatsappTemplates?.new_order_notifications || DEFAULT_TEMPLATES.new_order_notifications;
+      const isDedicatedAdminApproved =
+        adminTemplateName !== "order_confirmation" &&
+        getTemplatesFromCache().some(
+          (t: any) => t.name === adminTemplateName && (t.status === "APPROVED" || t.status === "ACTIVE")
+        );
+
+      if (adminDigits.length >= 10 && adminDigits !== custDigits && isDedicatedAdminApproved) {
+        dispatchWhatsAppTemplate("new_order_notifications", adminNum, {
+          orderId,
+          customerName,
+          amount,
+          summary: `${productsList} (${amount})`
+        }).catch(err => console.error("[NOTIFY-ENGINE] new_order_notifications dispatch err:", err));
+      }
 
       results.whatsapp = "dispatched_templates_initiated";
     } else {

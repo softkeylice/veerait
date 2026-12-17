@@ -604,8 +604,7 @@ export async function dispatchWhatsAppTemplate(
       const isEligibleForFallback = 
         eventType === "order_confirmation" || 
         eventType === "license_key_delivery" || 
-        eventType === "payment_success" || 
-        eventType === "new_order_notifications";
+        eventType === "payment_success";
       
       if (isEligibleForFallback) {
         console.log(`[WHATSAPP-PREEMPTIVE-FALLBACK] Template '${templateName}' is not approved/found in the cache. Silently routing to approved 'order_confirmation'...`);
@@ -837,8 +836,7 @@ export async function dispatchWhatsAppTemplate(
         const isEligibleForFallback = 
           eventType === "order_confirmation" || 
           eventType === "license_key_delivery" || 
-          eventType === "payment_success" || 
-          eventType === "new_order_notifications";
+          eventType === "payment_success";
         const willFallback = isEligibleForFallback && (isTemplateMissingError || isParamMismatchError) && payload.template.name !== "order_confirmation";
 
         if (willFallback) {
