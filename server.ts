@@ -1224,11 +1224,15 @@ function requireAdmin(req: any, res: any, next: any) {
 const rateLimitCache = new Map<string, { count: number; resetTime: number }>();
 function rateLimiter(windowMs: number, maxRequests: number, message: string) {
   return (req: any, res: any, next: any) => {
-    const ip = req.ip || req.headers["x-forwarded-for"] || "unknown";
+    const forwardedFor = typeof req.headers["x-forwarded-for"] === "string"
+      ? req.headers["x-forwarded-for"].split(",")[0].trim()
+      : "";
+    const ip = forwardedFor || req.ip || "unknown";
+    const routeKey = `${req.method}:${req.baseUrl || ""}${req.path || ""}:${ip}`;
     const now = Date.now();
-    const record = rateLimitCache.get(ip);
+    const record = rateLimitCache.get(routeKey);
     if (!record || now > record.resetTime) {
-      rateLimitCache.set(ip, { count: 1, resetTime: now + windowMs });
+      rateLimitCache.set(routeKey, { count: 1, resetTime: now + windowMs });
       res.setHeader("X-RateLimit-Limit", maxRequests);
       res.setHeader("X-RateLimit-Remaining", maxRequests - 1);
       return next();
@@ -1281,6 +1285,7 @@ function otpValuesMatch(cachedValue: string, inputValue: string, type: string): 
 }
 
 export const app = express();
+app.set("trust proxy", 1);
 
 // Disable X-Powered-By header to prevent server fingerprinting
 app.disable("x-powered-by");
@@ -1288,14 +1293,17 @@ app.disable("x-powered-by");
 // --- ENTERPRISE SECURITY HEADERS & DEFENSE MIDDLEWARE ---
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader(
+    "Content-Security-Policy",
+    "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://veerait.com https://www.veerait.com"
+  );
   res.setHeader("X-XSS-Protection", "1; mode=block");
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=(self)");
   res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
-  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
   next();
 });
 
@@ -1559,7 +1567,7 @@ app.use(async (req, res, next) => {
     });
   });
 
-  app.post("/api/auth/admin/send-otp", rateLimiter(5 * 60 * 1000, 5, "Too many OTP dispatch requests. Please try again after 5 minutes."), async (req, res) => {
+  app.post("/api/auth/admin/send-otp", rateLimiter(5 * 60 * 1000, 10, "Too many OTP dispatch requests. Please try again after 5 minutes."), async (req, res) => {
     const { type, value, purpose } = req.body;
 
     if (!type || !value) {
@@ -2059,7 +2067,7 @@ app.use(async (req, res, next) => {
     });
   });
 
-  app.post("/api/auth/customer/send-otp", rateLimiter(5 * 60 * 1000, 5, "Too many OTP dispatch requests. Please try again after 5 minutes."), async (req, res) => {
+  app.post("/api/auth/customer/send-otp", rateLimiter(5 * 60 * 1000, 10, "Too many OTP dispatch requests. Please try again after 5 minutes."), async (req, res) => {
     const { type, value, purpose } = req.body;
 
     if (!type || !value) {
