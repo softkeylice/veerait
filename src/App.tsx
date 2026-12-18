@@ -375,40 +375,40 @@ export default function App() {
   // Dynamically update document title based on current screen, modal, category, or product
   useEffect(() => {
     if (isAuthOpen) {
-      document.title = authModalIsAdmin ? 'Admin Login - Veerait' : 'Login - Veerait';
+      document.title = authModalIsAdmin ? 'Admin Login - Veera Computers' : 'Login - Veera Computers';
     } else if (selectedProduct) {
-      document.title = `${selectedProduct.name} - Veerait`;
+      document.title = `${selectedProduct.name} - Veera Computers`;
     } else if (currentScreen === 'store') {
       if (selectedSubcategory) {
-        document.title = `Shop - ${selectedSubcategory} - Veerait`;
+        document.title = `Shop - ${selectedSubcategory} - Veera Computers`;
       } else if (selectedCategory !== 'all') {
         const catName = selectedCategory.charAt(0).toUpperCase() + selectedCategory.slice(1);
-        document.title = `Shop - ${catName} - Veerait`;
+        document.title = `Shop - ${catName} - Veera Computers`;
       } else {
-        document.title = 'Home - Veerait';
+        document.title = 'Veera Computers — Computer Hardware & Software Service';
       }
     } else if (currentScreen === 'about') {
-      document.title = 'About Us - Veerait';
+      document.title = 'About Us - Veera Computers';
     } else if (currentScreen === 'contact') {
-      document.title = 'Contact Us - Veerait';
+      document.title = 'Contact Us - Veera Computers';
     } else if (currentScreen === 'terms') {
-      document.title = 'Terms & Conditions & Disclaimer - Veerait';
+      document.title = 'Terms & Conditions & Disclaimer - Veera Computers';
     } else if (currentScreen === 'refund') {
-      document.title = 'Refund & Cancellation Policy - Veerait';
+      document.title = 'Refund & Cancellation Policy - Veera Computers';
     } else if (currentScreen === 'privacy') {
-      document.title = 'Privacy Policy - Veerait';
+      document.title = 'Privacy Policy - Veera Computers';
     } else if (currentScreen === 'shipping') {
-      document.title = 'Shipping & Delivery Policy - Veerait';
+      document.title = 'Shipping & Delivery Policy - Veera Computers';
     } else if (currentScreen === 'tracking') {
-      document.title = 'Track Order - Veerait';
+      document.title = 'Track Order - Veera Computers';
     } else if (currentScreen === 'b2b-signup') {
-      document.title = 'B2B Reseller Portal - Veerait';
+      document.title = 'B2B Reseller Portal - Veera Computers';
     } else if (currentScreen === 'dashboard') {
-      document.title = 'My Dashboard - Veerait';
+      document.title = 'My Dashboard - Veera Computers';
     } else if (currentScreen === 'admin') {
-      document.title = 'Admin Console - Veerait';
+      document.title = 'Admin Console - Veera Computers';
     } else {
-      document.title = 'Veerait';
+      document.title = 'Veera Computers';
     }
   }, [isAuthOpen, authModalIsAdmin, selectedProduct, currentScreen, selectedCategory, selectedSubcategory]);
 

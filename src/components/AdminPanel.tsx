@@ -2650,7 +2650,7 @@ export default function AdminPanel({
       {/* LEFT SIDEBAR - Executive Design */}
       <aside className={`
         ${mobileMenuOpen ? 'block' : 'hidden'} 
-        md:block w-full md:w-64 bg-slate-900 text-slate-300 md:min-h-screen flex flex-col justify-between border-r border-slate-800 shrink-0 z-10
+        md:block w-full md:w-72 bg-slate-900 text-slate-300 md:min-h-screen flex flex-col justify-between border-r border-slate-800 shrink-0 z-10
       `}>
         <div>
           {/* Logo Brand Area */}
@@ -2810,16 +2810,6 @@ export default function AdminPanel({
             <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
               <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
                 <h4 className="text-sm font-bold text-slate-900">Real Sales Transaction Stream ({realPaidOrders.length})</h4>
-                {dummyOrTestOrdersCount > 0 && (
-                  <button
-                    type="button"
-                    disabled={isPurgingDummyOrders}
-                    onClick={() => handlePurgeDummyOrders('dummy_only')}
-                    className="px-3 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    {isPurgingDummyOrders ? 'Cleaning...' : `Purge ${dummyOrTestOrdersCount} Dummy/Test Orders`}
-                  </button>
-                )}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
@@ -4916,16 +4906,6 @@ export default function AdminPanel({
                     <RefreshCw className={`w-3.5 h-3.5 ${isSyncingOrders ? 'animate-spin' : ''}`} />
                     {isSyncingOrders ? 'Syncing...' : 'Sync Supabase'}
                   </button>
-                  {(dbDummyCount > 0 || dummyOrTestOrdersCount > 0) && (
-                    <button
-                      type="button"
-                      disabled={isPurgingDummyOrders}
-                      onClick={() => handlePurgeDummyOrders('dummy_only')}
-                      className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
-                    >
-                      {isPurgingDummyOrders ? 'Purging...' : `Purge ${Math.max(dbDummyCount, dummyOrTestOrdersCount)} Dummy/Test`}
-                    </button>
-                  )}
                 </div>
               </div>
               
@@ -7820,14 +7800,6 @@ export default function AdminPanel({
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncingOrders ? 'animate-spin' : ''}`} />
                   {isSyncingOrders ? 'Syncing...' : 'Sync Supabase'}
-                </button>
-                <button
-                  type="button"
-                  disabled={isPurgingDummyOrders}
-                  onClick={() => handlePurgeDummyOrders('dummy_only')}
-                  className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {isPurgingDummyOrders ? 'Cleaning...' : 'Purge Dummy & Test Orders'}
                 </button>
                 <button
                   type="button"

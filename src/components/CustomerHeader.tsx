@@ -130,7 +130,7 @@ export default function CustomerHeader({
       {/* 2. THE MAIN WOOCOMMERCE HEADER */}
       <header className="bg-white border-b border-slate-200 text-slate-800 shadow-sm" id="customer-header">
         <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10">
-          <div className="flex items-center justify-between h-20 gap-4">
+          <div className="flex items-center justify-between min-h-[96px] sm:min-h-[124px] py-2 gap-4">
             
             {/* High Visibility Veerait Brand Logo */}
             <VeeraitLogo
