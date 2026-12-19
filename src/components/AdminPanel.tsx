@@ -11,6 +11,11 @@ import {
   downloadSampleLicenseKeysCsv,
   parseLicenseKeysSpreadsheet
 } from '../utils/licenseKeyExcel';
+import {
+  exportCustomersListExcel,
+  exportSalesReportExcel,
+  toLocalDateStr
+} from '../utils/adminExcelExports';
 import ImageUploader from './ImageUploader';
 import VeeraitLogo from './VeeraitLogo';
 import { isDummyOrTestOrder, isRealPaidSale } from '../utils/salesFilter';
@@ -93,6 +98,10 @@ export default function AdminPanel({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedCustomerEmail, setSelectedCustomerEmail] = useState<string | null>(null);
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
+  const [customerDateFrom, setCustomerDateFrom] = useState('');
+  const [customerDateTo, setCustomerDateTo] = useState('');
+  const [reportDateFrom, setReportDateFrom] = useState('');
+  const [reportDateTo, setReportDateTo] = useState('');
 
   // Wallet Account Statement Modal states
   const [statementModalTarget, setStatementModalTarget] = useState<{ email: string; name?: string; resellerId?: string } | null>(null);
@@ -2692,11 +2701,240 @@ export default function AdminPanel({
     }
   };
 
-  // --- REPORTS DATA CALCULATION (REAL VERIFIED PAID SALES ONLY) ---
-  // Daily Sales Report
+  // --- DATE-WISE FILTERING HELPERS ---
+  const matchesDateRange = (isoDate: string | undefined, from: string, to: string): boolean => {
+    if (!from && !to) return true;
+    const d = toLocalDateStr(isoDate);
+    if (!d) return false;
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    return true;
+  };
+
+  const applyReportDatePreset = (preset: 'all' | 'today' | 'last7' | 'thisMonth' | 'lastMonth') => {
+    const now = new Date();
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    if (preset === 'all') {
+      setReportDateFrom('');
+      setReportDateTo('');
+      return;
+    }
+    if (preset === 'today') {
+      const today = fmt(now);
+      setReportDateFrom(today);
+      setReportDateTo(today);
+      return;
+    }
+    if (preset === 'last7') {
+      const start = new Date(now);
+      start.setDate(now.getDate() - 6);
+      setReportDateFrom(fmt(start));
+      setReportDateTo(fmt(now));
+      return;
+    }
+    if (preset === 'thisMonth') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      setReportDateFrom(fmt(start));
+      setReportDateTo(fmt(now));
+      return;
+    }
+    if (preset === 'lastMonth') {
+      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const end = new Date(now.getFullYear(), now.getMonth(), 0);
+      setReportDateFrom(fmt(start));
+      setReportDateTo(fmt(end));
+    }
+  };
+
+  // Build unified grouped customer / dealer directory for table & Excel export
+  const getFilteredCustomersForDirectory = () => {
+    const emailGroups: Record<string, {
+      email: string;
+      name: string;
+      phone: string;
+      orderCount: number;
+      spend: number;
+      lastOrderDate: string;
+      orders: Order[];
+      addresses: { address: string; city: string; pin: string }[];
+    }> = {};
+
+    const ignoredDemoEmails = new Set([
+      'ravi@reseller.com',
+      'amit@partner.com',
+      'anushka@partner.com',
+      'test@veerait.com',
+      'customer@veerait.com',
+      'direct-upi@veeracomputers.com'
+    ]);
+
+    resellers.forEach(r => {
+      const email = (r.email || '').toLowerCase().trim();
+      if (!email || ignoredDemoEmails.has(email)) return;
+      if (!emailGroups[email]) {
+        emailGroups[email] = {
+          email,
+          name: r.name || 'B2B Partner Dealer',
+          phone: r.phone || 'N/A',
+          orderCount: 0,
+          spend: 0,
+          lastOrderDate: r.joinedAt || new Date().toISOString(),
+          orders: [],
+          addresses: r.businessAddress ? [{ address: r.businessAddress, city: r.city || '', pin: r.pincode || '' }] : []
+        };
+      }
+    });
+
+    realPaidOrders.forEach(o => {
+      const email = (o.customerEmail || '').toLowerCase().trim();
+      if (!email) return;
+      if (!emailGroups[email]) {
+        emailGroups[email] = {
+          email,
+          name: o.customerName || 'Anonymous Customer',
+          phone: o.customerPhone || 'N/A',
+          orderCount: 0,
+          spend: 0,
+          lastOrderDate: o.createdAt,
+          orders: [],
+          addresses: []
+        };
+      }
+
+      if (new Date(o.createdAt) >= new Date(emailGroups[email].lastOrderDate)) {
+        emailGroups[email].name = o.customerName || emailGroups[email].name;
+        emailGroups[email].phone = o.customerPhone || emailGroups[email].phone;
+        emailGroups[email].lastOrderDate = o.createdAt;
+      }
+
+      if (o.shippingAddress) {
+        const addrObj = {
+          address: o.shippingAddress,
+          city: o.shippingCity || '',
+          pin: o.shippingPin || ''
+        };
+        const alreadyExists = emailGroups[email].addresses.some(
+          a => a.address.toLowerCase().trim() === addrObj.address.toLowerCase().trim()
+        );
+        if (!alreadyExists) {
+          emailGroups[email].addresses.push(addrObj);
+        }
+      }
+
+      emailGroups[email].orderCount += 1;
+      emailGroups[email].spend += o.total;
+      emailGroups[email].orders.push(o);
+    });
+
+    Object.values(emailGroups).forEach(group => {
+      group.orders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    });
+
+    const query = customerSearchQuery.toLowerCase().trim();
+    return Object.values(emailGroups)
+      .filter(c => {
+        if (!matchesDateRange(c.lastOrderDate, customerDateFrom, customerDateTo)) return false;
+        if (!query) return true;
+        return (
+          c.email.toLowerCase().includes(query) ||
+          c.name.toLowerCase().includes(query) ||
+          c.phone.toLowerCase().includes(query) ||
+          c.addresses.some(a => a.address.toLowerCase().includes(query) || a.city.toLowerCase().includes(query))
+        );
+      })
+      .sort((a, b) => b.spend - a.spend);
+  };
+
+  const handleExportCustomersExcel = () => {
+    const filtered = getFilteredCustomersForDirectory();
+    if (filtered.length === 0) {
+      addNotification('No Customers to Export', 'No customers match the current search or date filter.', 'warning');
+      return;
+    }
+
+    try {
+      const rows = filtered.map(c => {
+        const matchingReseller = resellers.find(
+          r => r.email.toLowerCase().trim() === c.email.toLowerCase().trim() || r.userId === c.email
+        );
+        const walletBal = matchingReseller ? matchingReseller.walletBalance : 0;
+        const customerTxs = walletTransactions.filter(
+          tx =>
+            (matchingReseller && tx.resellerId === matchingReseller.userId) ||
+            tx.resellerId.toLowerCase().trim() === c.email.toLowerCase().trim() ||
+            tx.resellerId === c.email
+        );
+        const withdrawnAmt = customerTxs
+          .filter(tx => tx.type === 'withdrawal' && tx.status === 'completed')
+          .reduce((sum, tx) => sum + tx.amount, 0);
+
+        return {
+          name: c.name,
+          email: c.email,
+          phone: c.phone,
+          isDealer: Boolean(matchingReseller),
+          referralCode: matchingReseller?.referralCode,
+          gstin: matchingReseller?.gstin,
+          address: c.addresses[0]?.address || '',
+          city: c.addresses[0]?.city || '',
+          pin: c.addresses[0]?.pin || '',
+          orderCount: c.orderCount,
+          spend: c.spend,
+          walletBalance: walletBal,
+          withdrawnAmount: withdrawnAmt,
+          lastOrderDate: c.lastOrderDate
+        };
+      });
+
+      const fileName = exportCustomersListExcel(rows, {
+        dateFrom: customerDateFrom,
+        dateTo: customerDateTo,
+        searchQuery: customerSearchQuery.trim()
+      });
+      addNotification('Customer List Exported', `Downloaded "${fileName}" with ${rows.length} customer record(s).`, 'success');
+    } catch (err: any) {
+      console.error('Customer export error:', err);
+      addNotification('Export Error', err?.message || 'Could not export customer list Excel.', 'error');
+    }
+  };
+
+  // --- REPORTS DATA CALCULATION (REAL VERIFIED PAID SALES ONLY, DATE-WISE FILTERED) ---
+  const filteredReportOrders = realPaidOrders.filter(o =>
+    matchesDateRange(o.createdAt, reportDateFrom, reportDateTo)
+  );
+  const filteredReportRevenue = filteredReportOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+  const handleExportSalesReportExcel = () => {
+    if (filteredReportOrders.length === 0) {
+      addNotification('No Sales in Selected Dates', 'Please choose a wider date range to export sales data.', 'warning');
+      return;
+    }
+
+    try {
+      const fileName = exportSalesReportExcel({
+        orders: filteredReportOrders,
+        coupons,
+        licenseKeys,
+        dateFrom: reportDateFrom,
+        dateTo: reportDateTo
+      });
+      addNotification(
+        'Sales Report Exported',
+        `Downloaded "${fileName}" with ${filteredReportOrders.length} verified paid order(s).`,
+        'success'
+      );
+    } catch (err: any) {
+      console.error('Sales report export error:', err);
+      addNotification('Export Error', err?.message || 'Could not export sales report Excel.', 'error');
+    }
+  };
+
+  // Daily Sales Report (date-filtered)
   const dailySalesMap: { [date: string]: { revenue: number; orders: number; itemsSold: number } } = {};
-  realPaidOrders.forEach(o => {
-    const date = o.createdAt ? o.createdAt.split('T')[0] : 'Unknown';
+  filteredReportOrders.forEach(o => {
+    const date = toLocalDateStr(o.createdAt) || 'Unknown';
     if (!dailySalesMap[date]) {
       dailySalesMap[date] = { revenue: 0, orders: 0, itemsSold: 0 };
     }
@@ -2709,10 +2947,10 @@ export default function AdminPanel({
     ...data
   })).sort((a, b) => b.date.localeCompare(a.date));
 
-  // Monthly Sales Report
+  // Monthly Sales Report (date-filtered)
   const monthlySalesMap: { [month: string]: { revenue: number; orders: number; itemsSold: number } } = {};
-  realPaidOrders.forEach(o => {
-    const date = o.createdAt ? o.createdAt.split('T')[0] : 'Unknown';
+  filteredReportOrders.forEach(o => {
+    const date = toLocalDateStr(o.createdAt) || 'Unknown';
     const month = date !== 'Unknown' ? date.substring(0, 7) : 'Unknown';
     if (!monthlySalesMap[month]) {
       monthlySalesMap[month] = { revenue: 0, orders: 0, itemsSold: 0 };
@@ -2726,9 +2964,9 @@ export default function AdminPanel({
     ...data
   })).sort((a, b) => b.month.localeCompare(a.month));
 
-  // Product Wise Sales Report (apportioned actual paid revenue)
+  // Product Wise Sales Report (apportioned actual paid revenue, date-filtered)
   const productSalesMap: { [productName: string]: { revenue: number; quantity: number; category: string } } = {};
-  realPaidOrders.forEach(o => {
+  filteredReportOrders.forEach(o => {
     const itemsTotalBase = o.items.reduce((sum, it) => sum + (Number(it.product?.price || 0) * (it.quantity || 1)), 0);
     const orderPaidTotal = Number(o.total || 0);
     o.items.forEach(item => {
@@ -2764,9 +3002,9 @@ export default function AdminPanel({
     };
   }).sort((a, b) => b.assignedAt.localeCompare(a.assignedAt));
 
-  // Coupon Usage Report (real paid orders only)
+  // Coupon Usage Report (date-filtered real paid orders only)
   const couponUsageMap: { [code: string]: { count: number; totalDiscount: number } } = {};
-  realPaidOrders.forEach(o => {
+  filteredReportOrders.forEach(o => {
     if (o.couponCode) {
       const code = o.couponCode.toUpperCase().trim();
       if (!couponUsageMap[code]) {
@@ -7337,22 +7575,59 @@ export default function AdminPanel({
           <div className="space-y-8 animate-in fade-in duration-150" id="customers-tab">
             <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm space-y-6">
               
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-base font-bold text-slate-800">Customers Directory ({totalCustomersCount})</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Manage customer profiles, track spend metrics, search purchase histories, and check details.</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Manage customer profiles, track spend metrics, filter date-wise, and export to Excel.</p>
                 </div>
-                <div className="relative w-full sm:w-64">
-                  <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                    <Search className="w-4 h-4" />
-                  </span>
-                  <input
-                    type="text"
-                    placeholder="Search name, email, phone..."
-                    value={customerSearchQuery}
-                    onChange={(e) => setCustomerSearchQuery(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2 border border-slate-250 rounded-xl text-xs outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-sm"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-[11px]">
+                    <span className="text-slate-400 font-semibold">From</span>
+                    <input
+                      type="date"
+                      value={customerDateFrom}
+                      onChange={(e) => setCustomerDateFrom(e.target.value)}
+                      className="bg-transparent text-slate-700 font-semibold outline-none text-[11px]"
+                    />
+                    <span className="text-slate-300">|</span>
+                    <span className="text-slate-400 font-semibold">To</span>
+                    <input
+                      type="date"
+                      value={customerDateTo}
+                      onChange={(e) => setCustomerDateTo(e.target.value)}
+                      className="bg-transparent text-slate-700 font-semibold outline-none text-[11px]"
+                    />
+                    {(customerDateFrom || customerDateTo) && (
+                      <button
+                        type="button"
+                        onClick={() => { setCustomerDateFrom(''); setCustomerDateTo(''); }}
+                        className="ml-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        title="Clear dates"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative w-full sm:w-56">
+                    <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                      <Search className="w-4 h-4" />
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="Search name, email, phone..."
+                      value={customerSearchQuery}
+                      onChange={(e) => setCustomerSearchQuery(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2 border border-slate-250 rounded-xl text-xs outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-sm"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportCustomersExcel}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export Excel (.xlsx)
+                  </button>
                 </div>
               </div>
 
@@ -7370,94 +7645,7 @@ export default function AdminPanel({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
-                      const emailGroups: Record<string, { 
-                        email: string;
-                        name: string; 
-                        phone: string; 
-                        orderCount: number; 
-                        spend: number;
-                        lastOrderDate: string;
-                        orders: any[];
-                        addresses: { address: string; city: string; pin: string }[];
-                      }> = {};
-
-                      // Seed real Supabase B2B Resellers into customer list (exclude any legacy demo emails)
-                      const ignoredDemoEmails = new Set(['ravi@reseller.com', 'amit@partner.com', 'anushka@partner.com', 'test@veerait.com', 'customer@veerait.com', 'direct-upi@veeracomputers.com']);
-                      resellers.forEach(r => {
-                        const email = (r.email || '').toLowerCase().trim();
-                        if (!email || ignoredDemoEmails.has(email)) return;
-                        if (!emailGroups[email]) {
-                          emailGroups[email] = {
-                            email: email,
-                            name: r.name || 'B2B Partner Dealer',
-                            phone: r.phone || 'N/A',
-                            orderCount: 0,
-                            spend: 0,
-                            lastOrderDate: r.joinedAt || new Date().toISOString(),
-                            orders: [],
-                            addresses: r.businessAddress ? [{ address: r.businessAddress, city: r.city || '', pin: r.pincode || '' }] : []
-                          };
-                        }
-                      });
-
-                      realPaidOrders.forEach(o => {
-                        const email = (o.customerEmail || '').toLowerCase().trim();
-                        if (!email) return;
-                        if (!emailGroups[email]) {
-                          emailGroups[email] = { 
-                            email: email,
-                            name: o.customerName || 'Anonymous Customer', 
-                            phone: o.customerPhone || 'N/A', 
-                            orderCount: 0, 
-                            spend: 0,
-                            lastOrderDate: o.createdAt,
-                            orders: [],
-                            addresses: []
-                          };
-                        }
-                        
-                        // Pick most recent name and phone
-                        if (new Date(o.createdAt) >= new Date(emailGroups[email].lastOrderDate)) {
-                          emailGroups[email].name = o.customerName || emailGroups[email].name;
-                          emailGroups[email].phone = o.customerPhone || emailGroups[email].phone;
-                          emailGroups[email].lastOrderDate = o.createdAt;
-                        }
-
-                        if (o.shippingAddress) {
-                          const addrObj = {
-                            address: o.shippingAddress,
-                            city: o.shippingCity || '',
-                            pin: o.shippingPin || ''
-                          };
-                          const alreadyExists = emailGroups[email].addresses.some(
-                            a => a.address.toLowerCase().trim() === addrObj.address.toLowerCase().trim()
-                          );
-                          if (!alreadyExists) {
-                            emailGroups[email].addresses.push(addrObj);
-                          }
-                        }
-
-                        emailGroups[email].orderCount += 1;
-                        emailGroups[email].spend += o.total;
-                        emailGroups[email].orders.push(o);
-                      });
-
-                      // Sort orders by date descending
-                      Object.values(emailGroups).forEach(group => {
-                        group.orders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-                      });
-
-                      const allGroupedCustomers = Object.values(emailGroups);
-                      const filteredCustomers = allGroupedCustomers.filter(c => {
-                        const query = customerSearchQuery.toLowerCase().trim();
-                        if (!query) return true;
-                        return (
-                          c.email.toLowerCase().includes(query) ||
-                          c.name.toLowerCase().includes(query) ||
-                          c.phone.toLowerCase().includes(query) ||
-                          c.addresses.some(a => a.address.toLowerCase().includes(query) || a.city.toLowerCase().includes(query))
-                        );
-                      }).sort((a, b) => b.spend - a.spend);
+                      const filteredCustomers = getFilteredCustomersForDirectory();
 
                       if (filteredCustomers.length === 0) {
                         return (
@@ -8238,33 +8426,96 @@ export default function AdminPanel({
         {/* REPORTS SCREEN */}
         {activeTab === 'reports' && (
           <div className="space-y-6 animate-in fade-in duration-150" id="reports-tab">
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  Real Verified Sales Reports Only
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Showing {realPaidOrders.length} verified paid order(s) from Supabase (₹{grossRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}). Dummy/simulated/failed entries ({Math.max(dbDummyCount, dummyOrTestOrdersCount)}) are automatically excluded.
-                </p>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm space-y-4">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    Real Verified Sales Reports Only
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Showing <strong>{filteredReportOrders.length}</strong> verified paid order(s) (₹{filteredReportRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                    {(reportDateFrom || reportDateTo) ? ` from ${reportDateFrom || 'Start'} to ${reportDateTo || 'Today'}` : ' across all dates'}.
+                    Dummy/simulated/failed entries ({Math.max(dbDummyCount, dummyOrTestOrdersCount)}) are automatically excluded.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    disabled={isSyncingOrders}
+                    onClick={() => syncLiveOrdersFromSupabase(false)}
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingOrders ? 'animate-spin' : ''}`} />
+                    {isSyncingOrders ? 'Syncing...' : 'Sync Supabase'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPurgingDummyOrders}
+                    onClick={() => handlePurgeDummyOrders('before_date', new Date().toLocaleDateString('en-CA'))}
+                    className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    Keep Only Today&apos;s Live Sales
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2 flex-wrap">
+
+              {/* Date-Wise Filter & Excel Export Bar */}
+              <div className="pt-3 border-t border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Date Filter:</span>
+                  {[
+                    { id: 'all', label: 'All Dates' },
+                    { id: 'today', label: 'Today' },
+                    { id: 'last7', label: 'Last 7 Days' },
+                    { id: 'thisMonth', label: 'This Month' },
+                    { id: 'lastMonth', label: 'Last Month' }
+                  ].map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyReportDatePreset(p.id as any)}
+                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 border border-slate-200 rounded-lg text-[11px] font-semibold transition-all cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                  <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-250 rounded-xl px-3 py-1.5 text-xs">
+                    <span className="text-slate-400 font-semibold text-[11px]">From</span>
+                    <input
+                      type="date"
+                      value={reportDateFrom}
+                      onChange={(e) => setReportDateFrom(e.target.value)}
+                      className="bg-transparent text-slate-800 font-semibold outline-none text-xs"
+                    />
+                    <span className="text-slate-300">|</span>
+                    <span className="text-slate-400 font-semibold text-[11px]">To</span>
+                    <input
+                      type="date"
+                      value={reportDateTo}
+                      onChange={(e) => setReportDateTo(e.target.value)}
+                      className="bg-transparent text-slate-800 font-semibold outline-none text-xs"
+                    />
+                    {(reportDateFrom || reportDateTo) && (
+                      <button
+                        type="button"
+                        onClick={() => { setReportDateFrom(''); setReportDateTo(''); }}
+                        className="ml-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        title="Clear date filter"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  disabled={isSyncingOrders}
-                  onClick={() => syncLiveOrdersFromSupabase(false)}
-                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                  onClick={handleExportSalesReportExcel}
+                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingOrders ? 'animate-spin' : ''}`} />
-                  {isSyncingOrders ? 'Syncing...' : 'Sync Supabase'}
-                </button>
-                <button
-                  type="button"
-                  disabled={isPurgingDummyOrders}
-                  onClick={() => handlePurgeDummyOrders('before_date', new Date().toLocaleDateString('en-CA'))}
-                  className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
-                >
-                  Keep Only Today&apos;s Live Sales
+                  <FileSpreadsheet className="w-4 h-4" />
+                  Export Sales Report Excel (.xlsx)
                 </button>
               </div>
             </div>
