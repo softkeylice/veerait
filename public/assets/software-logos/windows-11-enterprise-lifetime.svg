@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#BFDBFE" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="emblemGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#1E40AF"/>
+    </linearGradient>
+    <linearGradient id="emblemGrad2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="100%" stop-color="#1E40AF"/>
+    </linearGradient>
+    <filter id="heroShadow" x="-20%" y="-20%" width="145%" height="145%">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+
+  <!-- Crisp Studio Canvas -->
+  <rect width="760" height="440" rx="28" fill="url(#bgGrad)"/>
+
+  <!-- Dynamic Curved Side Wave Accent -->
+  <path d="M 425.6 440 C 494 255.2, 638.4 184.79999999999998, 760 105.6 L 760 440 Z" fill="#BFDBFE" opacity="0.28"/>
+  <path d="M 516.8000000000001 440 C 592.8000000000001 299.20000000000005, 684 237.60000000000002, 760 184.79999999999998 L 760 440 Z" fill="#1E40AF" opacity="0.16"/>
+
+  <!-- Top Right Compatibility Flag Badge -->
+  <g transform="translate(564, 24)" filter="url(#softShadow)">
+    <rect width="172" height="44" rx="10" fill="#1E3A8A"/>
+    <rect x="14" y="11" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.95"/>
+    <rect x="25" y="11" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.85"/>
+    <rect x="14" y="22" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.85"/>
+    <rect x="25" y="22" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.95"/>
+    <text x="44" y="21" font-family="Outfit, Arial, sans-serif" font-weight="800" font-size="13" fill="#FFFFFF">Win 11 Ent</text>
+    <text x="44" y="34" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="600" font-size="10" fill="#FFFFFF" opacity="0.9">64-Bit Global</text>
+  </g>
+
+  <!-- Title Lockup Top-Left -->
+  <text x="36" y="78" font-family="Outfit, Segoe UI, Arial, sans-serif" font-weight="900" font-size="44" letter-spacing="-1.2" fill="#0B1220">Microsoft</text>
+  <text x="36" y="124" font-family="Outfit, Segoe UI, Arial, sans-serif" font-weight="900" font-size="34" letter-spacing="-1.5" fill="#1E40AF">Win 11 Enterprise</text>
+  <text x="36" y="156" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="22" letter-spacing="-0.4" fill="#1E293B">Lifetime Commercial OS Key</text>
+
+  <!-- License Model Banner Pill -->
+  <rect x="36" y="168" width="250.5" height="32" rx="8" fill="#1E40AF" filter="url(#softShadow)"/>
+  <text x="161.25" y="189" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="13.5" fill="#FFFFFF">Enterprise Architecture</text>
+
+  <!-- Feature Bullets -->
+  
+      <g transform="translate(36, 210)">
+        <circle cx="14" cy="14" r="14" fill="#1E40AF" opacity="0.14"/>
+        <circle cx="14" cy="14" r="14" fill="none" stroke="#1E40AF" stroke-width="1.5" opacity="0.45"/>
+        <path d="M9 14.5 L12.5 18 L19.5 10.5" fill="none" stroke="#1E40AF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="38" y="11" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="13" fill="#0F172A">Zero-Trust Kernel Security</text>
+        <text x="38" y="26" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="500" font-size="10.5" fill="#475569">Enterprise isolation, AppLocker &amp; BitLocker</text>
+      </g>
+      <g transform="translate(36, 248)">
+        <circle cx="14" cy="14" r="14" fill="#1E40AF" opacity="0.14"/>
+        <circle cx="14" cy="14" r="14" fill="none" stroke="#1E40AF" stroke-width="1.5" opacity="0.45"/>
+        <path d="M9 14.5 L12.5 18 L19.5 10.5" fill="none" stroke="#1E40AF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="38" y="11" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="13" fill="#0F172A">Automated Update Control</text>
+        <text x="38" y="26" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="500" font-size="10.5" fill="#475569">Seamless scalability for IT workstations</text>
+      </g>
+
+  <!-- Dimensional Brand Emblem Right -->
+  <ellipse cx="615.3" cy="271" rx="77.7" ry="13" fill="#0F172A" opacity="0.14"/>
+  
+    <g transform="translate(525, 82) scale(1.05)" filter="url(#heroShadow)">
+      <rect x="6" y="6" width="76" height="76" rx="10" fill="url(#emblemGrad1)"/>
+      <rect x="92" y="6" width="76" height="76" rx="10" fill="url(#emblemGrad2)"/>
+      <rect x="6" y="92" width="76" height="76" rx="10" fill="url(#emblemGrad2)"/>
+      <rect x="92" y="92" width="76" height="76" rx="10" fill="url(#emblemGrad1)"/>
+      <path d="M16 18 h56 v26 c-18 6-38-6-56 0z" fill="#ffffff" opacity="0.18"/>
+    </g>
+
+  <!-- Bottom Included Apps / Modules Showcase Frame -->
+  <rect x="24" y="306" width="712" height="112" rx="18" fill="#FFFFFF" fill-opacity="0.96" stroke="#1E40AF" stroke-opacity="0.32" stroke-width="1.5" filter="url(#softShadow)"/>
+  <rect x="278" y="296" width="204" height="20" rx="10" fill="#FFFFFF"/>
+  <text x="380" y="310" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="10.5" letter-spacing="1.2" fill="#1E40AF">ENTERPRISE ARCHITECTURE</text>
+
+  
+      <g transform="translate(91.66666666666666, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#0369A1" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">BL</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">BitLocker</text>
+      </g>
+      <g transform="translate(206.99999999999997, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#1E3A8A" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">HV</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Hyper-V</text>
+      </g>
+      <g transform="translate(322.3333333333333, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#0078D4" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">DF</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Defender</text>
+      </g>
+      <g transform="translate(437.6666666666667, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#6366F1" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">CP</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Copilot</text>
+      </g>
+      <g transform="translate(553, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#0284C7" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">RD</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Remote PC</text>
+      </g>
+      <g transform="translate(668.3333333333333, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#1E40AF" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">AD</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Active Dir</text>
+      </g>
+</svg>

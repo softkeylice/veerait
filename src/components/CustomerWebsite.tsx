@@ -8,8 +8,21 @@ import { ClientQRCode } from './ClientQRCode';
 import { Search, ShoppingBag, Eye, Tag, AlertTriangle, AlertCircle, CreditCard, ChevronRight, ChevronLeft, CheckCircle2, Truck, RefreshCw, Star, Info, ShieldAlert, X, Gift, Zap, Award, Building2, QrCode, Upload, Layers, Lock, ShieldCheck, FileText, Wallet, Briefcase, Home, Key, MessageSquare, User, Share2, Headphones, Phone, Globe, HelpCircle, Send, MapPin, PackageCheck, Clock, Mail, Copy, ExternalLink } from 'lucide-react';
 import { Product, Coupon, PromoBanner, Order, LicenseKey, B2BReseller, WalletTransaction } from '../types';
 import CategoryGrid from './CategoryGrid';
+import SoftwarePromoCarousel from './SoftwarePromoCarousel';
+import { resolvePosterImage } from '../data/softwarePosterAssets';
+import { getSoftwareCardTheme, SoftwareCoverVisual } from '../utils/softwareCardTheme';
 // @ts-ignore
-import storeHeroBanner from '../assets/images/store_hero_banner_1782381091953.jpg';
+import heroSlideMicrosoft from '../assets/images/hero_slide_office_v2_1797661554420.jpg';
+// @ts-ignore
+import heroSlideAntivirus from '../assets/images/hero_slide_cyber_v2_1797661555030.jpg';
+// @ts-ignore
+import heroSlideEnterprise from '../assets/images/hero_slide_server_v2_1797661554425.jpg';
+// @ts-ignore
+import heroSlideProjectVisio from '../assets/images/hero_slide_project_visio_1797662136578.jpg';
+// @ts-ignore
+import heroSlideVisualStudio from '../assets/images/hero_slide_visualstudio_1797662136081.jpg';
+// @ts-ignore
+import heroSlideUtilityB2B from '../assets/images/hero_slide_utility_b2b_1797662137273.jpg';
 
 interface CustomerWebsiteProps {
   products: Product[];
@@ -123,6 +136,10 @@ export default function CustomerWebsite({
   };
 
   const triggerBuyNowModal = (product: Product, initialQty: number = 1) => {
+    if (product.price <= 0) {
+      addNotification('Price Updating Soon', 'Admin has not set the price for this software license yet. Please check back shortly.', 'info');
+      return;
+    }
     setBuyNowProduct(product);
     setBuyNowQty(initialQty);
     
@@ -332,42 +349,42 @@ export default function CustomerWebsite({
   // Active banner index
   const [activeBannerIndex, setActiveBannerIndex] = useState(0);
 
-  // Hero slider active slide index & pause state
-  const [heroSlideIndex, setHeroSlideIndex] = useState(1);
+  // Hero slider active slide index & pause state (starts on user's primary banner)
+  const [heroSlideIndex, setHeroSlideIndex] = useState(0);
   const [isHeroSliderPaused, setIsHeroSliderPaused] = useState(false);
 
-  // Auto-play interval for hero slideshow (every 5 seconds)
+  // Auto-play interval for 7-slide hero slideshow (every 5 seconds, starts on Slide 1 Veera banner)
   React.useEffect(() => {
     if (isHeroSliderPaused) return;
     const interval = setInterval(() => {
-      setHeroSlideIndex(prev => (prev + 1) % 3);
+      setHeroSlideIndex(prev => (prev + 1) % 7);
     }, 5000);
     return () => clearInterval(interval);
   }, [isHeroSliderPaused]);
 
-  // Count how many products belong to each subcategory/brandCategory
+  // Count how many products belong to each software category
   const subcategoryCountMap = React.useMemo(() => {
     const counts: { [key: string]: number } = {};
-    products.forEach(p => {
+    products.filter(p => p.category === 'software').forEach(p => {
       if (p.brandCategory) {
         counts[p.brandCategory] = (counts[p.brandCategory] || 0) + 1;
       } else {
-        // Fallback matching by name for items that do not have a brandCategory
         if (p.name.toLowerCase().includes('windows') && !p.name.toLowerCase().includes('server')) {
-          counts['Windows'] = (counts['Windows'] || 0) + 1;
+          counts['Windows & Operating Systems'] = (counts['Windows & Operating Systems'] || 0) + 1;
         } else if (p.name.toLowerCase().includes('office')) {
-          counts['Office'] = (counts['Office'] || 0) + 1;
+          counts['Microsoft Office'] = (counts['Microsoft Office'] || 0) + 1;
         }
       }
     });
     return counts;
   }, [products]);
 
-  // Filter products
+  // Filter software-only products
   const filteredProducts = products.filter(p => {
+    if (p.category !== 'software') return false;
     const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           p.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          p.category.toLowerCase().includes(searchQuery.toLowerCase());
+                          (p.brandCategory || '').toLowerCase().includes(searchQuery.toLowerCase());
     
     const matchesCategory = selectedCategory === 'all' || p.category === selectedCategory;
     
@@ -376,7 +393,6 @@ export default function CustomerWebsite({
       if (p.brandCategory) {
         matchesSubcategory = p.brandCategory === selectedSubcategory;
       } else {
-        // Fallback matching
         matchesSubcategory = p.name.toLowerCase().includes(selectedSubcategory.toLowerCase()) ||
                              p.description.toLowerCase().includes(selectedSubcategory.toLowerCase());
       }
@@ -385,31 +401,14 @@ export default function CustomerWebsite({
     return matchesSearch && matchesCategory && matchesSubcategory;
   });
 
-  // Separate Software & Hardware lists
-  const softwareProducts = filteredProducts.filter(p => p.category === 'software');
-  const hardwareProducts = filteredProducts.filter(p => p.category === 'hardware');
-
-  // Simulated Ticking Countdown for Deals Section
-  const [countdown, setCountdown] = useState({ hours: 14, minutes: 42, seconds: 19 });
-  React.useEffect(() => {
-    const interval = setInterval(() => {
-      setCountdown(prev => {
-        if (prev.seconds > 0) {
-          return { ...prev, seconds: prev.seconds - 1 };
-        } else if (prev.minutes > 0) {
-          return { ...prev, minutes: prev.minutes - 1, seconds: 59 };
-        } else if (prev.hours > 0) {
-          return { hours: prev.hours - 1, minutes: 59, seconds: 59 };
-        } else {
-          return { hours: 24, minutes: 0, seconds: 0 };
-        }
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
+  const softwareProducts = filteredProducts;
 
   // Cart operations
   const addToCart = (product: Product, quantity: number = 1) => {
+    if (product.price <= 0) {
+      addNotification('Price Updating Soon', 'Admin has not set the price for this software license yet. Please check back shortly.', 'info');
+      return;
+    }
     if (product.b2bOnly && !activeReseller && !isReferralApplied) {
       addNotification('B2B Partner Exclusive', 'This product is exclusively reserved for B2B Resellers. Please log in as a Partner or apply a Partner Referral Code to purchase.', 'warning');
       return;
@@ -1362,21 +1361,29 @@ export default function CustomerWebsite({
               {/* Box Cover image or screen mockup */}
               <div className="h-28 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-around p-3 overflow-hidden">
                 <div className="flex items-center gap-3">
-                  <img 
-                    src="https://images.unsplash.com/photo-1625014020973-1129b11a1908?auto=format&fit=crop&q=80&w=150" 
-                    className="h-16 w-auto object-contain rounded shadow-md"
-                    alt="Win 11 Box"
-                    referrerPolicy="no-referrer"
-                  />
+                  <div className="flex items-center -space-x-2">
+                    <img
+                      src={resolvePosterImage("/assets/software-logos/windows-10-pro-lifetime.svg")}
+                      className="h-14 w-auto object-contain rounded drop-shadow-md -rotate-6"
+                      alt="Windows 10 Pro Logo"
+                      referrerPolicy="no-referrer"
+                    />
+                    <img
+                      src={resolvePosterImage("/assets/software-logos/windows-11-pro-lifetime.svg")}
+                      className="h-16 w-auto object-contain rounded drop-shadow-md z-10"
+                      alt="Windows 11 Pro Logo"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
                   <div>
-                    <h5 className="text-[11px] font-bold text-white">Genuine Retail Keys</h5>
-                    <p className="text-[9px] text-slate-400 mt-0.5 font-sans">Automated secure dispatch pool</p>
+                    <h5 className="text-[11px] font-bold text-white">Windows 10 &amp; 11 Keys</h5>
+                    <p className="text-[9px] text-slate-400 mt-0.5 font-sans">Pro &amp; Enterprise Lifetime</p>
                   </div>
                 </div>
                 <div className="w-[1px] h-10 bg-white/10" />
                 <div className="text-right">
                   <span className="text-[9px] font-mono font-extrabold uppercase px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full">
-                    99+ Stock OK
+                    Genuine
                   </span>
                   <p className="text-[10px] text-slate-300 mt-1 font-bold font-sans">Binding Ready</p>
                 </div>
@@ -1438,22 +1445,45 @@ export default function CustomerWebsite({
             </div>
 
             {/* Right Side */}
-            <div className="lg:col-span-4 bg-[#051a11]/90 border border-emerald-950/40 p-5 rounded-2xl space-y-3.5 shadow-lg backdrop-blur text-left">
-              <div className="flex items-center gap-2">
-                <span className="text-xs bg-emerald-500/15 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold">GENUINE LICENSE</span>
+            <div className="lg:col-span-4 space-y-4 text-left">
+              <div className="bg-[#051a11]/90 border border-emerald-950/40 p-5 rounded-2xl space-y-3.5 shadow-lg backdrop-blur">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs bg-emerald-500/15 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold">GENUINE LICENSE</span>
+                </div>
+                <div className="space-y-2 text-[11px] text-slate-300 font-sans">
+                  <div className="flex items-center gap-2">
+                    <span className="text-emerald-400 font-bold">✔</span> 100% Authentic Retail Keys
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-emerald-400 font-bold">✔</span> Instant Dispatch via Email & WhatsApp
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-emerald-400 font-bold">✔</span> Safe & Reliable Microsoft Activations
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-emerald-400 font-bold">✔</span> Unbeatable Lifetime Value
+                  </div>
+                </div>
               </div>
-              <div className="space-y-2 text-[11px] text-slate-300 font-sans">
-                <div className="flex items-center gap-2">
-                  <span className="text-emerald-400 font-bold">✔</span> 100% Authentic Retail Keys
+
+              <div className="h-28 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-around p-3 overflow-hidden">
+                <div className="flex items-center -space-x-2">
+                  <img
+                    src={resolvePosterImage("/assets/software-logos/ms-project-2019-pro.svg")}
+                    className="h-14 w-auto object-contain rounded drop-shadow-md -rotate-6"
+                    alt="Microsoft Project 2019 Pro"
+                    referrerPolicy="no-referrer"
+                  />
+                  <img
+                    src={resolvePosterImage("/assets/software-logos/ms-project-2021-pro.svg")}
+                    className="h-16 w-auto object-contain rounded drop-shadow-md z-10"
+                    alt="Microsoft Project 2021 Pro"
+                    referrerPolicy="no-referrer"
+                  />
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-emerald-400 font-bold">✔</span> Instant Dispatch via Email & WhatsApp
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-emerald-400 font-bold">✔</span> Safe & Reliable Microsoft Activations
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-emerald-400 font-bold">✔</span> Unbeatable Lifetime Value
+                <div className="text-left">
+                  <h5 className="text-[11px] font-bold text-white">MS Project Suites</h5>
+                  <p className="text-[9px] text-slate-300 mt-0.5 font-sans">2019 &amp; 2021 Professional</p>
                 </div>
               </div>
             </div>
@@ -1539,22 +1569,37 @@ export default function CustomerWebsite({
             </div>
 
             {/* Right Side */}
-            <div className="lg:col-span-4 bg-[#0e051c]/90 border border-purple-950/40 p-5 rounded-2xl space-y-3.5 shadow-lg backdrop-blur text-left">
-              <div className="flex items-center gap-2">
-                <span className="text-xs bg-purple-500/15 text-purple-400 border border-purple-500/20 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold">GENUINE LICENSE</span>
+            <div className="lg:col-span-4 space-y-4 text-left">
+              <div className="bg-[#0e051c]/90 border border-purple-950/40 p-5 rounded-2xl space-y-3.5 shadow-lg backdrop-blur">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs bg-purple-500/15 text-purple-400 border border-purple-500/20 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold">GENUINE LICENSE</span>
+                </div>
+                <div className="space-y-2 text-[11px] text-slate-300 font-sans">
+                  <div className="flex items-center gap-2">
+                    <span className="text-purple-400 font-bold">✔</span> 100% Authentic Retail Keys
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-purple-400 font-bold">✔</span> Instant Dispatch via Email & WhatsApp
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-purple-400 font-bold">✔</span> Safe & Reliable Microsoft Activations
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-purple-400 font-bold">✔</span> Unbeatable Lifetime Value
+                  </div>
+                </div>
               </div>
-              <div className="space-y-2 text-[11px] text-slate-300 font-sans">
-                <div className="flex items-center gap-2">
-                  <span className="text-purple-400 font-bold">✔</span> 100% Authentic Retail Keys
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-purple-400 font-bold">✔</span> Instant Dispatch via Email & WhatsApp
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-purple-400 font-bold">✔</span> Safe & Reliable Microsoft Activations
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-purple-400 font-bold">✔</span> Unbeatable Lifetime Value
+
+              <div className="h-28 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-around p-3 overflow-hidden">
+                <img
+                  src={resolvePosterImage("/assets/software-logos/visual-studio-2019-pro.svg")}
+                  className="h-20 w-auto object-contain rounded drop-shadow-md"
+                  alt="Microsoft Visual Studio 2019 Professional"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="text-left">
+                  <h5 className="text-[11px] font-bold text-white">Visual Studio 2019 Pro</h5>
+                  <p className="text-[9px] text-purple-200 mt-0.5 font-sans">Lifetime Developer IDE</p>
                 </div>
               </div>
             </div>
@@ -1638,22 +1683,45 @@ export default function CustomerWebsite({
             </div>
 
             {/* Right Side */}
-            <div className="lg:col-span-4 bg-[#051429]/90 border border-blue-950/40 p-5 rounded-2xl space-y-3.5 shadow-lg backdrop-blur text-left">
-              <div className="flex items-center gap-2">
-                <span className="text-xs bg-blue-500/15 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold">GENUINE LICENSE</span>
+            <div className="lg:col-span-4 space-y-4 text-left">
+              <div className="bg-[#051429]/90 border border-blue-950/40 p-5 rounded-2xl space-y-3.5 shadow-lg backdrop-blur">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs bg-blue-500/15 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold">GENUINE LICENSE</span>
+                </div>
+                <div className="space-y-2 text-[11px] text-slate-300 font-sans">
+                  <div className="flex items-center gap-2">
+                    <span className="text-blue-400 font-bold">✔</span> 100% Authentic Retail Keys
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-blue-400 font-bold">✔</span> Instant Dispatch via Email & WhatsApp
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-blue-400 font-bold">✔</span> Safe & Reliable Microsoft Activations
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-blue-400 font-bold">✔</span> Unbeatable Lifetime Value
+                  </div>
+                </div>
               </div>
-              <div className="space-y-2 text-[11px] text-slate-300 font-sans">
-                <div className="flex items-center gap-2">
-                  <span className="text-blue-400 font-bold">✔</span> 100% Authentic Retail Keys
+
+              <div className="h-28 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-around p-3 overflow-hidden">
+                <div className="flex items-center -space-x-2">
+                  <img
+                    src={resolvePosterImage("/assets/software-logos/visio-pro-2019.svg")}
+                    className="h-14 w-auto object-contain rounded drop-shadow-md -rotate-6"
+                    alt="Microsoft Visio Professional 2019"
+                    referrerPolicy="no-referrer"
+                  />
+                  <img
+                    src={resolvePosterImage("/assets/software-logos/visio-pro-2021.svg")}
+                    className="h-16 w-auto object-contain rounded drop-shadow-md z-10"
+                    alt="Microsoft Visio Professional 2021"
+                    referrerPolicy="no-referrer"
+                  />
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-blue-400 font-bold">✔</span> Instant Dispatch via Email & WhatsApp
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-blue-400 font-bold">✔</span> Safe & Reliable Microsoft Activations
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-blue-400 font-bold">✔</span> Unbeatable Lifetime Value
+                <div className="text-left">
+                  <h5 className="text-[11px] font-bold text-white">MS Visio Pro</h5>
+                  <p className="text-[9px] text-sky-200 mt-0.5 font-sans">2019 &amp; 2021 Lifetime</p>
                 </div>
               </div>
             </div>
@@ -1718,22 +1786,45 @@ export default function CustomerWebsite({
             </div>
 
             {/* Right Side */}
-            <div className="lg:col-span-4 bg-[#0a1221]/90 border border-blue-950/40 p-5 rounded-2xl space-y-3.5 shadow-lg backdrop-blur text-left">
-              <div className="flex items-center gap-2">
-                <span className="text-xs bg-blue-500/15 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold">GENUINE LICENSE</span>
+            <div className="lg:col-span-4 space-y-4 text-left">
+              <div className="bg-[#0a1221]/90 border border-blue-950/40 p-5 rounded-2xl space-y-3.5 shadow-lg backdrop-blur">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs bg-blue-500/15 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold">GENUINE LICENSE</span>
+                </div>
+                <div className="space-y-2 text-[11px] text-slate-300 font-sans">
+                  <div className="flex items-center gap-2">
+                    <span className="text-blue-400 font-bold">✔</span> 100% Authentic Retail Keys
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-blue-400 font-bold">✔</span> Instant Dispatch via Email & WhatsApp
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-blue-400 font-bold">✔</span> Safe & Reliable Microsoft Activations
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-blue-400 font-bold">✔</span> Unbeatable Lifetime Value
+                  </div>
+                </div>
               </div>
-              <div className="space-y-2 text-[11px] text-slate-300 font-sans">
-                <div className="flex items-center gap-2">
-                  <span className="text-blue-400 font-bold">✔</span> 100% Authentic Retail Keys
+
+              <div className="h-28 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-around p-3 overflow-hidden">
+                <div className="flex items-center -space-x-2">
+                  <img
+                    src={resolvePosterImage("/assets/software-logos/windows-server-2022-std.svg")}
+                    className="h-14 w-auto object-contain rounded drop-shadow-md -rotate-6"
+                    alt="Windows Server 2022 Standard"
+                    referrerPolicy="no-referrer"
+                  />
+                  <img
+                    src={resolvePosterImage("/assets/software-logos/windows-server-2025-std.svg")}
+                    className="h-16 w-auto object-contain rounded drop-shadow-md z-10"
+                    alt="Windows Server 2025 Standard"
+                    referrerPolicy="no-referrer"
+                  />
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-blue-400 font-bold">✔</span> Instant Dispatch via Email & WhatsApp
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-blue-400 font-bold">✔</span> Safe & Reliable Microsoft Activations
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-blue-400 font-bold">✔</span> Unbeatable Lifetime Value
+                <div className="text-left">
+                  <h5 className="text-[11px] font-bold text-white">Windows Server Std</h5>
+                  <p className="text-[9px] text-blue-200 mt-0.5 font-sans">2022 &amp; 2025 Lifetime</p>
                 </div>
               </div>
             </div>
@@ -1836,21 +1927,35 @@ export default function CustomerWebsite({
 
               <div className="h-28 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-around p-3 overflow-hidden">
                 <div className="flex items-center gap-3">
-                  <img 
-                    src="https://images.unsplash.com/photo-1611532736597-de2d4265fba3?auto=format&fit=crop&q=80&w=150" 
-                    className="h-16 w-auto object-contain rounded shadow-md"
-                    alt="Office Box"
-                    referrerPolicy="no-referrer"
-                  />
+                  <div className="flex items-center -space-x-2">
+                    <img
+                      src={resolvePosterImage("/assets/software-logos/office-365-5-devices-1y.svg")}
+                      className="h-14 w-auto object-contain rounded drop-shadow-md -rotate-6"
+                      alt="Microsoft Office 365"
+                      referrerPolicy="no-referrer"
+                    />
+                    <img
+                      src={resolvePosterImage("/assets/software-logos/office-2024-home-business.svg")}
+                      className="h-16 w-auto object-contain rounded drop-shadow-md z-10"
+                      alt="Microsoft Office 2024"
+                      referrerPolicy="no-referrer"
+                    />
+                    <img
+                      src={resolvePosterImage("/assets/software-logos/office-2021-pro-plus-online.svg")}
+                      className="h-14 w-auto object-contain rounded drop-shadow-md rotate-6"
+                      alt="Microsoft Office 2021 Pro Plus"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
                   <div>
-                    <h5 className="text-[11px] font-bold text-white">Full Pro Plus Edition</h5>
-                    <p className="text-[9px] text-slate-400 mt-0.5 font-sans">Lifetime validity keys</p>
+                    <h5 className="text-[11px] font-bold text-white">Full Pro Plus &amp; 365</h5>
+                    <p className="text-[9px] text-slate-400 mt-0.5 font-sans">Lifetime &amp; Bind Editions</p>
                   </div>
                 </div>
                 <div className="w-[1px] h-10 bg-white/10" />
                 <div className="text-right">
                   <span className="text-[9px] font-mono font-extrabold uppercase px-2 py-0.5 bg-orange-500/10 border border-orange-500/20 text-orange-400 rounded-full">
-                    99+ Stock OK
+                    Genuine
                   </span>
                   <p className="text-[10px] text-slate-300 mt-1 font-bold font-sans">Instant Email</p>
                 </div>
@@ -1930,21 +2035,35 @@ export default function CustomerWebsite({
 
               <div className="h-28 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-around p-3 overflow-hidden">
                 <div className="flex items-center gap-3">
-                  <img 
-                    src="https://images.unsplash.com/photo-1563986768609-322da13575f3?auto=format&fit=crop&q=80&w=150" 
-                    className="h-16 w-auto object-contain rounded shadow-md"
-                    alt="Antivirus Box"
-                    referrerPolicy="no-referrer"
-                  />
+                  <div className="flex items-center -space-x-2">
+                    <img
+                      src={resolvePosterImage("/assets/software-logos/k7-total-security-10u-3y.svg")}
+                      className="h-14 w-auto object-contain rounded drop-shadow-md -rotate-6"
+                      alt="K7 Total Security"
+                      referrerPolicy="no-referrer"
+                    />
+                    <img
+                      src={resolvePosterImage("/assets/software-logos/quick-heal-total-security.svg")}
+                      className="h-16 w-auto object-contain rounded drop-shadow-md z-10"
+                      alt="Quick Heal Total Security"
+                      referrerPolicy="no-referrer"
+                    />
+                    <img
+                      src={resolvePosterImage("/assets/software-logos/guardian-net-secure-1u-1y.svg")}
+                      className="h-14 w-auto object-contain rounded drop-shadow-md rotate-6"
+                      alt="Guardian Net Secure"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
                   <div>
-                    <h5 className="text-[11px] font-bold text-white">{categoryName} Suites</h5>
-                    <p className="text-[9px] text-slate-400 mt-0.5 font-sans">1 PC 1 Year Subscription</p>
+                    <h5 className="text-[11px] font-bold text-white">Quick Heal • K7 • Guardian</h5>
+                    <p className="text-[9px] text-slate-400 mt-0.5 font-sans">1 PC &amp; Multi-User Plans</p>
                   </div>
                 </div>
                 <div className="w-[1px] h-10 bg-white/10" />
                 <div className="text-right">
                   <span className="text-[9px] font-mono font-extrabold uppercase px-2 py-0.5 bg-teal-500/10 border border-teal-500/20 text-teal-400 rounded-full">
-                    99+ Stock OK
+                    Genuine
                   </span>
                   <p className="text-[10px] text-slate-300 mt-1 font-bold font-sans">Easy Setup</p>
                 </div>
@@ -1958,6 +2077,45 @@ export default function CustomerWebsite({
               <div>🌐 Safe Surfing Web Guard</div>
               <div>🚀 Low RAM Footprint</div>
               <div>📞 Brand Support</div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (normalized.includes('business') || normalized.includes('utility')) {
+      return (
+        <div className="relative w-full overflow-hidden bg-gradient-to-br from-[#06202a] via-[#0c4a6e] to-[#0284c7] py-10 px-6 sm:px-10 rounded-[32px] border border-sky-900/40 shadow-xl mb-10 text-white" id="business-utility-category-banner">
+          <div className="absolute right-0 top-0 w-96 h-96 bg-sky-400/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center relative z-10">
+            <div className="lg:col-span-8 space-y-5 text-left">
+              <span className="inline-block bg-sky-500/20 border border-sky-400/30 text-sky-300 font-mono text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full">
+                Business & Dealer Utility Tools
+              </span>
+              <div className="space-y-2">
+                <h1 className="text-4xl sm:text-5xl font-black tracking-tight leading-none font-sans">
+                  Business / <span className="text-sky-300">Utility Software</span>
+                </h1>
+                <p className="text-xl sm:text-2xl font-bold text-slate-100 tracking-wide font-sans">
+                  Smart Renewal, Replacement & Quotation Automation
+                </p>
+                <p className="text-xs sm:text-sm text-slate-300 max-w-lg leading-relaxed">
+                  Purpose-built 1 User 1 Year licenses for Renewal Manager, Replacement Module, and Smart Quotation workflows.
+                </p>
+              </div>
+            </div>
+            <div className="lg:col-span-4 bg-[#04141f]/90 border border-sky-950/40 p-5 rounded-2xl space-y-3 shadow-lg backdrop-blur text-left">
+              <div className="flex items-center gap-3">
+                <div className="flex items-center -space-x-2">
+                  <img src={resolvePosterImage("/assets/software-logos/renewal-manager-1u-1y.svg")} className="h-14 w-auto object-contain rounded drop-shadow-md -rotate-6" alt="Renewal Manager" referrerPolicy="no-referrer" />
+                  <img src={resolvePosterImage("/assets/software-logos/smart-quotation-1u-1y.svg")} className="h-16 w-auto object-contain rounded drop-shadow-md z-10" alt="Smart Quotation" referrerPolicy="no-referrer" />
+                  <img src={resolvePosterImage("/assets/software-logos/replacement-module-1u-1y.svg")} className="h-14 w-auto object-contain rounded drop-shadow-md rotate-6" alt="Replacement Module" referrerPolicy="no-referrer" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-mono font-bold text-sky-300 uppercase">Annual Single-User</span>
+                  <p className="text-xs font-bold text-white mt-0.5">Instant Digital Delivery</p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -2006,111 +2164,114 @@ export default function CustomerWebsite({
     );
   };
 
-  // HIGH FIDELITY PRODUCT CARD AS SEEN IN SCREENSHOT
-  // HIGH FIDELITY PRODUCT CARD AS SEEN IN SCREENSHOT
+  // NARROW TALL CATALOG CARD: NEW 3:4 3D COVER + LIGHT SHADE CONTAINER + NAME PATCH + ZOOM-IN + CRYSTAL BUTTONS
   const renderScreenshotProductCard = (product: Product) => {
-    const isSoftware = product.category === 'software';
-    const badges = product.features && product.features.length > 0
-      ? product.features
-      : (isSoftware 
-          ? ["Lifetime Validity", "Easy Online Activation", "GST Inclusive"]
-          : ["3-Year Brand Warranty", "100% Genuine Certified", "Express Cargo Shipping"]);
-
-    const cashbackAmount = product.specs?.Cashback 
-      ? Number(product.specs.Cashback) 
-      : (product.price > 2000 ? 200 : 50);
-
-    const priceDisplay = product.specs?.PriceDisplay 
-      ? product.specs.PriceDisplay 
-      : `Rs. ${product.price.toLocaleString('en-IN')}`;
-
-    const hasCustomPriceDisplay = Boolean(product.specs?.PriceDisplay);
+    const theme = getSoftwareCardTheme(product);
+    const openDetails = () => {
+      setSelectedProduct(product);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
 
     return (
-      <div 
-        key={product.id} 
-        className="bg-white border border-slate-200/90 rounded-[28px] p-6 sm:p-7 shadow-sm hover:shadow-lg transition-all duration-300 flex flex-col justify-between group min-h-[380px] sm:min-h-[430px]"
+      <div
+        key={product.id}
         id={`product-card-screenshot-${product.id}`}
+        className={`group relative w-full max-w-[305px] mx-auto min-h-[515px] sm:min-h-[540px] border rounded-2xl overflow-visible shadow-sm transition-all duration-300 ease-out hover:scale-[1.05] hover:-translate-y-1.5 hover:z-30 flex flex-col justify-between ${theme.cardBgClass} ${theme.cardBorderClass} ${theme.hoverShadowClass} ${
+          product.featured ? 'ring-1 ring-blue-500/20' : ''
+        }`}
       >
-        <div>
-          {/* Top side-by-side layout: Image and Product Info */}
-          <div className="flex gap-4 items-start">
-            {/* Left: Product Cover Box - 20% Height Increase */}
-            <div className="w-28 sm:w-36 h-36 sm:h-44 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-center p-3 flex-shrink-0 relative overflow-hidden group-hover:scale-[1.02] transition-transform">
-              <img 
-                src={product.image} 
-                alt={product.name} 
-                className="w-full h-full object-contain"
-                referrerPolicy="no-referrer"
-              />
-              <span className={`absolute bottom-1 text-[7px] sm:text-[8px] font-mono tracking-wider font-extrabold uppercase px-1.5 py-0.5 rounded-full ${
-                isSoftware ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'
-              }`}>
-                {isSoftware ? 'Digital' : 'Physical'}
-              </span>
-            </div>
-
-            {/* Right: Title and green badge container block */}
-            <div className="flex-1 flex flex-col text-left">
-              {product.b2bOnly && (
-                <div className="mb-1.5 flex items-center gap-1 bg-indigo-50 border border-indigo-200/50 rounded-lg px-2 py-0.5 w-fit text-[9px] font-extrabold text-indigo-700 uppercase tracking-wider">
-                  <Award className="w-3 h-3 text-indigo-600 animate-pulse" />
-                  B2B Reseller Exclusive
-                </div>
-              )}
-              <h3 
-                onClick={() => setSelectedProduct(product)} 
-                className="text-sm sm:text-base font-extrabold text-[#1a0dab] hover:underline cursor-pointer line-clamp-2 leading-snug tracking-tight font-sans"
-              >
-                {product.name}
-              </h3>
-
-              {/* Badges Box: Light green background with checkmarks */}
-              <div className="bg-[#f0fbf6] border border-[#d1f5e3]/60 rounded-2xl px-3.5 py-3 mt-3 space-y-2">
-                {badges.map((badge, idx) => (
-                  <div key={idx} className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-[#0d5a3a] font-extrabold font-sans leading-none">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 fill-emerald-100" />
-                    <span>{badge}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Price & Wallet Discount section */}
-          <div className="mt-5 flex flex-col text-left">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-xl font-black text-slate-900 font-sans">
-                {priceDisplay}
-              </span>
-              {!hasCustomPriceDisplay && product.originalPrice && (
-                <span className="text-xs text-slate-400 line-through font-bold font-sans">
-                  Rs. {product.originalPrice.toLocaleString('en-IN')}
-                </span>
-              )}
-            </div>
-
-            {/* Cashback Wallet Amount - Exactly styled as in screenshot */}
-            <div className="mt-3 bg-[#f2f7ff] border border-dashed border-[#ccd9f0] rounded-xl p-3 flex items-center gap-2 text-left">
-              <CreditCard className="w-4 h-4 text-blue-600 flex-shrink-0" />
-              <span className="text-[11px] font-extrabold text-blue-800 font-sans">
-                Use Cashback Wallet Amount ₹{cashbackAmount}
-              </span>
-            </div>
-          </div>
+        {/* Stylish 3D Standing Retail Software Box Stage */}
+        <div
+          onClick={openDetails}
+          className="relative w-full h-[296px] sm:h-[316px] rounded-t-2xl overflow-hidden cursor-pointer border-b border-white/80"
+        >
+          <SoftwareCoverVisual product={product} />
         </div>
 
-        {/* View Details full-width solid blue button */}
-        <button
-          onClick={() => setSelectedProduct(product)}
-          className="mt-6 w-full py-3.5 sm:py-4 bg-[#1a73e8] hover:bg-[#155cb0] text-white font-extrabold rounded-xl text-xs sm:text-sm tracking-wider transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer font-sans"
-        >
-          <Eye className="w-4 h-4" />
-          <span>View Details</span>
-        </button>
-        <span className="text-[10px] text-slate-400 font-bold font-sans mt-2.5 text-center block">
-          Instant Delivery
-        </span>
+        {/* Highlighted Name Patch + Price Block + Crystal Buttons */}
+        <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5 text-center">
+          <button
+            type="button"
+            onClick={openDetails}
+            className={`w-full relative overflow-hidden rounded-xl border px-3 py-2 min-h-[48px] flex items-center justify-center cursor-pointer transition-all duration-200 ${theme.namePatchClass}`}
+          >
+            {/* Subtle crystal top shine on the name patch */}
+            <span className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/65 to-transparent" />
+            <h3
+              className={`relative z-10 text-[12.5px] sm:text-[13px] font-extrabold leading-snug tracking-tight transition-colors line-clamp-2 ${theme.nameTextClass}`}
+            >
+              {product.name}
+            </h3>
+          </button>
+
+          {/* Price Row inside container */}
+          <div
+            onClick={openDetails}
+            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl bg-white/85 border border-white/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_2px_8px_rgba(15,23,42,0.05)] flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 cursor-pointer"
+          >
+            {product.price > 0 ? (
+              <>
+                <span className="text-[16px] sm:text-[17px] font-black text-slate-900 font-mono tracking-tight">
+                  ₹{product.price.toLocaleString('en-IN')}
+                </span>
+                {product.originalPrice > product.price && (
+                  <>
+                    <span className="text-[11.5px] text-slate-400 line-through font-mono">
+                      ₹{product.originalPrice.toLocaleString('en-IN')}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold tracking-tight whitespace-nowrap">
+                      {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}% OFF
+                    </span>
+                  </>
+                )}
+              </>
+            ) : (
+              <span className="text-[11.5px] font-extrabold text-amber-700 tracking-tight">
+                Price Updating Soon
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-2 pt-0.5">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  addToCart(product, 1);
+                }}
+                className="relative overflow-hidden py-2 px-2 rounded-xl text-[11px] font-bold tracking-tight flex items-center justify-center gap-1 cursor-pointer bg-gradient-to-b from-sky-400/25 via-blue-500/20 to-blue-600/30 hover:from-sky-400/40 hover:to-blue-600/45 text-blue-950 border border-blue-300/80 backdrop-blur-md shadow-[inset_0_1px_1px_rgba(255,255,255,0.92),0_4px_12px_rgba(37,99,235,0.14)] active:scale-95 transition-all whitespace-nowrap before:absolute before:inset-x-0 before:top-0 before:h-1/2 before:bg-gradient-to-b before:from-white/55 before:to-transparent before:pointer-events-none"
+              >
+                <ShoppingBag className="w-3.5 h-3.5 relative z-10 shrink-0" />
+                <span className="relative z-10">Add to Cart</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerBuyNowModal(product, 1);
+                }}
+                className="relative overflow-hidden py-2 px-2 rounded-xl text-[11px] font-extrabold tracking-tight flex items-center justify-center gap-1 cursor-pointer bg-gradient-to-b from-emerald-400/30 via-emerald-500/25 to-teal-600/35 hover:from-emerald-400/45 hover:to-teal-600/50 text-emerald-950 border border-emerald-300/85 backdrop-blur-md shadow-[inset_0_1px_1px_rgba(255,255,255,0.92),0_4px_14px_rgba(16,185,129,0.18)] active:scale-95 transition-all whitespace-nowrap before:absolute before:inset-x-0 before:top-0 before:h-1/2 before:bg-gradient-to-b before:from-white/55 before:to-transparent before:pointer-events-none"
+              >
+                <Zap className="w-3.5 h-3.5 relative z-10 shrink-0" />
+                <span className="relative z-10">Buy Now</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openDetails();
+              }}
+              className="w-full relative overflow-hidden py-2 px-3 rounded-xl text-[11px] font-extrabold tracking-wide flex items-center justify-center gap-1.5 cursor-pointer bg-gradient-to-b from-white/95 via-slate-100/80 to-slate-200/75 hover:from-white hover:via-blue-50/75 hover:to-blue-100/65 text-slate-900 border border-slate-300/90 hover:border-blue-300 backdrop-blur-md shadow-[inset_0_1px_2px_rgba(255,255,255,0.95),0_4px_12px_rgba(15,23,42,0.08)] active:scale-95 transition-all before:absolute before:inset-x-0 before:top-0 before:h-1/2 before:bg-gradient-to-b before:from-white/65 before:to-transparent before:pointer-events-none"
+            >
+              <Eye className="w-3.5 h-3.5 relative z-10 text-blue-700" />
+              <span className="relative z-10">Details</span>
+            </button>
+          </div>
+        </div>
       </div>
     );
   };
@@ -4282,27 +4443,15 @@ export default function CustomerWebsite({
             {/* Product Body Layout */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
               
-              {/* Left Side: Product Gallery Graphic & Specs (col-span-5) */}
-              <div className="lg:col-span-5 space-y-6">
-                <div className="aspect-[4/3] sm:aspect-video lg:aspect-[4/3] bg-white border border-slate-200 rounded-[32px] overflow-hidden relative shadow-md p-6 flex items-center justify-center">
+              {/* Left Side: Product Gallery Graphic & Specs (col-span-6) */}
+              <div className="lg:col-span-6 space-y-6">
+                <div className="min-h-[340px] sm:min-h-[440px] bg-white border border-slate-200 rounded-3xl overflow-hidden relative shadow-sm p-4 sm:p-6 flex items-center justify-center">
                   <img
-                    src={activeModalImage || selectedProduct.image}
+                    src={resolvePosterImage(activeModalImage || selectedProduct.image)}
                     alt={selectedProduct.name}
-                    className="max-h-full max-w-full object-contain transition-all duration-300"
+                    className="w-full h-auto max-h-[520px] object-contain transition-all duration-300"
                     referrerPolicy="no-referrer"
                   />
-                  <span className={`absolute top-4 left-4 text-[10px] font-mono font-bold tracking-widest px-3 py-1 rounded-full uppercase shadow-sm ${
-                    selectedProduct.category === 'software' ? 'bg-indigo-600 text-white' : 'bg-emerald-600 text-white'
-                  }`}>
-                    {selectedProduct.category === 'software' ? 'Digital Core' : 'Hardware Asset'}
-                  </span>
-
-                  {selectedProduct.featured && (
-                    <span className="absolute top-4 right-4 bg-amber-500 text-white text-[9px] font-bold px-3 py-1 rounded-full shadow-sm flex items-center gap-1">
-                      <Star className="w-3 h-3 fill-white text-white" />
-                      Featured Spotlight
-                    </span>
-                  )}
                 </div>
 
                 {/* Thumbnail strip gallery */}
@@ -4320,7 +4469,7 @@ export default function CustomerWebsite({
                               isActive ? 'border-amber-500 ring-2 ring-amber-100' : 'border-slate-200 hover:border-slate-400'
                             }`}
                           >
-                            <img src={imgUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                            <img src={resolvePosterImage(imgUrl)} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                           </button>
                         );
                       })}
@@ -4366,8 +4515,8 @@ export default function CustomerWebsite({
                 </div>
               </div>
 
-              {/* Right Side: Product Text details & Purchase panel (col-span-7) */}
-              <div className="lg:col-span-7 space-y-6 flex flex-col justify-between text-left">
+              {/* Right Side: Product Text details & Purchase panel (col-span-6) */}
+              <div className="lg:col-span-6 space-y-6 flex flex-col justify-between text-left">
                 <div className="space-y-6">
                   
                   <div className="space-y-2">
@@ -4407,30 +4556,14 @@ export default function CustomerWebsite({
                     </div>
                   </div>
 
-                  {/* Dimensional specifications (hardware only) */}
-                  {selectedProduct.category === 'hardware' && (
-                    <div className="grid grid-cols-2 gap-4 bg-white p-5 rounded-2xl border border-slate-200 text-xs sm:text-sm text-slate-500">
-                      <div>
-                        <span className="block text-[10px] uppercase text-slate-400 font-bold">Shipping Weight</span>
-                        <span className="font-mono text-slate-800 font-semibold">{selectedProduct.weight || '1.5 kg'}</span>
-                      </div>
-                      <div>
-                        <span className="block text-[10px] uppercase text-slate-400 font-bold">Dimensions</span>
-                        <span className="font-mono text-slate-800 font-semibold">{selectedProduct.dimensions || '30 x 15 x 6 cm'}</span>
-                      </div>
-                    </div>
-                  )}
-
                   {/* Digital-specific specifications (software only) */}
-                  {selectedProduct.category === 'software' && (
-                    <div className="p-4 bg-blue-50/50 border border-blue-150 rounded-2xl text-xs sm:text-sm text-slate-650 flex items-start gap-2.5">
-                      <Info className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
-                      <div>
-                        <p className="font-semibold text-slate-900">Instant digital validation dispatch</p>
-                        <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-relaxed">The retail activation credentials will be dispatched instantly to your registered mail and WhatsApp dashboard profile upon successful payment validation.</p>
-                      </div>
+                  <div className="p-4 bg-blue-50/50 border border-blue-150 rounded-2xl text-xs sm:text-sm text-slate-650 flex items-start gap-2.5">
+                    <Info className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold text-slate-900">Instant digital validation dispatch</p>
+                      <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-relaxed">The retail activation credentials will be dispatched instantly to your registered mail and WhatsApp dashboard profile upon successful payment validation.</p>
                     </div>
-                  )}
+                  </div>
 
                   {/* B2B / Bulk pricing notification banner */}
                   {selectedProduct.category === 'software' && (
@@ -4471,12 +4604,18 @@ export default function CustomerWebsite({
                 <div className="mt-8 pt-6 border-t border-slate-150 flex flex-col sm:flex-row items-stretch sm:items-center justify-between bg-white p-5 rounded-3xl border border-slate-200 shadow-sm gap-4">
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase font-bold block font-mono">Exclusive Price</span>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-3xl font-black text-slate-950 font-mono">₹{selectedProduct.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      {selectedProduct.originalPrice > selectedProduct.price && (
-                        <span className="text-sm text-slate-400 line-through font-mono">₹{selectedProduct.originalPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      )}
-                    </div>
+                    {selectedProduct.price > 0 ? (
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-3xl font-black text-slate-950 font-mono">₹{selectedProduct.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        {selectedProduct.originalPrice > selectedProduct.price && (
+                          <span className="text-sm text-slate-400 line-through font-mono">₹{selectedProduct.originalPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="inline-block mt-1 px-3 py-1 bg-amber-50 border border-amber-200 text-amber-700 font-bold text-sm rounded-xl">
+                        Price Updating Soon (Admin Pending)
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-3">
@@ -4484,14 +4623,16 @@ export default function CustomerWebsite({
                     <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50 p-1">
                       <button 
                         onClick={() => setDetailQty(prev => Math.max(1, prev - 1))}
-                        className="w-8 h-8 flex items-center justify-center font-bold text-slate-550 hover:bg-white rounded-lg transition-colors"
+                        disabled={selectedProduct.price <= 0}
+                        className="w-8 h-8 flex items-center justify-center font-bold text-slate-550 hover:bg-white rounded-lg transition-colors disabled:opacity-40"
                       >
                         -
                       </button>
                       <span className="w-10 text-center font-bold text-sm font-mono text-slate-800">{detailQty}</span>
                       <button 
                         onClick={() => setDetailQty(prev => prev + 1)}
-                        className="w-8 h-8 flex items-center justify-center font-bold text-slate-550 hover:bg-white rounded-lg transition-colors"
+                        disabled={selectedProduct.price <= 0}
+                        className="w-8 h-8 flex items-center justify-center font-bold text-slate-550 hover:bg-white rounded-lg transition-colors disabled:opacity-40"
                       >
                         +
                       </button>
@@ -4499,7 +4640,8 @@ export default function CustomerWebsite({
 
                     <button
                       onClick={() => { addToCart(selectedProduct, detailQty); setSelectedProduct(null); }}
-                      className="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-850 font-bold rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all hover:scale-[1.01] cursor-pointer"
+                      disabled={selectedProduct.price <= 0}
+                      className="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-850 font-bold rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all hover:scale-[1.01] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <ShoppingBag className="w-4 h-4 text-slate-600" />
                       <span>Add to Bag</span>
@@ -4507,10 +4649,11 @@ export default function CustomerWebsite({
 
                     <button
                       onClick={() => triggerBuyNowModal(selectedProduct, detailQty)}
-                      className="px-8 py-3 bg-gradient-to-r from-emerald-600 to-green-700 hover:from-emerald-500 hover:to-green-600 text-white font-black rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-green-100 transition-all hover:scale-[1.02] cursor-pointer flex-1 sm:flex-none"
+                      disabled={selectedProduct.price <= 0}
+                      className="px-8 py-3 bg-gradient-to-r from-emerald-600 to-green-700 hover:from-emerald-500 hover:to-green-600 text-white font-black rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-green-100 transition-all hover:scale-[1.02] cursor-pointer flex-1 sm:flex-none disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Zap className="w-4 h-4" />
-                      <span>BUY NOW</span>
+                      <span>{selectedProduct.price > 0 ? 'BUY NOW' : 'Price Pending'}</span>
                     </button>
                   </div>
                 </div>
@@ -4520,7 +4663,7 @@ export default function CustomerWebsite({
             </div>
 
             {/* Bottom Full-Width Section: Premium Unit Packages Bento Grid */}
-            {selectedProduct.category === 'software' && (
+            {selectedProduct.category === 'software' && selectedProduct.price > 0 && (
               <div className="mt-12 border-t border-slate-200 pt-10 bg-slate-100/50 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-10 rounded-b-3xl space-y-8">
                 <div className="text-center max-w-2xl mx-auto space-y-2">
                   <span className="px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full text-[10px] font-extrabold uppercase tracking-widest font-mono inline-flex items-center gap-1">
@@ -4645,472 +4788,6 @@ export default function CustomerWebsite({
         </div>
       ) : selectedSubcategory ? (
         <div className="w-full flex-1 flex flex-col bg-slate-50 animate-in fade-in duration-350" id="brand-category-page">
-          {selectedSubcategory === 'Super Saver Combo' ? (
-            /* Special full-width, edge-to-edge layout for Super Saver Combo! */
-            <div className="w-full flex-1 flex flex-col">
-              
-              {/* Breadcrumb Navigation - Centered inside a max-w-7xl container */}
-              <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-6 pb-2 w-full flex items-center justify-between gap-4">
-                <div className="flex items-center gap-2 text-xs text-slate-500 font-medium font-sans text-left">
-                  <button 
-                    onClick={() => setSelectedSubcategory(null)} 
-                    className="hover:text-blue-600 transition-colors"
-                  >
-                    Home
-                  </button>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="text-slate-800 font-extrabold">{selectedSubcategory}</span>
-                </div>
-
-                <button
-                  onClick={() => setSelectedSubcategory(null)}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 hover:text-blue-600 font-extrabold rounded-xl text-xs transition-all shadow-sm cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Show All Categories</span>
-                </button>
-              </div>
-
-              {/* The Spectacular full-bleed/full-width Super Saver Combo Banner ("feet to screen") */}
-              <div className="w-full bg-[#EBF3FF] border-t border-b border-blue-200 py-8 relative overflow-hidden select-none animate-in fade-in duration-500" id="super-saver-combo-banner-page">
-                {/* Background ambient accents */}
-                <div className="absolute top-0 left-0 w-32 h-32 bg-blue-300/10 rounded-br-full blur-xl pointer-events-none" />
-                <div className="absolute bottom-0 right-0 w-48 h-48 bg-indigo-300/10 rounded-tl-full blur-xl pointer-events-none" />
-                
-                {/* Core container of the banner */}
-                <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 flex flex-col gap-6">
-                  
-                  {/* Top thin status bar with capsule badge and tech headline */}
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pb-4 border-b border-blue-150/50">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#0a5cff] text-white rounded-full text-[10px] font-extrabold tracking-wider uppercase shadow-sm">
-                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                      <span>100% Genuine License Keys</span>
-                    </div>
-                    
-                    <div className="flex items-center gap-2 text-blue-800/60 font-mono text-[9px] sm:text-[10px] font-bold tracking-[0.2em] uppercase">
-                      <span className="h-px w-6 bg-blue-300" />
-                      <span>Powerful. Secure. Built for the Future.</span>
-                      <span className="h-px w-6 bg-blue-300" />
-                    </div>
-                  </div>
-
-                  {/* Banner Content Split Layout: Text/Info and the 5 Cards Grid */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                    
-                    {/* Left Column: Headline and Badges */}
-                    <div className="lg:col-span-4 flex flex-col items-center lg:items-start text-center lg:text-left space-y-5">
-                      <div className="space-y-1">
-                        <h3 className="text-3xl sm:text-4xl font-extrabold text-[#091e42] tracking-tight leading-none font-sans">
-                          Latest Windows
-                        </h3>
-                        <h4 className="text-5xl sm:text-6xl lg:text-7xl font-black text-[#0a5cff] tracking-tight leading-none font-sans">
-                          5 Versions
-                        </h4>
-                      </div>
-
-                      <div className="space-y-1">
-                        <p className="text-sm sm:text-base font-extrabold text-[#091e42] tracking-tight font-sans">
-                          Choose Your Perfect Windows
-                        </p>
-                        <p className="text-[11px] text-slate-500 font-bold tracking-wide">
-                          Genuine Keys • Instant Delivery • Best Prices
-                        </p>
-                      </div>
-
-                      {/* Small grid of 4 core assurances */}
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-w-sm pt-1">
-                        <div className="flex items-center gap-1.5 justify-start">
-                          <div className="w-4 h-4 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                            <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                          </div>
-                          <div className="text-left leading-tight">
-                            <p className="text-[9px] font-bold text-slate-900">100% Genuine</p>
-                            <p className="text-[7.5px] text-slate-500 font-medium">Original Keys</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 justify-start">
-                          <div className="w-4 h-4 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                            <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                          </div>
-                          <div className="text-left leading-tight">
-                            <p className="text-[9px] font-bold text-slate-900">Instant Delivery</p>
-                            <p className="text-[7.5px] text-slate-500 font-medium">Within Seconds</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 justify-start">
-                          <div className="w-4 h-4 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                            <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                          </div>
-                          <div className="text-left leading-tight">
-                            <p className="text-[9px] font-bold text-slate-900">Secure Payment</p>
-                            <p className="text-[7.5px] text-slate-500 font-medium">100% Safe</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 justify-start">
-                          <div className="w-4 h-4 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                            <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                          </div>
-                          <div className="text-left leading-tight">
-                            <p className="text-[9px] font-bold text-slate-900">24/7 Support</p>
-                            <p className="text-[7.5px] text-slate-500 font-medium">We're Here</p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* BUY NOW Button & Best price seal */}
-                      <div className="pt-2 flex flex-col sm:flex-row items-center gap-4 w-full justify-center lg:justify-start">
-                        <button
-                          onClick={() => {
-                            const comboProduct = products.find(p => p.id === 'sw-combo-win11-office24') || products[0];
-                            if (comboProduct) {
-                              triggerBuyNowModal(comboProduct, 1);
-                            }
-                          }}
-                          className="w-full sm:w-auto px-8 py-3.5 bg-[#0a5cff] hover:bg-[#004dc8] text-white font-extrabold rounded-xl text-xs sm:text-sm tracking-wider transition-all shadow-lg shadow-blue-500/20 hover:shadow-blue-500/35 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer flex items-center justify-center gap-2 uppercase font-sans group"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-                          <span>BUY NOW</span>
-                        </button>
-                        
-                        <div className="flex items-center gap-2 border border-blue-200/60 bg-blue-50/50 px-3 py-2 rounded-xl">
-                          <div className="w-5 h-5 rounded-full bg-blue-100 flex items-center justify-center text-blue-600">
-                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438z"/></svg>
-                          </div>
-                          <div className="text-left">
-                            <p className="text-[9px] font-black text-blue-900 leading-none">Best Price Guarantee</p>
-                            <p className="text-[7.5px] text-blue-700 font-bold leading-none mt-0.5">Unbeatable Deals</p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Right Column: 5 Cards Grid */}
-                    <div className="lg:col-span-8 overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0">
-                      <div className="flex gap-3 min-w-[700px] lg:min-w-0 md:grid md:grid-cols-5 md:gap-2">
-                        
-                        {/* CARD 1: Windows 11 */}
-                        <div 
-                          onClick={() => {
-                            const winProd = products.find(p => p.name.includes('Windows 11'));
-                            if (winProd) {
-                              setSelectedProduct(winProd);
-                            } else {
-                              setSelectedSubcategory('Windows');
-                            }
-                          }}
-                          className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#003da5] via-[#005ea1] to-[#00aaff] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                        >
-                          <div className="absolute inset-0 opacity-25 pointer-events-none bg-radial-at-t from-white/30 via-transparent to-transparent" />
-                          <div className="absolute -right-10 -bottom-10 w-28 h-28 rounded-full bg-blue-300/20 blur-2xl pointer-events-none" />
-                          
-                          <div>
-                            {/* Windows 11 Logo */}
-                            <div className="grid grid-cols-2 gap-0.5 w-6 h-6 mb-3">
-                              <div className="bg-white/95 w-2.5 h-2.5" />
-                              <div className="bg-white/95 w-2.5 h-2.5" />
-                              <div className="bg-white/95 w-2.5 h-2.5" />
-                              <div className="bg-white/95 w-2.5 h-2.5" />
-                            </div>
-                            
-                            <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 11</h5>
-                            <p className="text-[10px] text-blue-100 font-bold mt-0.5">24H2</p>
-                            
-                            <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                              Latest Version
-                            </span>
-                          </div>
-                          
-                          <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-blue-50 text-left">
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>Modern Design</span>
-                            </p>
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>Top Performance</span>
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* CARD 2: Windows 10 */}
-                        <div 
-                          onClick={() => {
-                            const winProd = products.find(p => p.name.includes('Windows 10'));
-                            if (winProd) {
-                              setSelectedProduct(winProd);
-                            } else {
-                              setSelectedSubcategory('Windows');
-                            }
-                          }}
-                          className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#0c2a71] via-[#005a9e] to-[#0078d4] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                        >
-                          <div className="absolute inset-0 opacity-20 pointer-events-none bg-radial-at-t from-white/20 via-transparent to-transparent" />
-                          <div className="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-indigo-300/10 blur-xl pointer-events-none" />
-                          
-                          <div>
-                            {/* Windows 10 Logo */}
-                            <div className="flex items-center w-6 h-6 mb-3">
-                              <svg className="w-5 h-5 text-white/95" viewBox="0 0 24 24" fill="currentColor">
-                                <path d="M0 3.449L9.75 2.1v9.45H0V3.449zM0 12.45h9.75v9.45L0 20.551v-8.1zM10.8 1.95L24 0v11.55H10.8V1.95zm0 10.5H24v11.55l-13.2-1.95v-9.6z"/>
-                              </svg>
-                            </div>
-                            
-                            <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 10</h5>
-                            <p className="text-[10px] text-blue-100 font-bold mt-0.5">22H2</p>
-                            
-                            <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                              Stable & Reliable
-                            </span>
-                          </div>
-                          
-                          <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-blue-50 text-left">
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>Familiar Experience</span>
-                            </p>
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>High Compatibility</span>
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* CARD 3: Windows 8.1 */}
-                        <div 
-                          onClick={() => {
-                            const winProd = products.find(p => p.name.includes('Windows 8.1'));
-                            if (winProd) {
-                              setSelectedProduct(winProd);
-                            } else {
-                              setSelectedSubcategory('Windows');
-                            }
-                          }}
-                          className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#240c49] via-[#3d1182] to-[#6d30d1] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                        >
-                          <div className="absolute inset-0 opacity-20 pointer-events-none bg-radial-at-t from-white/20 via-transparent to-transparent" />
-                          <div className="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-purple-300/10 blur-xl pointer-events-none" />
-                          
-                          <div>
-                            {/* Windows 8.1 Logo */}
-                            <div className="flex items-center w-6 h-6 mb-3">
-                              <svg className="w-5 h-5 text-white/95" viewBox="0 0 24 24" fill="currentColor">
-                                <path d="M0 3.449L9.75 2.1v9.45H0V3.449zM0 12.45h9.75v9.45L0 20.551v-8.1zM10.8 1.95L24 0v11.55H10.8V1.95zm0 10.5H24v11.55l-13.2-1.95v-9.6z"/>
-                              </svg>
-                            </div>
-                            
-                            <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 8.1</h5>
-                            <p className="text-[10px] text-purple-100 font-bold mt-0.5">Update</p>
-                            
-                            <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                              Smooth & Fast
-                            </span>
-                          </div>
-                          
-                          <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-purple-50 text-left">
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>Classic Look</span>
-                            </p>
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>Optimized Speed</span>
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* CARD 4: Windows 8 */}
-                        <div 
-                          onClick={() => {
-                            const winProd = products.find(p => p.name.includes('Windows 8') && !p.name.includes('8.1'));
-                            if (winProd) {
-                              setSelectedProduct(winProd);
-                            } else {
-                              setSelectedSubcategory('Windows');
-                            }
-                          }}
-                          className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#005c66] via-[#008f94] to-[#00ccd0] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                        >
-                          <div className="absolute inset-0 opacity-20 pointer-events-none bg-radial-at-t from-white/20 via-transparent to-transparent" />
-                          <div className="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-teal-300/10 blur-xl pointer-events-none" />
-                          
-                          <div>
-                            {/* Windows 8 Logo */}
-                            <div className="flex items-center w-6 h-6 mb-3">
-                              <svg className="w-5 h-5 text-white/95" viewBox="0 0 24 24" fill="currentColor">
-                                <path d="M0 3.449L9.75 2.1v9.45H0V3.449zM0 12.45h9.75v9.45L0 20.551v-8.1zM10.8 1.95L24 0v11.55H10.8V1.95zm0 10.5H24v11.55l-13.2-1.95v-9.6z"/>
-                              </svg>
-                            </div>
-                            
-                            <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 8</h5>
-                            <p className="text-[10px] text-teal-100 font-bold mt-0.5">Update</p>
-                            
-                            <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                              Sleak & Efficient
-                            </span>
-                          </div>
-                          
-                          <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-teal-50 text-left">
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>Touch Optimized</span>
-                            </p>
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>Lightweight OS</span>
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* CARD 5: Windows 7 */}
-                        <div 
-                          onClick={() => {
-                            const winProd = products.find(p => p.name.includes('Windows 7'));
-                            if (winProd) {
-                              setSelectedProduct(winProd);
-                            } else {
-                              setSelectedSubcategory('Windows');
-                            }
-                          }}
-                          className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#004bb0] via-[#006ee5] to-[#40a3ff] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                        >
-                          <div className="absolute inset-0 opacity-25 pointer-events-none bg-radial-at-t from-white/30 via-transparent to-transparent" />
-                          <div className="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-blue-200/10 blur-xl pointer-events-none" />
-                          
-                          <div>
-                            {/* Classic Windows 7 Color Logo Flag */}
-                            <div className="flex items-center w-6 h-6 mb-3 relative">
-                              <svg className="w-5 h-5 text-white/95" viewBox="0 0 24 24" fill="currentColor">
-                                <path d="M2.394 11.233c1.782.164 3.564.329 5.347.494.394-2.183.788-4.366 1.182-6.55-1.782-.164-3.564-.328-5.347-.493C2.182 6.868 1.988 9.05 1.794 11.233zm7.042.651c2.14.197 4.279.395 6.419.592.352-1.954.704-3.908 1.056-5.862-2.14-.197-4.279-.395-6.419-.592-.352 1.954-.704 3.908-1.056 5.862zm8.016.74c1.733.16 3.466.32 5.199.48.243-1.349.486-2.698.729-4.047-1.733-.16-3.466-.32-5.199-.48-.243 1.349-.486 2.698-.729 4.047z" />
-                              </svg>
-                            </div>
-                            
-                            <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 7</h5>
-                            <p className="text-[10px] text-blue-100 font-bold mt-0.5">SP1</p>
-                            
-                            <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                              Timeless & Trusted
-                            </span>
-                          </div>
-                          
-                          <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-blue-50 text-left">
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>Easy to Use</span>
-                            </p>
-                            <p className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                              <span>Proven Stability</span>
-                            </p>
-                          </div>
-                        </div>
-
-                      </div>
-                    </div>
-
-                  </div>
-
-                </div>
-                
-                {/* Bottom White Horizontal Row with 5 badges */}
-                <div className="w-full bg-white border-t border-blue-100 mt-8 py-4 px-4 shadow-sm relative z-10">
-                  <div className="max-w-[1440px] mx-auto grid grid-cols-2 md:grid-cols-5 gap-y-4 gap-x-2 justify-items-center items-center divide-x divide-slate-100">
-                    
-                    {/* Item 1 */}
-                    <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start">
-                      <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438z"/></svg>
-                      </div>
-                      <div className="text-left leading-tight">
-                        <p className="text-[10px] font-extrabold text-slate-900">Genuine License</p>
-                        <p className="text-[8px] text-slate-500 font-bold mt-0.5">100% Authentic</p>
-                      </div>
-                    </div>
-
-                    {/* Item 2 */}
-                    <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start">
-                      <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                      </div>
-                      <div className="text-left leading-tight">
-                        <p className="text-[10px] font-extrabold text-slate-900">Instant Delivery</p>
-                        <p className="text-[8px] text-slate-500 font-bold mt-0.5">Digital Download</p>
-                      </div>
-                    </div>
-
-                    {/* Item 3 */}
-                    <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start">
-                      <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-                      </div>
-                      <div className="text-left leading-tight">
-                        <p className="text-[10px] font-extrabold text-slate-900">Secure & Safe</p>
-                        <p className="text-[8px] text-slate-500 font-bold mt-0.5">Trusted Platform</p>
-                      </div>
-                    </div>
-
-                    {/* Item 4 */}
-                    <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start">
-                      <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581a1.125 1.125 0 001.59 0l4.318-4.318a1.125 1.125 0 000-1.59l-9.58-9.581A2.25 2.25 0 009.568 3zM6 6h.008v.008H6V6z"/></svg>
-                      </div>
-                      <div className="text-left leading-tight">
-                        <p className="text-[10px] font-extrabold text-slate-900">Best Prices</p>
-                        <p className="text-[8px] text-slate-500 font-bold mt-0.5">Unbeatable Deals</p>
-                      </div>
-                    </div>
-
-                    {/* Item 5 */}
-                    <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start col-span-2 md:col-span-1">
-                      <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-                      </div>
-                      <div className="text-left leading-tight">
-                        <p className="text-[10px] font-extrabold text-slate-900">24/7 Support</p>
-                        <p className="text-[8px] text-slate-500 font-bold mt-0.5">We're Always Here</p>
-                      </div>
-                    </div>
-
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Below the banner, we show the products inside a standard container */}
-              <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-10 w-full flex-1">
-                <div className="mb-8 text-left">
-                  <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight font-sans flex items-center gap-2.5">
-                    <span>Genuine Super Saver Combo Products</span>
-                    <span className="text-xs font-mono font-extrabold text-blue-600 bg-blue-50 border border-blue-200/50 px-2.5 py-1 rounded-full uppercase">
-                      {filteredProducts.length} Items Sourced
-                    </span>
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-1.5">
-                    Authentic licenses with absolute instant dispatch, verified keys, and direct Microsoft account binding eligibility.
-                  </p>
-                </div>
-
-                {/* Products Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-6" id="category-products-grid">
-                  {filteredProducts.map(product => renderScreenshotProductCard(product))}
-
-                  {filteredProducts.length === 0 && (
-                    <div className="col-span-full py-16 text-center bg-white border border-slate-200 rounded-3xl shadow-sm">
-                      <ShieldAlert className="w-12 h-12 text-slate-400 mx-auto mb-4" />
-                      <h3 className="text-lg font-bold text-slate-800">No products found under this category</h3>
-                      <p className="text-xs text-slate-500 mt-1">We are updating our live database pool. Please check back shortly or reset filters.</p>
-                      <button
-                        onClick={() => setSelectedSubcategory(null)}
-                        className="mt-5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-100 transition-all"
-                      >
-                        Back to All Categories
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-            </div>
-          ) : (
             <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-10 flex-1">
               {/* Breadcrumb & Navigation */}
               <div className="flex items-center justify-between gap-4 mb-6" id="category-page-nav">
@@ -5150,8 +4827,8 @@ export default function CustomerWebsite({
                 </p>
               </div>
 
-              {/* Products Grid - Styled precisely like the screenshot */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" id="category-products-grid">
+              {/* Products Grid - Narrow Tall Portrait Cards with Zoom-In Hover */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5 py-2" id="category-products-grid">
                 {filteredProducts.map(product => renderScreenshotProductCard(product))}
 
                 {filteredProducts.length === 0 && (
@@ -5169,7 +4846,6 @@ export default function CustomerWebsite({
                 )}
               </div>
             </div>
-          )}
         </div>
       ) : searchQuery || selectedCategory !== 'all' ? (
         <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-10 w-full flex-1">
@@ -5177,7 +4853,7 @@ export default function CustomerWebsite({
             <div>
               <span className="text-xs font-bold text-blue-600 uppercase tracking-widest font-mono">Store Search Filter</span>
               <h2 className="text-2xl font-extrabold text-slate-900 mt-0.5">
-                {selectedCategory !== 'all' ? `${selectedCategory === 'software' ? 'Software Licenses' : 'Hardware Parts'} Products` : 'Search Directory'}
+                {selectedCategory !== 'all' ? 'Software Licenses Catalog' : 'Search Directory'}
               </h2>
               <p className="text-xs text-slate-500 mt-1">
                 Showing {filteredProducts.length} matched results {searchQuery && <span>for "<strong className="text-slate-800">{searchQuery}</strong>"</span>}
@@ -5191,343 +4867,247 @@ export default function CustomerWebsite({
             </button>
           </div>
 
-          {/* Grid display of matching products */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-            {filteredProducts.map(product => (
-              <div
-                key={product.id}
-                className={`bg-white rounded-3xl overflow-hidden group flex flex-col hover:shadow-xl hover:shadow-blue-900/5 transition-all duration-300 ${
-                  product.featured
-                    ? 'border border-amber-300/80 shadow-sm shadow-amber-500/5 bg-gradient-to-b from-amber-50/10 to-white'
-                    : 'border border-slate-200'
-                }`}
-                id={`product-card-search-${product.id}`}
+          {/* Grid display of matching products - Narrow Tall Portrait Cards with Zoom-In Hover */}
+          {filteredProducts.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5 py-2">
+              {filteredProducts.map(renderScreenshotProductCard)}
+            </div>
+          ) : (
+            <div className="py-16 text-center bg-white border border-slate-200 rounded-3xl shadow-sm">
+              <ShieldAlert className="w-12 h-12 text-slate-400 mx-auto mb-4" />
+              <h3 className="text-lg font-bold text-slate-800">No matching items located</h3>
+              <p className="text-xs text-slate-500 mt-1">Try clarifying product keywords or selecting standard menus.</p>
+              <button
+                onClick={() => { setSearchQuery(''); setSelectedCategory('all'); }}
+                className="mt-5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-100 transition-all cursor-pointer"
               >
-                {/* Image Frame */}
-                <div className="relative h-52 bg-slate-100 overflow-hidden border-b border-slate-100">
-                  <img
-                    src={product.image}
-                    alt={product.name}
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    referrerPolicy="no-referrer"
-                  />
-                  
-                  <span className={`absolute top-3 left-3 text-[10px] font-mono tracking-wider uppercase font-bold px-2.5 py-1 rounded-full shadow-md ${
-                    product.category === 'software' ? 'bg-indigo-600 text-white' : 'bg-emerald-600 text-white'
-                  }`}>
-                    {product.category === 'software' ? 'Software License' : 'PC Component'}
-                  </span>
-
-                  {product.featured && (
-                    <span className="absolute top-3 right-3 bg-amber-500 text-white text-[9px] font-extrabold px-2.5 py-1 rounded-full shadow-md flex items-center gap-1 uppercase tracking-wider">
-                      <Star className="w-3 h-3 fill-white text-white animate-pulse" />
-                      Featured
-                    </span>
-                  )}
-
-                  <div className="absolute bottom-3 right-3 flex items-center gap-1 px-2.5 py-1 bg-white/95 border border-slate-150 backdrop-blur rounded-lg text-xs font-semibold text-amber-500 shadow-sm">
-                    <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                    {product.rating}
-                  </div>
-                </div>
-
-                <div className="p-6 flex-1 flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-2">
-                      {product.name}
-                    </h3>
-                    <p className="text-slate-500 text-xs mt-2 line-clamp-2 leading-relaxed">
-                      {product.description}
-                    </p>
-
-                    <ul className="mt-4 space-y-1.5 border-t border-slate-100 pt-4">
-                      {product.features.slice(0, 3).map((feat, idx) => (
-                        <li key={idx} className="text-[11px] text-slate-600 flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                          <span className="truncate">{feat}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="mt-6 pt-4 border-t border-slate-150 flex items-center justify-between">
-                    <div>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-lg font-bold text-slate-950">₹{product.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                        <span className="text-xs text-slate-400 line-through">₹{product.originalPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      </div>
-                      <p className="text-[10px] text-emerald-600 font-extrabold mt-0.5 uppercase">
-                        Save {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setSelectedProduct(product)}
-                        className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-800 rounded-xl transition-all"
-                        title="View Specs Details"
-                      >
-                        <Eye className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => addToCart(product)}
-                        disabled={product.stock === 0}
-                        className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-blue-100 disabled:opacity-50 transition-all"
-                      >
-                        <ShoppingBag className="w-3.5 h-3.5" />
-                        Add to Bag
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-
-            {filteredProducts.length === 0 && (
-              <div className="col-span-full py-16 text-center bg-white border border-slate-200 rounded-3xl shadow-sm">
-                <ShieldAlert className="w-12 h-12 text-slate-400 mx-auto mb-4" />
-                <h3 className="text-lg font-bold text-slate-800">No matching items located</h3>
-                <p className="text-xs text-slate-500 mt-1">Try clarifying product keywords or selecting standard menus.</p>
-                <button
-                  onClick={() => { setSearchQuery(''); setSelectedCategory('all'); }}
-                  className="mt-5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-100 transition-all"
-                >
-                  Show All Products
-                </button>
-              </div>
-            )}
-          </div>
+                Show All Products
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="w-full flex-1 flex flex-col">
           
-          {/* 4. PREMIUM HERO BANNER SECTION (Coded Left-To-Right Flow Design) */}
+          {/* 4. VEERA COMPUTERS 7-SLIDE HERO BANNER CAROUSEL (compact height, 100% full uncropped banner visible, starts on Veera banner) */}
           {(() => {
-            const heroBanner = getActiveBannerForPosition('Homepage Hero');
-            const title = heroBanner?.title || "All Your Software Needs";
-            const subtitle = heroBanner?.subtitle || "One Trusted Place";
-            const hasCustomLink = !!heroBanner?.linkUrl;
+            const heroSlides: Array<{
+              id: string;
+              src: string;
+              alt: string;
+              actionLabel: string;
+              bgClass: string;
+              mode: 'veera-seamless' | 'contain-seamless' | 'panoramic-cover';
+              onClick: () => void;
+            }> = [
+              {
+                id: 'veera-main',
+                src: '/assets/aistudio/veera_hero_banner_opt.jpg',
+                alt: 'Veera Computers - Your Trusted IT & Software Partner',
+                actionLabel: 'Explore All Software',
+                bgClass: 'bg-gradient-to-r from-[#eaf4ff] via-[#f7fbff] to-[#022a78]',
+                mode: 'veera-seamless',
+                onClick: () => {
+                  const el = document.getElementById('popular-software');
+                  if (el) el.scrollIntoView({ behavior: 'smooth' });
+                }
+              },
+              {
+                id: 'veera-microsoft',
+                src: heroSlideMicrosoft,
+                alt: 'Genuine Windows & Microsoft Office Licenses - Veera Computers',
+                actionLabel: 'Shop Microsoft Keys',
+                bgClass: 'bg-gradient-to-r from-[#eef4fb] via-[#f6f9fd] to-[#00a6fb]',
+                mode: 'contain-seamless',
+                onClick: () => {
+                  setSelectedSubcategory('Microsoft Office');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              },
+              {
+                id: 'veera-antivirus',
+                src: heroSlideAntivirus,
+                alt: 'Complete Cyber Security Shield - Quick Heal, K7 & Guardian',
+                actionLabel: 'Shop Antivirus Keys',
+                bgClass: 'bg-gradient-to-r from-[#010b1f] via-[#02162e] to-[#011026]',
+                mode: 'contain-seamless',
+                onClick: () => {
+                  setSelectedSubcategory('Antivirus & Internet Security');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              },
+              {
+                id: 'veera-enterprise',
+                src: heroSlideEnterprise,
+                alt: 'Windows Server & Business Suites - Veera Computers',
+                actionLabel: 'Explore Business Suites',
+                bgClass: 'bg-gradient-to-r from-[#030824] via-[#081337] to-[#0b1630]',
+                mode: 'contain-seamless',
+                onClick: () => {
+                  setSelectedSubcategory('Windows Server');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              },
+              {
+                id: 'veera-project-visio',
+                src: heroSlideProjectVisio,
+                alt: 'Microsoft Project & Visio Professional - Veera Computers',
+                actionLabel: 'Shop Project & Visio',
+                bgClass: 'bg-gradient-to-r from-[#fdfefe] via-[#e8f6fb] to-[#84c9de]',
+                mode: 'panoramic-cover',
+                onClick: () => {
+                  setSelectedSubcategory('Microsoft Project');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              },
+              {
+                id: 'veera-visualstudio',
+                src: heroSlideVisualStudio,
+                alt: 'Visual Studio 2019 Professional - Veera Computers',
+                actionLabel: 'Shop Developer Tools',
+                bgClass: 'bg-gradient-to-r from-[#0e0830] via-[#1b104d] to-[#120b3d]',
+                mode: 'panoramic-cover',
+                onClick: () => {
+                  setSelectedSubcategory('Microsoft Visual Studio');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              },
+              {
+                id: 'veera-utility',
+                src: heroSlideUtilityB2B,
+                alt: 'Business Utility Suites - Renewal Manager, Replacement Module & Smart Quotation',
+                actionLabel: 'Explore Utility Tools',
+                bgClass: 'bg-gradient-to-r from-[#031036] via-[#0c2763] to-[#75aad6]',
+                mode: 'panoramic-cover',
+                onClick: () => {
+                  setSelectedSubcategory('Business / Utility Software');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              }
+            ];
+
+            const activeIdx = heroSlideIndex % heroSlides.length;
 
             return (
-              <section 
-                className="w-full pt-0 pb-2 overflow-hidden animate-in fade-in duration-500 relative select-none" 
+              <section
                 id="hero-banner-section"
+                className="w-full relative overflow-hidden bg-[#041638] border-b border-blue-900/20 select-none group"
+                onMouseEnter={() => setIsHeroSliderPaused(true)}
+                onMouseLeave={() => setIsHeroSliderPaused(false)}
               >
-                <style>{`
-                  @keyframes flowLight {
-                    0% { transform: translateX(-150%) skewX(-20deg); }
-                    60%, 100% { transform: translateX(180%) skewX(-20deg); }
-                  }
-                  @keyframes floatSlow1 {
-                    0%, 100% { transform: translateY(0px) rotate(-3deg); }
-                    50% { transform: translateY(-12px) rotate(-1deg); }
-                  }
-                  @keyframes floatSlow2 {
-                    0%, 100% { transform: translateY(-8px) rotate(4deg); }
-                    50% { transform: translateY(4px) rotate(2deg); }
-                  }
-                  @keyframes floatSlow3 {
-                    0%, 100% { transform: translateY(4px) rotate(-1deg); }
-                    50% { transform: translateY(-8px) rotate(-3deg); }
-                  }
-                  @keyframes floatSlow4 {
-                    0%, 100% { transform: translateY(-2px) rotate(6deg); }
-                    50% { transform: translateY(-14px) rotate(4deg); }
-                  }
-                  .animate-flow-light {
-                    animation: flowLight 4.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-                  }
-                  .animate-float-1 {
-                    animation: floatSlow1 5s ease-in-out infinite;
-                  }
-                  .animate-float-2 {
-                    animation: floatSlow2 6s ease-in-out infinite;
-                  }
-                  .animate-float-3 {
-                    animation: floatSlow3 5.5s ease-in-out infinite;
-                  }
-                  .animate-float-4 {
-                    animation: floatSlow4 6.5s ease-in-out infinite;
-                  }
-                `}</style>
-                <div 
-                  onClick={() => {
-                    if (hasCustomLink && heroBanner?.linkUrl) {
-                      window.location.href = heroBanner.linkUrl;
-                    } else {
-                      const el = document.getElementById('shop-by-category');
-                      if (el) el.scrollIntoView({ behavior: 'smooth' });
-                    }
-                  }}
-                  className="relative rounded-none border-t border-b border-amber-200 bg-[#FAF7F0] group cursor-pointer transition-all duration-500 hover:shadow-2xl hover:shadow-amber-900/5"
-                >
-                  {/* Elegant warm creamy light gradient background */}
-                  <div className="absolute inset-0 bg-gradient-to-r from-[#FAF7F0] via-[#FAF7F0] to-[#F3EDE0]" />
-                  
-                  {/* Decorative mesh/grid accent pattern */}
-                  <div className="absolute inset-0 opacity-[0.05] bg-[linear-gradient(to_right,#8c7a65_1px,transparent_1px),linear-gradient(to_bottom,#8c7a65_1px,transparent_1px)] bg-[size:24px_24px]" />
-                  
-                  {/* Radial spotlight on the right to make boxes pop */}
-                  <div className="absolute right-[-10%] top-[-20%] w-[60%] h-[140%] rounded-full bg-gradient-to-br from-amber-500/10 to-orange-400/5 blur-3xl pointer-events-none" />
-                  
-                  {/* Sliding flowing light stream moving from left to right */}
-                  <div className="absolute inset-0 pointer-events-none overflow-hidden z-10">
-                    <div className="absolute top-0 bottom-0 w-[40%] bg-gradient-to-r from-transparent via-amber-200/20 to-transparent animate-flow-light" />
-                  </div>
-
-                  {/* Inside Frame Content */}
-                  <div className="relative z-10 w-full max-w-[1920px] mx-auto px-6 py-5 sm:px-12 sm:py-8 lg:px-16 lg:py-10 flex flex-col lg:flex-row items-center justify-between gap-6 min-h-[200px] lg:min-h-[240px]">
-                    
-                    {/* Left Column: Rich elegant text content */}
-                    <div className="space-y-4 max-w-xl text-center lg:text-left">
-                      {/* Top Tiny Badge */}
-                      <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-100 border border-amber-200/60 rounded-full text-[9px] sm:text-[10px] font-bold text-amber-800 tracking-wider uppercase">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                        <span>100% Genuine Retail Keys</span>
+                {/* Compact Full-Width Carousel Stage — every banner stays 100% visible & uncropped edge-to-edge */}
+                <div className="relative w-full aspect-[16/9] sm:aspect-[2.54/1] max-h-[560px] overflow-hidden">
+                  {heroSlides.map((slide, idx) => {
+                    const isActive = idx === activeIdx;
+                    const isNext = idx === (activeIdx + 1) % heroSlides.length;
+                    const shouldRenderImg = isActive || isNext;
+                    return (
+                      <div
+                        key={slide.id}
+                        role="button"
+                        tabIndex={isActive ? 0 : -1}
+                        aria-label={slide.actionLabel}
+                        onClick={slide.onClick}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            slide.onClick();
+                          }
+                        }}
+                        className={`absolute inset-0 w-full h-full cursor-pointer transition-all duration-700 ease-out overflow-hidden ${
+                          isActive
+                            ? 'opacity-100 scale-100 z-10'
+                            : 'opacity-0 scale-[1.015] pointer-events-none z-0'
+                        }`}
+                      >
+                        {!shouldRenderImg ? null : slide.mode === 'veera-seamless' ? (
+                          <div className={`relative w-full h-full flex items-center justify-center ${slide.bgClass}`}>
+                            <div className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-[radial-gradient(circle_at_15%_30%,rgba(56,189,248,0.18),transparent_65%)]" />
+                            <div className="pointer-events-none absolute inset-y-0 right-0 w-1/3 bg-gradient-to-l from-[#021d57] via-[#032f8a]/90 to-transparent" />
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[12.6%] bg-gradient-to-r from-[#021c4e] via-[#032056] to-[#021948]" />
+                            <img
+                              src={slide.src}
+                              alt={slide.alt}
+                              referrerPolicy="no-referrer"
+                              className="relative z-10 h-full w-auto max-w-full object-contain block"
+                            />
+                          </div>
+                        ) : slide.mode === 'contain-seamless' ? (
+                          <div className={`relative w-full h-full flex items-center justify-center ${slide.bgClass}`}>
+                            {/* Soft edge-matched ambient layer so banner blends smoothly to the far left & right window edges */}
+                            <img
+                              src={slide.src}
+                              alt=""
+                              aria-hidden="true"
+                              referrerPolicy="no-referrer"
+                              className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-55"
+                            />
+                            <img
+                              src={slide.src}
+                              alt={slide.alt}
+                              referrerPolicy="no-referrer"
+                              className="relative z-10 h-full w-auto max-w-full object-contain block"
+                            />
+                          </div>
+                        ) : (
+                          <div className={`relative w-full h-full flex items-center justify-center ${slide.bgClass}`}>
+                            <img
+                              src={slide.src}
+                              alt={slide.alt}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover object-center block"
+                            />
+                          </div>
+                        )}
                       </div>
-                      
-                      {/* Heading Stack */}
-                      <div className="space-y-1">
-                        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#231F17] tracking-tight leading-none font-sans">
-                          {title === "All Your Software Needs" ? (
-                            <>All Your <span className="bg-gradient-to-r from-blue-700 via-indigo-700 to-amber-700 bg-clip-text text-transparent">Software Needs</span></>
-                          ) : title}
-                        </h1>
-                        <h2 className="text-lg sm:text-2xl font-extrabold text-[#946A20] tracking-tight font-sans">
-                          {subtitle}
-                        </h2>
-                      </div>
+                    );
+                  })}
 
-                      {/* Benefits & Slogans list */}
-                      <p className="text-[#5C5343] text-[10px] sm:text-xs font-semibold tracking-wide max-w-md mx-auto lg:mx-0 leading-relaxed">
-                        Instant Delivery • Best Price Guaranteed • For Work, Study & Security
-                      </p>
+                  {/* Previous Arrow */}
+                  <button
+                    type="button"
+                    aria-label="Previous slide"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHeroSlideIndex(prev => (prev - 1 + heroSlides.length) % heroSlides.length);
+                    }}
+                    className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/85 hover:bg-white text-slate-900 border border-slate-200/80 shadow-lg backdrop-blur-md flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
 
-                      {/* Checklist bullets of features (hidden on extra small to fit, or single row layout) */}
-                      <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-1 max-w-md mx-auto lg:mx-0 justify-center lg:justify-start text-left">
-                        <div className="flex items-center gap-1.5">
-                          <div className="w-4 h-4 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 shrink-0">
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                          </div>
-                          <span className="text-[10px] font-bold text-[#423C32]">Instant Dispatch</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <div className="w-4 h-4 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 shrink-0">
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                          </div>
-                          <span className="text-[10px] font-bold text-[#423C32]">Lifetime Activations</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <div className="w-4 h-4 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 shrink-0">
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                          </div>
-                          <span className="text-[10px] font-bold text-[#423C32]">24/7 Live Support</span>
-                        </div>
-                      </div>
+                  {/* Next Arrow */}
+                  <button
+                    type="button"
+                    aria-label="Next slide"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHeroSlideIndex(prev => (prev + 1) % heroSlides.length);
+                    }}
+                    className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/85 hover:bg-white text-slate-900 border border-slate-200/80 shadow-lg backdrop-blur-md flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
 
-                      {/* Call To Action Button */}
-                      <div className="pt-1 flex justify-center lg:justify-start">
-                        <button
-                          className="px-6 py-2.5 bg-[#231F17] hover:bg-[#3E372A] text-white font-bold rounded-lg text-[10px] transition-all shadow-md shadow-amber-950/10 hover:shadow-amber-950/20 hover:translate-y-[-2px] active:translate-y-0 cursor-pointer flex items-center gap-1.5 uppercase tracking-wider group"
-                        >
-                          <span>Explore Catalog</span>
-                          <svg className="w-3.5 h-3.5 transform group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Right Column: Stunning coded 3D software boxes standing on a glowing platform */}
-                    <div className="relative hidden md:flex items-center justify-center h-[140px] w-full max-w-sm lg:max-w-md select-none">
-                      {/* Reflected neon platform base */}
-                      <div className="absolute bottom-[-5px] w-[90%] h-6 bg-amber-500/10 border border-amber-500/20 rounded-full blur-sm transform rotate-x-60 pointer-events-none" />
-                      <div className="absolute bottom-0 w-[70%] h-4 bg-orange-400/5 border border-orange-400/10 rounded-full blur-xs transform rotate-x-60 pointer-events-none" />
-
-                      {/* Box Arts Container */}
-                      <div className="flex items-end justify-center gap-2 relative pb-1 w-full">
-                        
-                        {/* Windows 11 Box */}
-                        <div 
-                          className="animate-float-1 w-[55px] sm:w-[60px] h-[90px] sm:h-[95px] bg-gradient-to-b from-blue-600 to-blue-800 text-white rounded-md shadow-xl border border-blue-400/20 p-1.5 flex flex-col justify-between hover:scale-105 hover:border-blue-300 transition-all cursor-pointer"
-                        >
-                          <div>
-                            <div className="grid grid-cols-2 gap-0.5 w-2.5 h-2.5 mb-1 opacity-90">
-                              <div className="bg-white w-1 h-1" />
-                              <div className="bg-white w-1 h-1" />
-                              <div className="bg-white w-1 h-1" />
-                              <div className="bg-white w-1 h-1" />
-                            </div>
-                            <p className="text-[7px] sm:text-[8px] font-black tracking-wide leading-tight">Windows 11</p>
-                            <p className="text-[5px] sm:text-[6px] text-blue-200 mt-0.5">Pro</p>
-                          </div>
-                          <div className="border-t border-white/10 pt-1 flex items-center justify-between text-[4.5px] sm:text-[5px] font-bold text-blue-100">
-                            <span>RETAIL</span>
-                            <span>MS</span>
-                          </div>
-                        </div>
-
-                        {/* Office 2021/2024 Box (The Premium Orange Product Box) */}
-                        <div 
-                          className="animate-float-2 w-[60px] sm:w-[65px] h-[100px] sm:h-[105px] bg-gradient-to-b from-orange-600 to-amber-700 text-white rounded-md shadow-xl border border-orange-400/20 p-2 flex flex-col justify-between z-10 hover:scale-105 hover:border-orange-300 transition-all cursor-pointer"
-                        >
-                          <div>
-                            <div className="w-3.5 h-3.5 mb-1 opacity-90 text-white flex items-center justify-center bg-white/15 rounded">
-                              <span className="text-[7px] font-bold">O</span>
-                            </div>
-                            <p className="text-[8px] sm:text-[9px] font-black tracking-wide leading-tight">Office 2024</p>
-                            <p className="text-[5.5px] text-orange-200 mt-0.5">Pro Plus</p>
-                          </div>
-                          <div className="border-t border-white/10 pt-1 flex items-center justify-between text-[5px] font-bold text-orange-100">
-                            <span>LIFETIME</span>
-                            <span>BIND</span>
-                          </div>
-                        </div>
-
-                        {/* Adobe Creative Suite Box */}
-                        <div 
-                          className="animate-float-3 w-[55px] sm:w-[60px] h-[90px] sm:h-[95px] bg-gradient-to-b from-red-600 to-rose-800 text-white rounded-md shadow-xl border border-red-400/20 p-1.5 flex flex-col justify-between hover:scale-105 hover:border-red-300 transition-all cursor-pointer"
-                        >
-                          <div>
-                            <div className="w-3 h-3 mb-1 opacity-90 text-white flex items-center justify-center bg-white/15 rounded text-[6px] font-bold font-serif">
-                              A
-                            </div>
-                            <p className="text-[7px] sm:text-[8px] font-black tracking-wide leading-tight">Adobe Pro</p>
-                            <p className="text-[5px] sm:text-[6px] text-red-200 mt-0.5">Acrobat</p>
-                          </div>
-                          <div className="border-t border-white/10 pt-1 flex items-center justify-between text-[4.5px] sm:text-[5px] font-bold text-red-100">
-                            <span>GENUINE</span>
-                            <span>PDF</span>
-                          </div>
-                        </div>
-
-                        {/* ESET Antivirus Box */}
-                        <div 
-                          className="animate-float-4 w-[50px] sm:w-[55px] h-[80px] sm:h-[85px] bg-gradient-to-b from-teal-600 to-cyan-800 text-white rounded-md shadow-xl border border-teal-400/20 p-1 flex flex-col justify-between hover:scale-105 hover:border-teal-300 transition-all cursor-pointer"
-                        >
-                          <div>
-                            <div className="w-2.5 h-2.5 mb-1 opacity-90 text-white flex items-center justify-center bg-white/15 rounded text-[5px] font-bold">
-                              E
-                            </div>
-                            <p className="text-[6.5px] sm:text-[7.5px] font-black tracking-wide leading-tight">ESET Cyber</p>
-                            <p className="text-[4.5px] text-teal-200 mt-0.5">Security</p>
-                          </div>
-                          <div className="border-t border-white/10 pt-0.5 flex items-center justify-between text-[4.5px] font-bold text-teal-100">
-                            <span>SECURE</span>
-                          </div>
-                        </div>
-
-                        {/* Premium Trust Star Badge */}
-                        <div className="absolute top-[-10px] right-[-5px] bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 p-1 rounded-full border border-amber-200 shadow-xl flex flex-col items-center justify-center w-10 h-10 transform rotate-12 select-none animate-bounce" style={{ animationDuration: '3s' }}>
-                          <div className="flex gap-0.5 text-[4px]">
-                            <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
-                          </div>
-                          <p className="text-[6px] font-black uppercase text-center leading-none mt-0.5">5-STAR</p>
-                          <p className="text-[4px] font-black uppercase text-center leading-none tracking-tight text-amber-950">RATED</p>
-                        </div>
-
-                      </div>
-                    </div>
-
-                  </div>
+                {/* Slim Bottom Navigation Strip with Slide Dots */}
+                <div className="w-full bg-[#041638] border-t border-white/10 py-2 px-4 flex items-center justify-center gap-2.5 z-20 relative">
+                  {heroSlides.map((slide, idx) => {
+                    const isActive = idx === activeIdx;
+                    return (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        aria-label={`Go to slide ${idx + 1}: ${slide.alt}`}
+                        onClick={() => setHeroSlideIndex(idx)}
+                        className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                          isActive
+                            ? 'w-8 bg-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.8)]'
+                            : 'w-2 bg-white/35 hover:bg-white/70'
+                        }`}
+                      />
+                    );
+                  })}
                 </div>
               </section>
             );
@@ -5546,19 +5126,19 @@ export default function CustomerWebsite({
                     {/* Responsive image background */}
                     <div className="absolute inset-0">
                       <img 
-                        src={catBanner.desktopImage || catBanner.image || "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200"}
+                        src={resolvePosterImage(catBanner.desktopImage || catBanner.image || "/assets/software-logos/office-2021-pro-plus-online.svg")}
                         className="hidden lg:block w-full h-full object-cover"
                         alt="Category Desktop"
                         referrerPolicy="no-referrer"
                       />
                       <img 
-                        src={catBanner.tabletImage || catBanner.image || "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800"}
+                        src={resolvePosterImage(catBanner.tabletImage || catBanner.image || "/assets/software-logos/office-2021-pro-plus-online.svg")}
                         className="hidden sm:block lg:hidden w-full h-full object-cover"
                         alt="Category Tablet"
                         referrerPolicy="no-referrer"
                       />
                       <img 
-                        src={catBanner.mobileImage || catBanner.image || "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600"}
+                        src={resolvePosterImage(catBanner.mobileImage || catBanner.image || "/assets/software-logos/office-2021-pro-plus-online.svg")}
                         className="block sm:hidden w-full h-full object-cover"
                         alt="Category Mobile"
                         referrerPolicy="no-referrer"
@@ -5593,11 +5173,17 @@ export default function CustomerWebsite({
             );
           })()}
 
-          {/* 6. SHOP BY CATEGORY SECTION */}
-          <section className="bg-slate-50/80 pt-6 pb-12 border-b border-slate-200/80 w-full" id="shop-by-category">
-            <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10">
+          {/* 6. SHOP BY CATEGORY SECTION — soft airy color-shaded backdrop */}
+          <section
+            className="relative overflow-hidden bg-gradient-to-br from-[#edf5ff] via-[#f4f2ff] to-[#ecfdf5] pt-12 pb-14 border-b border-blue-100/80 w-full"
+            id="shop-by-category"
+          >
+            {/* Ultra-soft ambient pastel light shades behind the categories */}
+            <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-sky-200/45 blur-3xl" />
+            <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-72 rounded-full bg-indigo-200/35 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-24 -right-20 w-96 h-96 rounded-full bg-emerald-200/40 blur-3xl" />
 
-              {/* High Fidelity Visual Brand Categories Grid */}
+            <div className="relative z-10 w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10">
               <div className="mb-0">
                 <CategoryGrid 
                   onSelectSubcategory={(subcat) => {
@@ -5611,418 +5197,11 @@ export default function CustomerWebsite({
             </div>
           </section>
 
-          {/* Super Saver Combo Banner Section - Truly full width, left-to-right feet-to-screen */}
-          {selectedSubcategory === 'Super Saver Combo' && (
-            <section className="w-full bg-[#EBF3FF] border-b border-blue-200 py-8 relative overflow-hidden select-none animate-in fade-in duration-500" id="super-saver-combo-banner-section">
-              {/* Background ambient accents */}
-              <div className="absolute top-0 left-0 w-32 h-32 bg-blue-300/10 rounded-br-full blur-xl pointer-events-none" />
-              <div className="absolute bottom-0 right-0 w-48 h-48 bg-indigo-300/10 rounded-tl-full blur-xl pointer-events-none" />
-              
-              {/* Core container of the banner */}
-              <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 flex flex-col gap-6">
-                
-                {/* Top thin status bar with capsule badge and tech headline */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pb-4 border-b border-blue-150/50">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#0a5cff] text-white rounded-full text-[10px] font-extrabold tracking-wider uppercase shadow-sm">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                    <span>100% Genuine License Keys</span>
-                  </div>
-                  
-                  <div className="flex items-center gap-2 text-blue-800/60 font-mono text-[9px] sm:text-[10px] font-bold tracking-[0.2em] uppercase">
-                    <span className="h-px w-6 bg-blue-300" />
-                    <span>Powerful. Secure. Built for the Future.</span>
-                    <span className="h-px w-6 bg-blue-300" />
-                  </div>
-                </div>
-
-                {/* Banner Content Split Layout: Text/Info and the 5 Cards Grid */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                  
-                  {/* Left Column: Headline and Badges */}
-                  <div className="lg:col-span-4 flex flex-col items-center lg:items-start text-center lg:text-left space-y-5">
-                    <div className="space-y-1">
-                      <h3 className="text-3xl sm:text-4xl font-extrabold text-[#091e42] tracking-tight leading-none font-sans">
-                        Latest Windows
-                      </h3>
-                      <h4 className="text-5xl sm:text-6xl lg:text-7xl font-black text-[#0a5cff] tracking-tight leading-none font-sans">
-                        5 Versions
-                      </h4>
-                    </div>
-
-                    <div className="space-y-1">
-                      <p className="text-sm sm:text-base font-extrabold text-[#091e42] tracking-tight font-sans">
-                        Choose Your Perfect Windows
-                      </p>
-                      <p className="text-[11px] text-slate-500 font-bold tracking-wide">
-                        Genuine Keys • Instant Delivery • Best Prices
-                      </p>
-                    </div>
-
-                    {/* Small grid of 4 core assurances */}
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-w-sm pt-1">
-                      <div className="flex items-center gap-1.5 justify-start">
-                        <div className="w-4 h-4 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                          <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                        </div>
-                        <div className="text-left leading-tight">
-                          <p className="text-[9px] font-bold text-slate-900">100% Genuine</p>
-                          <p className="text-[7.5px] text-slate-500 font-medium">Original Keys</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 justify-start">
-                        <div className="w-4 h-4 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                          <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                        </div>
-                        <div className="text-left leading-tight">
-                          <p className="text-[9px] font-bold text-slate-900">Instant Delivery</p>
-                          <p className="text-[7.5px] text-slate-500 font-medium">Within Seconds</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 justify-start">
-                        <div className="w-4 h-4 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                          <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                        </div>
-                        <div className="text-left leading-tight">
-                          <p className="text-[9px] font-bold text-slate-900">Secure Payment</p>
-                          <p className="text-[7.5px] text-slate-500 font-medium">100% Safe</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 justify-start">
-                        <div className="w-4 h-4 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                          <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-                        </div>
-                        <div className="text-left leading-tight">
-                          <p className="text-[9px] font-bold text-slate-900">24/7 Support</p>
-                          <p className="text-[7.5px] text-slate-500 font-medium">We're Here</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* BUY NOW Button & Best price seal */}
-                    <div className="pt-2 flex flex-col sm:flex-row items-center gap-4 w-full justify-center lg:justify-start">
-                      <button
-                        onClick={() => {
-                          const comboProduct = products.find(p => p.id === 'sw-combo-win11-office24') || products[0];
-                          if (comboProduct) {
-                            triggerBuyNowModal(comboProduct, 1);
-                          }
-                        }}
-                        className="w-full sm:w-auto px-8 py-3.5 bg-[#0a5cff] hover:bg-[#004dc8] text-white font-extrabold rounded-xl text-xs sm:text-sm tracking-wider transition-all shadow-lg shadow-blue-500/20 hover:shadow-blue-500/35 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer flex items-center justify-center gap-2 uppercase font-sans group"
-                      >
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-                        <span>BUY NOW</span>
-                      </button>
-                      
-                      <div className="flex items-center gap-2 border border-blue-200/60 bg-blue-50/50 px-3 py-2 rounded-xl">
-                        <div className="w-5 h-5 rounded-full bg-blue-100 flex items-center justify-center text-blue-600">
-                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438z"/></svg>
-                        </div>
-                        <div className="text-left">
-                          <p className="text-[9px] font-black text-blue-900 leading-none">Best Price Guarantee</p>
-                          <p className="text-[7.5px] text-blue-700 font-bold leading-none mt-0.5">Unbeatable Deals</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right Column: 5 Cards Grid */}
-                  <div className="lg:col-span-8 overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0">
-                    <div className="flex gap-3 min-w-[700px] lg:min-w-0 md:grid md:grid-cols-5 md:gap-2">
-                      
-                      {/* CARD 1: Windows 11 */}
-                      <div 
-                        onClick={() => {
-                          const winProd = products.find(p => p.name.includes('Windows 11'));
-                          if (winProd) {
-                            setSelectedProduct(winProd);
-                          } else {
-                            setSelectedSubcategory('Windows');
-                          }
-                        }}
-                        className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#003da5] via-[#005ea1] to-[#00aaff] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                      >
-                        <div className="absolute inset-0 opacity-25 pointer-events-none bg-radial-at-t from-white/30 via-transparent to-transparent" />
-                        <div className="absolute -right-10 -bottom-10 w-28 h-28 rounded-full bg-blue-300/20 blur-2xl pointer-events-none" />
-                        
-                        <div>
-                          {/* Windows 11 Logo */}
-                          <div className="grid grid-cols-2 gap-0.5 w-6 h-6 mb-3">
-                            <div className="bg-white/95 w-2.5 h-2.5" />
-                            <div className="bg-white/95 w-2.5 h-2.5" />
-                            <div className="bg-white/95 w-2.5 h-2.5" />
-                            <div className="bg-white/95 w-2.5 h-2.5" />
-                          </div>
-                          
-                          <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 11</h5>
-                          <p className="text-[10px] text-blue-100 font-bold mt-0.5">24H2</p>
-                          
-                          <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                            Latest Version
-                          </span>
-                        </div>
-                        
-                        <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-blue-50 text-left">
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>Modern Design</span>
-                          </p>
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>Top Performance</span>
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* CARD 2: Windows 10 */}
-                      <div 
-                        onClick={() => {
-                          const winProd = products.find(p => p.name.includes('Windows 10'));
-                          if (winProd) {
-                            setSelectedProduct(winProd);
-                          } else {
-                            setSelectedSubcategory('Windows');
-                          }
-                        }}
-                        className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#0c2a71] via-[#005a9e] to-[#0078d4] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                      >
-                        <div className="absolute inset-0 opacity-20 pointer-events-none bg-radial-at-t from-white/20 via-transparent to-transparent" />
-                        <div className="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-indigo-300/10 blur-xl pointer-events-none" />
-                        
-                        <div>
-                          {/* Windows 10 Logo */}
-                          <div className="flex items-center w-6 h-6 mb-3">
-                            <svg className="w-5 h-5 text-white/95" viewBox="0 0 24 24" fill="currentColor">
-                              <path d="M0 3.449L9.75 2.1v9.45H0V3.449zM0 12.45h9.75v9.45L0 20.551v-8.1zM10.8 1.95L24 0v11.55H10.8V1.95zm0 10.5H24v11.55l-13.2-1.95v-9.6z"/>
-                            </svg>
-                          </div>
-                          
-                          <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 10</h5>
-                          <p className="text-[10px] text-blue-100 font-bold mt-0.5">22H2</p>
-                          
-                          <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                            Stable & Reliable
-                          </span>
-                        </div>
-                        
-                        <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-blue-50 text-left">
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>Familiar Experience</span>
-                          </p>
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>High Compatibility</span>
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* CARD 3: Windows 8.1 */}
-                      <div 
-                        onClick={() => {
-                          const winProd = products.find(p => p.name.includes('Windows 8.1'));
-                          if (winProd) {
-                            setSelectedProduct(winProd);
-                          } else {
-                            setSelectedSubcategory('Windows');
-                          }
-                        }}
-                        className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#240c49] via-[#3d1182] to-[#6d30d1] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                      >
-                        <div className="absolute inset-0 opacity-20 pointer-events-none bg-radial-at-t from-white/20 via-transparent to-transparent" />
-                        <div className="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-purple-300/10 blur-xl pointer-events-none" />
-                        
-                        <div>
-                          {/* Windows 8.1 Logo */}
-                          <div className="flex items-center w-6 h-6 mb-3">
-                            <svg className="w-5 h-5 text-white/95" viewBox="0 0 24 24" fill="currentColor">
-                              <path d="M0 3.449L9.75 2.1v9.45H0V3.449zM0 12.45h9.75v9.45L0 20.551v-8.1zM10.8 1.95L24 0v11.55H10.8V1.95zm0 10.5H24v11.55l-13.2-1.95v-9.6z"/>
-                            </svg>
-                          </div>
-                          
-                          <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 8.1</h5>
-                          <p className="text-[10px] text-purple-100 font-bold mt-0.5">Update</p>
-                          
-                          <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                            Smooth & Fast
-                          </span>
-                        </div>
-                        
-                        <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-purple-50 text-left">
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>Classic Look</span>
-                          </p>
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>Optimized Speed</span>
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* CARD 4: Windows 8 */}
-                      <div 
-                        onClick={() => {
-                          const winProd = products.find(p => p.name.includes('Windows 8') && !p.name.includes('8.1'));
-                          if (winProd) {
-                            setSelectedProduct(winProd);
-                          } else {
-                            setSelectedSubcategory('Windows');
-                          }
-                        }}
-                        className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#005c66] via-[#008f94] to-[#00ccd0] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                      >
-                        <div className="absolute inset-0 opacity-20 pointer-events-none bg-radial-at-t from-white/20 via-transparent to-transparent" />
-                        <div className="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-teal-300/10 blur-xl pointer-events-none" />
-                        
-                        <div>
-                          {/* Windows 8 Logo */}
-                          <div className="flex items-center w-6 h-6 mb-3">
-                            <svg className="w-5 h-5 text-white/95" viewBox="0 0 24 24" fill="currentColor">
-                              <path d="M0 3.449L9.75 2.1v9.45H0V3.449zM0 12.45h9.75v9.45L0 20.551v-8.1zM10.8 1.95L24 0v11.55H10.8V1.95zm0 10.5H24v11.55l-13.2-1.95v-9.6z"/>
-                            </svg>
-                          </div>
-                          
-                          <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 8</h5>
-                          <p className="text-[10px] text-teal-100 font-bold mt-0.5">Update</p>
-                          
-                          <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                            Sleak & Efficient
-                          </span>
-                        </div>
-                        
-                        <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-teal-50 text-left">
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>Touch Optimized</span>
-                          </p>
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>Lightweight OS</span>
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* CARD 5: Windows 7 */}
-                      <div 
-                        onClick={() => {
-                          const winProd = products.find(p => p.name.includes('Windows 7'));
-                          if (winProd) {
-                            setSelectedProduct(winProd);
-                          } else {
-                            setSelectedSubcategory('Windows');
-                          }
-                        }}
-                        className="flex-1 min-h-[220px] rounded-2xl bg-gradient-to-b from-[#004bb0] via-[#006ee5] to-[#40a3ff] text-white p-3 flex flex-col justify-between relative overflow-hidden group hover:shadow-xl hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer shadow-md select-none"
-                      >
-                        <div className="absolute inset-0 opacity-25 pointer-events-none bg-radial-at-t from-white/30 via-transparent to-transparent" />
-                        <div className="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-blue-200/10 blur-xl pointer-events-none" />
-                        
-                        <div>
-                          {/* Classic Windows 7 Color Logo Flag */}
-                          <div className="flex items-center w-6 h-6 mb-3 relative">
-                            <svg className="w-5 h-5 text-white/95" viewBox="0 0 24 24" fill="currentColor">
-                              <path d="M2.394 11.233c1.782.164 3.564.329 5.347.494.394-2.183.788-4.366 1.182-6.55-1.782-.164-3.564-.328-5.347-.493C2.182 6.868 1.988 9.05 1.794 11.233zm7.042.651c2.14.197 4.279.395 6.419.592.352-1.954.704-3.908 1.056-5.862-2.14-.197-4.279-.395-6.419-.592-.352 1.954-.704 3.908-1.056 5.862zm8.016.74c1.733.16 3.466.32 5.199.48.243-1.349.486-2.698.729-4.047-1.733-.16-3.466-.32-5.199-.48-.243 1.349-.486 2.698-.729 4.047z" />
-                            </svg>
-                          </div>
-                          
-                          <h5 className="text-[14px] font-extrabold tracking-tight leading-none">Windows 7</h5>
-                          <p className="text-[10px] text-blue-100 font-bold mt-0.5">SP1</p>
-                          
-                          <span className="inline-block px-1.5 py-0.5 bg-white/20 text-[7px] font-bold rounded-md mt-2 tracking-wide uppercase">
-                            Timeless & Trusted
-                          </span>
-                        </div>
-                        
-                        <div className="border-t border-white/10 pt-2 space-y-0.5 text-[8.5px] font-bold text-blue-50 text-left">
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>Easy to Use</span>
-                          </p>
-                          <p className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            <span>Proven Stability</span>
-                          </p>
-                        </div>
-                      </div>
-
-                    </div>
-                  </div>
-
-                </div>
-
-              </div>
-              
-              {/* Bottom White Horizontal Row with 5 badges */}
-              <div className="w-full bg-white border-t border-blue-100 mt-8 py-4 px-4 shadow-sm relative z-10">
-                <div className="max-w-7xl mx-auto grid grid-cols-2 md:grid-cols-5 gap-y-4 gap-x-2 justify-items-center items-center divide-x divide-slate-100">
-                  
-                  {/* Item 1 */}
-                  <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start">
-                    <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438z"/></svg>
-                    </div>
-                    <div className="text-left leading-tight">
-                      <p className="text-[10px] font-extrabold text-slate-900">Genuine License</p>
-                      <p className="text-[8px] text-slate-500 font-bold mt-0.5">100% Authentic</p>
-                    </div>
-                  </div>
-
-                  {/* Item 2 */}
-                  <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start">
-                    <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                    </div>
-                    <div className="text-left leading-tight">
-                      <p className="text-[10px] font-extrabold text-slate-900">Instant Delivery</p>
-                      <p className="text-[8px] text-slate-500 font-bold mt-0.5">Digital Download</p>
-                    </div>
-                  </div>
-
-                  {/* Item 3 */}
-                  <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start">
-                    <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-                    </div>
-                    <div className="text-left leading-tight">
-                      <p className="text-[10px] font-extrabold text-slate-900">Secure & Safe</p>
-                      <p className="text-[8px] text-slate-500 font-bold mt-0.5">Trusted Platform</p>
-                    </div>
-                  </div>
-
-                  {/* Item 4 */}
-                  <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start">
-                    <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581a1.125 1.125 0 001.59 0l4.318-4.318a1.125 1.125 0 000-1.59l-9.58-9.581A2.25 2.25 0 009.568 3zM6 6h.008v.008H6V6z"/></svg>
-                    </div>
-                    <div className="text-left leading-tight">
-                      <p className="text-[10px] font-extrabold text-slate-900">Best Prices</p>
-                      <p className="text-[8px] text-slate-500 font-bold mt-0.5">Unbeatable Deals</p>
-                    </div>
-                  </div>
-
-                  {/* Item 5 */}
-                  <div className="flex items-center gap-2.5 px-4 w-full justify-center md:justify-start col-span-2 md:col-span-1">
-                    <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-                    </div>
-                    <div className="text-left leading-tight">
-                      <p className="text-[10px] font-extrabold text-slate-900">24/7 Support</p>
-                      <p className="text-[8px] text-slate-500 font-bold mt-0.5">We're Always Here</p>
-                    </div>
-                  </div>
-
-                </div>
-              </div>
-
-            </section>
-          )}
-
-          {/* Active Filter and generic division sections */}
-          <section className="bg-slate-50 py-8 border-b border-slate-200">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-              {/* Active Filter Notification Alert Banner */}
-              {selectedSubcategory && (
-                <div className="bg-blue-50 border border-blue-200 rounded-3xl p-5 mb-12 flex flex-col sm:flex-row items-center justify-between gap-4 animate-in fade-in slide-in-from-top-4 duration-200" id="active-subcategory-banner">
+          {/* Active Filter Alert Banner (only shown when a category filter is active) */}
+          {selectedSubcategory && (
+            <section className="bg-slate-50 py-6 border-b border-slate-200">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div className="bg-blue-50 border border-blue-200 rounded-3xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4 animate-in fade-in slide-in-from-top-4 duration-200" id="active-subcategory-banner">
                   <div className="flex items-center gap-3.5 text-left">
                     <div className="p-2.5 bg-blue-100 text-blue-600 rounded-2xl flex-shrink-0">
                       <Layers className="w-5 h-5" />
@@ -6044,244 +5223,43 @@ export default function CustomerWebsite({
                     Show All Categories
                   </button>
                 </div>
-              )}
-
-              {/* Divider line to generic divisions */}
-              <div className="border-t border-slate-200 my-10 pt-10">
-                <h3 className="text-xs font-extrabold text-slate-400 uppercase tracking-widest font-mono text-center mb-8">
-                  Browse Genuine Software & Security Suites
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  {/* Software Category Card */}
-                  <div
-                    onClick={() => { 
-                      setSelectedCategory('software');
-                      setSelectedSubcategory(null);
-                    }}
-                    className={`bg-white border rounded-3xl p-8 hover:shadow-lg transition-all cursor-pointer group relative overflow-hidden ${
-                      (selectedCategory as string) === 'software' && !selectedSubcategory ? 'border-blue-500 ring-2 ring-blue-500/10' : 'border-slate-200 hover:border-blue-400'
-                    }`}
-                  >
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-blue-50 rounded-bl-full opacity-60 group-hover:scale-110 transition-transform" />
-                    <div className="relative z-10 space-y-4 max-w-md text-left">
-                      <span className="text-[10px] font-mono font-extrabold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full uppercase">
-                        Instant Digital Pool
-                      </span>
-                      <h3 className="text-xl font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors font-sans">
-                        Operating Systems & Office
-                      </h3>
-                      <p className="text-xs text-slate-500 leading-relaxed">
-                        LIFETIME retail activation keys for Microsoft Windows 10/11 Pro & Home, Microsoft Office 2019/2021/2024, and Adobe Cloud suites. Delivered instantly.
-                      </p>
-                      <div className="pt-2 flex items-center gap-1.5 text-xs text-blue-600 font-bold">
-                        <span>Browse Software Keys ({products.length} Products)</span>
-                        <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-all" />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Antivirus & Security Card */}
-                  <div
-                    onClick={() => { 
-                      setSelectedCategory('software');
-                      setSelectedSubcategory('Antivirus & Security');
-                    }}
-                    className={`bg-white border rounded-3xl p-8 hover:shadow-lg transition-all cursor-pointer group relative overflow-hidden ${
-                      selectedSubcategory === 'Antivirus & Security' ? 'border-emerald-500 ring-2 ring-emerald-500/10' : 'border-slate-200 hover:border-emerald-400'
-                    }`}
-                  >
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-50 rounded-bl-full opacity-60 group-hover:scale-110 transition-transform" />
-                    <div className="relative z-10 space-y-4 max-w-md text-left">
-                      <span className="text-[10px] font-mono font-extrabold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full uppercase">
-                        Security & Protection
-                      </span>
-                      <h3 className="text-xl font-extrabold text-slate-900 group-hover:text-emerald-600 transition-colors font-sans">
-                        Antivirus & Security Software
-                      </h3>
-                      <p className="text-xs text-slate-500 leading-relaxed">
-                        Shield your personal and enterprise devices with genuine Quick Heal, K7 Total Security, Net Protector, and ESET Internet Security license keys.
-                      </p>
-                      <div className="pt-2 flex items-center gap-1.5 text-xs text-emerald-600 font-bold">
-                        <span>Browse Antivirus Licenses</span>
-                        <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-all" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
               </div>
-            </div>
-          </section>
+            </section>
+          )}
 
-          {/* 7. POPULAR SOFTWARE PRODUCTS SECTION */}
-          <section className="bg-white py-14 border-b border-slate-200" id="popular-software">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {/* 7. POPULAR SOFTWARE PRODUCTS SECTION — VARIED BIG POSTER MASONRY */}
+          <section className="bg-slate-50/70 py-14 border-b border-slate-200" id="popular-software">
+            <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
                 <div>
-                  <span className="text-xs font-bold text-blue-600 uppercase tracking-widest font-mono">Digital Activations</span>
-                  <h2 className="text-3xl font-extrabold text-slate-900 mt-1 font-sans">Popular Software Keys</h2>
-                  <p className="text-xs text-slate-500 mt-1">Bind securely to your official vendor profile bypass licensing barriers.</p>
+                  <span className="text-xs font-semibold text-blue-700 tracking-wide">Digital Activations · 2026 Showcase</span>
+                  <h2 className="text-3xl font-extrabold text-slate-950 mt-1">All Software &amp; Antivirus Keys</h2>
+                  <p className="text-sm text-slate-500 mt-1">Company-branded editions with instant dispatch, invoice billing, and genuine activation.</p>
                 </div>
                 <button
                   onClick={() => { setSelectedCategory('software'); }}
-                  className="text-xs font-bold bg-slate-50 text-slate-700 hover:text-blue-600 hover:bg-white border border-slate-200 px-4 py-2.5 rounded-xl transition-all self-start sm:self-center cursor-pointer font-sans"
+                  className="text-xs font-bold bg-white text-slate-800 hover:text-blue-700 hover:border-blue-300 border border-slate-200 px-5 py-2.5 rounded-xl transition-all self-start sm:self-center cursor-pointer shadow-xs"
                 >
-                  View All Software
+                  View Full Catalogue
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-                {softwareProducts.map(product => (
-                  <div
-                    key={product.id}
-                    className={`bg-white rounded-3xl overflow-hidden group flex flex-col hover:shadow-xl hover:shadow-blue-900/5 transition-all duration-300 ${
-                      product.featured
-                        ? 'border border-amber-300/80 shadow-sm shadow-amber-500/5 bg-gradient-to-b from-amber-50/10 to-white'
-                        : 'border border-slate-200 hover:border-blue-300'
-                    }`}
-                  >
-                    <div className="relative h-48 bg-slate-100 overflow-hidden border-b border-slate-100">
-                      <img
-                        src={product.image}
-                        alt={product.name}
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                        referrerPolicy="no-referrer"
-                      />
-                      <span className="absolute top-3 left-3 bg-blue-600 text-white text-[10px] font-mono tracking-wider uppercase font-bold px-2.5 py-1 rounded-full shadow-md">
-                        Digital Activation
-                      </span>
-
-                      {product.featured && (
-                        <span className="absolute top-3 right-3 bg-amber-500 text-white text-[9px] font-extrabold px-2.5 py-1 rounded-full shadow-md flex items-center gap-1 uppercase tracking-wider">
-                          <Star className="w-3 h-3 fill-white text-white animate-pulse" />
-                          Featured
-                        </span>
-                      )}
-
-                      <div className="absolute bottom-3 right-3 flex items-center gap-1 px-2.5 py-1 bg-white/95 border border-slate-150 backdrop-blur rounded-lg text-xs font-semibold text-amber-500 shadow-sm">
-                        <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                        {product.rating}
-                      </div>
-                    </div>
-
-                    <div className="p-6 flex-1 flex flex-col justify-between">
-                      <div className="space-y-3">
-                        <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-2">
-                          {product.name}
-                        </h3>
-                        <p className="text-slate-500 text-xs line-clamp-2 leading-relaxed">
-                          {product.description}
-                        </p>
-                        <div className="border-t border-slate-100 pt-3 space-y-1">
-                          {product.features.slice(0, 2).map((feat, idx) => (
-                            <div key={idx} className="text-[11px] text-slate-600 flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
-                              <span className="truncate">{feat}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="mt-5 pt-4 border-t border-slate-150 flex items-center justify-between">
-                        <div>
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="text-base font-bold text-slate-950">₹{product.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                            <span className="text-xs text-slate-400 line-through">₹{product.originalPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                          </div>
-                          <p className="text-[10px] text-emerald-600 font-extrabold mt-0.5">
-                            Save {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => setSelectedProduct(product)}
-                            className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-800 rounded-xl transition-all"
-                            title="Specs Details"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => addToCart(product)}
-                            className="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-blue-100 cursor-pointer"
-                          >
-                            Add to Bag
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5 py-2">
+                {softwareProducts.map(product => renderScreenshotProductCard(product))}
               </div>
             </div>
           </section>
 
-          {/* 8. DEALS SECTION (Countdown deals & Active Coupons Copier) */}
-          <section className="bg-gradient-to-r from-blue-900 via-indigo-950 to-slate-900 text-white py-16" id="deals-section">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-              
-              {/* Countdown Deal */}
-              <div className="lg:col-span-7 space-y-5 text-center lg:text-left">
-                <span className="text-xs font-bold text-blue-400 uppercase tracking-widest font-mono">Special Promotion Price Lock</span>
-                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-none text-white font-sans">
-                  Limited Weekend Flash Sale! Office 2024 & Win 11 Key Bundle
-                </h2>
-                <p className="text-xs text-slate-300 max-w-xl mx-auto lg:mx-0">
-                  Unlock total system sovereignty with our exclusive software combo lock. Authentic Microsoft product keys with automated verification triggers delivered straight to your WhatsApp and Email box.
-                </p>
-
-                {/* Live Countdown Timer */}
-                <div className="flex items-center justify-center lg:justify-start gap-3 pt-2">
-                  <div className="bg-white/10 border border-white/15 px-4 py-3 rounded-2xl text-center min-w-[70px]">
-                    <span className="block text-2xl font-mono font-bold text-amber-400">{String(countdown.hours).padStart(2, '0')}</span>
-                    <span className="text-[10px] text-slate-400 uppercase">Hours</span>
-                  </div>
-                  <span className="text-xl font-bold text-amber-400 animate-pulse">:</span>
-                  <div className="bg-white/10 border border-white/15 px-4 py-3 rounded-2xl text-center min-w-[70px]">
-                    <span className="block text-2xl font-mono font-bold text-amber-400">{String(countdown.minutes).padStart(2, '0')}</span>
-                    <span className="text-[10px] text-slate-400 uppercase">Min</span>
-                  </div>
-                  <span className="text-xl font-bold text-amber-400 animate-pulse">:</span>
-                  <div className="bg-white/10 border border-white/15 px-4 py-3 rounded-2xl text-center min-w-[70px]">
-                    <span className="block text-2xl font-mono font-bold text-amber-400">{String(countdown.seconds).padStart(2, '0')}</span>
-                    <span className="text-[10px] text-slate-400 uppercase">Sec</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Active Coupons Copier */}
-              <div className="lg:col-span-5 bg-white/5 border border-white/10 p-6 rounded-3xl backdrop-blur-md space-y-4">
-                <div className="flex items-center gap-2">
-                  <Gift className="w-5 h-5 text-amber-400" />
-                  <h4 className="text-sm font-bold text-white font-sans">Active Promotional Coupons</h4>
-                </div>
-                <p className="text-[11px] text-slate-400">Click any voucher coupon card below to copy for instant checkout validation:</p>
-                
-                <div className="space-y-3 pt-1">
-                  {coupons.map(coupon => (
-                    <div
-                      key={coupon.code}
-                      onClick={() => {
-                        navigator.clipboard.writeText(coupon.code);
-                        addNotification('Voucher Copied', `Coupon code "${coupon.code}" successfully copied.`, 'success');
-                      }}
-                      className="border border-white/10 bg-white/5 hover:bg-white/10 p-3.5 rounded-2xl flex items-center justify-between cursor-pointer group transition-colors"
-                    >
-                      <div>
-                        <span className="text-xs font-extrabold tracking-wider font-mono text-amber-400">{coupon.code}</span>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {coupon.discountType === 'percentage' ? `${coupon.value}% Discount` : `₹${coupon.value} Off`} (Min: ₹{coupon.minSpend})
-                        </p>
-                      </div>
-                      <span className="text-[10px] font-bold bg-white/10 border border-white/5 px-2.5 py-1 rounded-lg text-white group-hover:bg-blue-600 transition-colors">
-                        Copy Code
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-            </div>
-          </section>
+          {/* 8. ANIMATED DUAL SOFTWARE PROMO BANNERS (4 Listed Software Designs) */}
+          <SoftwarePromoCarousel
+            products={products}
+            onExplore={({ brandCategory, searchQuery: query }) => {
+              setSelectedCategory('software');
+              setSelectedSubcategory(brandCategory ?? null);
+              setSearchQuery(query ?? '');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
 
           {/* 10. WHY CHOOSE US SECTION */}
           <section className="bg-white py-16 border-b border-slate-200" id="why-choose-us">
@@ -6338,19 +5316,19 @@ export default function CustomerWebsite({
                     {/* Responsive image background */}
                     <div className="absolute inset-0">
                       <img 
-                        src={offerBanner.desktopImage || offerBanner.image || "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?auto=format&fit=crop&w=1200"}
+                        src={resolvePosterImage(offerBanner.desktopImage || offerBanner.image || "/assets/software-logos/quick-heal-total-security.svg")}
                         className="hidden lg:block w-full h-full object-cover"
                         alt="Offer Desktop"
                         referrerPolicy="no-referrer"
                       />
                       <img 
-                        src={offerBanner.tabletImage || offerBanner.image || "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?auto=format&fit=crop&w=800"}
+                        src={resolvePosterImage(offerBanner.tabletImage || offerBanner.image || "/assets/software-logos/quick-heal-total-security.svg")}
                         className="hidden sm:block lg:hidden w-full h-full object-cover"
                         alt="Offer Tablet"
                         referrerPolicy="no-referrer"
                       />
                       <img 
-                        src={offerBanner.mobileImage || offerBanner.image || "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?auto=format&fit=crop&w=600"}
+                        src={resolvePosterImage(offerBanner.mobileImage || offerBanner.image || "/assets/software-logos/quick-heal-total-security.svg")}
                         className="block sm:hidden w-full h-full object-cover"
                         alt="Offer Mobile"
                         referrerPolicy="no-referrer"
@@ -6813,7 +5791,7 @@ export default function CustomerWebsite({
                   cart.map(item => (
                     <div key={item.product.id} className="flex gap-4 p-3 bg-slate-50 border border-slate-150 rounded-xl">
                       <img
-                        src={item.product.image}
+                        src={resolvePosterImage(item.product.image)}
                         alt={item.product.name}
                         className="w-16 h-16 object-cover rounded-lg bg-slate-100 border border-slate-200"
                         referrerPolicy="no-referrer"
@@ -7289,58 +6267,11 @@ export default function CustomerWebsite({
                 </label>
               </div>
 
-              {/* Shipping fields required ONLY if cart has hardware products */}
-              {cart.some(item => item.product.category === 'hardware') ? (
-                <div className="space-y-3 pt-3 border-t border-slate-150 animate-in fade-in">
-                  <div className="flex items-center gap-1.5 text-xs text-amber-600 font-semibold">
-                    <Info className="w-4 h-4" />
-                    Physical shipping details needed for PC hardware items.
-                  </div>
-                  
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Street Shipping Address</label>
-                    <textarea
-                      required
-                      value={shippingAddress}
-                      onChange={(e) => setShippingAddress(e.target.value)}
-                      placeholder="Flat No, Wing, Apartment name, Area, Street Address"
-                      rows={2}
-                      className="w-full px-3 py-2 bg-white border border-slate-250 rounded-lg text-xs text-slate-850 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-sm resize-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">City</label>
-                      <input
-                        type="text"
-                        required
-                        value={shippingCity}
-                        onChange={(e) => setShippingCity(e.target.value)}
-                        placeholder="e.g. Mumbai"
-                        className="w-full px-3 py-2 bg-white border border-slate-250 rounded-lg text-xs text-slate-850 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">Postal Pincode</label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={6}
-                        value={shippingPin}
-                        onChange={(e) => setShippingPin(e.target.value.replace(/\D/g, ''))}
-                        placeholder="400001"
-                        className="w-full px-3 py-2 bg-white border border-slate-250 rounded-lg text-xs text-slate-850 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-mono shadow-sm"
-                      />
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3 bg-blue-50 border border-blue-100 text-blue-800 text-xs rounded-lg flex items-start gap-2 shadow-sm">
-                  <CheckCircle2 className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
-                  <span>Your cart contains only digital software keys. Instant activations will be dispatched to <strong>{customerEmail || 'your email'}</strong>, bypassing postal courier shipping.</span>
-                </div>
-              )}
+              {/* Digital software delivery note */}
+              <div className="p-3 bg-blue-50 border border-blue-100 text-blue-800 text-xs rounded-lg flex items-start gap-2 shadow-sm">
+                <CheckCircle2 className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
+                <span>Your order contains digital software licenses. Instant activations will be dispatched to <strong>{customerEmail || 'your email'}</strong> and WhatsApp upon payment confirmation.</span>
+              </div>
 
               {/* Customer Wallet Balance Selector Box */}
               {availableWallet > 0 && (

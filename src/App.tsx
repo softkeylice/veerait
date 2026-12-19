@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Product, Order, Coupon, PromoBanner, LicenseKey, AppNotification, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction } from './types';
 import { INITIAL_PRODUCTS, INITIAL_COUPONS, INITIAL_BANNERS, INITIAL_LICENSE_KEYS, INITIAL_CATEGORIES } from './data/initialData';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
@@ -11,14 +11,14 @@ import { isDummyOrTestOrder } from './utils/salesFilter';
 
 import CustomerHeader from './components/CustomerHeader';
 import CustomerWebsite from './components/CustomerWebsite';
-import CustomerDashboard from './components/CustomerDashboard';
-import AdminPanel from './components/AdminPanel';
-import OrderTracking from './components/OrderTracking';
-import AuthModal from './components/AuthModal';
-import AdminAuthModal from './components/AdminAuthModal';
-import B2bSignup from './components/B2bSignup';
 import SecurityGuard from './components/SecurityGuard';
 import { Bell, X, ShieldCheck, Heart, ShieldAlert } from 'lucide-react';
+
+const CustomerDashboard = lazy(() => import('./components/CustomerDashboard'));
+const AdminPanel = lazy(() => import('./components/AdminPanel'));
+const OrderTracking = lazy(() => import('./components/OrderTracking'));
+const AuthModal = lazy(() => import('./components/AuthModal'));
+const AdminAuthModal = lazy(() => import('./components/AdminAuthModal'));
 
 function ToastItem({ notif, onClose }: { notif: AppNotification; onClose: () => void; key?: string }) {
   useEffect(() => {
@@ -331,17 +331,28 @@ export default function App() {
     const saved = localStorage.getItem('supabase_products');
     if (saved) {
       try {
-        const parsed = (JSON.parse(saved) as Product[]).filter(item => item.id !== 'test-upi-1rs' && item.id !== 'sw-antifraud');
-        const mapped = parsed.map(item => {
-          if (item.id === 'sw-win11pro') {
-            return { ...item, price: 1.00 };
-          }
-          return item;
+        const rawParsed = JSON.parse(saved);
+        const parsed = (Array.isArray(rawParsed) ? rawParsed : []).filter(
+          (item: any) => item && item.category === 'software' && typeof item.id === 'string' && item.id.startsWith('vc-')
+        );
+        const byId = new Map(parsed.map(item => [item.id, item]));
+        const merged: Product[] = INITIAL_PRODUCTS.map(p => {
+          const existing = byId.get(p.id);
+          if (!existing) return p;
+          return {
+            ...p,
+            price: typeof existing.price === 'number' && existing.price > 0 ? existing.price : p.price,
+            originalPrice: typeof existing.originalPrice === 'number' && existing.originalPrice > 0 ? existing.originalPrice : p.originalPrice,
+            stock: typeof existing.stock === 'number' ? existing.stock : p.stock,
+            featured: existing.featured ?? p.featured,
+            bulkTiers: existing.bulkTiers ?? p.bulkTiers,
+            b2bOnly: existing.b2bOnly ?? p.b2bOnly
+          };
         });
-        const merged = [...mapped];
-        for (const p of INITIAL_PRODUCTS) {
-          if (!merged.some(item => item.id === p.id)) {
-            merged.push(p);
+        // Preserve any Admin-created custom vc- software products
+        for (const extra of parsed) {
+          if (!INITIAL_PRODUCTS.some(p => p.id === extra.id)) {
+            merged.push(extra);
           }
         }
         localStorage.setItem('supabase_products', JSON.stringify(merged));
@@ -364,8 +375,14 @@ export default function App() {
   }, [products]);
 
   const [coupons, setCouponsState] = useState<Coupon[]>(() => {
-    const saved = localStorage.getItem('supabase_coupons');
-    return saved ? JSON.parse(saved) : INITIAL_COUPONS;
+    try {
+      const saved = localStorage.getItem('supabase_coupons');
+      if (!saved) return INITIAL_COUPONS;
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : INITIAL_COUPONS;
+    } catch {
+      return INITIAL_COUPONS;
+    }
   });
 
   // History & Back/Forward Navigation tracking
@@ -539,19 +556,36 @@ export default function App() {
   }, [products]);
 
   const [banners, setBannersState] = useState<PromoBanner[]>(() => {
-    const saved = localStorage.getItem('supabase_banners');
-    return saved ? JSON.parse(saved) : INITIAL_BANNERS;
+    try {
+      const saved = localStorage.getItem('supabase_banners');
+      if (!saved) return INITIAL_BANNERS;
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : INITIAL_BANNERS;
+    } catch {
+      return INITIAL_BANNERS;
+    }
   });
 
   const [licenseKeys, setLicenseKeysState] = useState<LicenseKey[]>(() => {
-    const saved = localStorage.getItem('supabase_license_keys');
-    return saved ? JSON.parse(saved) : INITIAL_LICENSE_KEYS;
+    try {
+      const saved = localStorage.getItem('supabase_license_keys');
+      if (!saved) return INITIAL_LICENSE_KEYS;
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : INITIAL_LICENSE_KEYS;
+    } catch {
+      return INITIAL_LICENSE_KEYS;
+    }
   });
 
   const [licenseHistory, setLicenseHistoryState] = useState<LicenseHistoryEntry[]>(() => {
-    const saved = localStorage.getItem('supabase_license_history');
-    if (saved) return JSON.parse(saved);
-    return [];
+    try {
+      const saved = localStorage.getItem('supabase_license_history');
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   });
 
   const [orders, setOrdersState] = useState<Order[]>(() => {
@@ -568,8 +602,30 @@ export default function App() {
   });
 
   const [categories, setCategoriesState] = useState<Category[]>(() => {
+    const deprecatedSlugs = new Set(['operating-systems', 'office-productivity', 'security-antivirus', 'super-saver-combos']);
     const saved = localStorage.getItem('supabase_categories');
-    return saved ? JSON.parse(saved) : INITIAL_CATEGORIES;
+    if (saved) {
+      try {
+        const parsed = (JSON.parse(saved) as Category[]).filter(
+          c => c.type !== 'hardware' && !deprecatedSlugs.has(c.slug)
+        );
+        const bySlug = new Map(parsed.map(c => [c.slug, c]));
+        const merged: Category[] = INITIAL_CATEGORIES.map(c => {
+          const existing = bySlug.get(c.slug);
+          return existing ? { ...c, itemCount: existing.itemCount, totalStock: existing.totalStock } : c;
+        });
+        for (const extra of parsed) {
+          if (!INITIAL_CATEGORIES.some(c => c.slug === extra.slug)) {
+            merged.push(extra);
+          }
+        }
+        localStorage.setItem('supabase_categories', JSON.stringify(merged));
+        return merged;
+      } catch {
+        return INITIAL_CATEGORIES;
+      }
+    }
+    return INITIAL_CATEGORIES;
   });
 
   const [resellers, setResellersState] = useState<B2BReseller[]>(() => {
@@ -703,7 +759,11 @@ export default function App() {
               rating: p.rating,
               reviews_count: p.reviewsCount,
               stock: p.stock,
-              specs: { ...p.specs, b2bOnly: p.b2bOnly || false },
+              specs: {
+                ...p.specs,
+                brandCategory: p.brandCategory || p.specs?.brandCategory,
+                b2bOnly: p.b2bOnly || false
+              },
               features: p.features,
               installer_url: p.installerUrl,
               license_required: p.licenseRequired || false,
@@ -952,60 +1012,61 @@ export default function App() {
         if (prodErr) throw prodErr;
 
         if (dbProducts && dbProducts.length > 0) {
-          mappedProducts = dbProducts.map(p => {
-            const parsedSpecs = (() => {
-              try {
-                if (typeof p.specs === 'string') {
-                  return JSON.parse(p.specs);
-                }
-                return p.specs || {};
-              } catch (e) {
-                return {};
-              }
-            })();
-            return {
-              id: p.id,
-              name: p.name,
-              description: p.description,
-              longDescription: p.long_description || '',
-              category: p.category,
-              price: Number(p.price),
-              originalPrice: Number(p.original_price || p.price),
-              image: p.image,
-              images: p.images || [],
-              rating: Number(p.rating || 5.0),
-              reviewsCount: p.reviews_count || 0,
-              stock: p.stock || 0,
-              specs: parsedSpecs,
-              features: p.features || [],
-              installerUrl: p.installer_url || undefined,
-              licenseRequired: p.license_required,
-              weight: p.weight || undefined,
-              dimensions: p.dimensions || undefined,
-              featured: p.featured,
-              seoTitle: p.seo_title || undefined,
-              seoDescription: p.seo_description || undefined,
-              seoKeywords: p.seo_keywords || undefined,
-              b2bOnly: parsedSpecs.b2bOnly || false
-            };
-          });
-
-          // Merge any newly defined INITIAL_PRODUCTS in code that aren't in Supabase yet
-          const mappedWithPrices = mappedProducts
-            .filter(p => p.id !== 'test-upi-1rs' && p.id !== 'sw-antifraud')
+          mappedProducts = dbProducts
+            .filter(p => p.category === 'software' && typeof p.id === 'string' && p.id.startsWith('vc-'))
             .map(p => {
-              if (p.id === 'sw-win11pro') {
-                return { ...p, price: 1.00 };
-              }
-              return p;
+              const parsedSpecs = (() => {
+                try {
+                  if (typeof p.specs === 'string') {
+                    return JSON.parse(p.specs);
+                  }
+                  return p.specs || {};
+                } catch (e) {
+                  return {};
+                }
+              })();
+              const initialMatch = INITIAL_PRODUCTS.find(ip => ip.id === p.id);
+              return {
+                id: p.id,
+                name: initialMatch?.name || p.name,
+                description: initialMatch?.description || p.description,
+                longDescription: initialMatch?.longDescription || p.long_description || '',
+                category: 'software' as const,
+                brandCategory: parsedSpecs.brandCategory || initialMatch?.brandCategory || 'Antivirus & Internet Security',
+                price: Number(p.price ?? 0) > 0 ? Number(p.price) : (initialMatch?.price ?? 0),
+                originalPrice: Number(p.original_price ?? 0) > 0 ? Number(p.original_price) : (initialMatch?.originalPrice ?? (Number(p.price ?? 0) > 0 ? Number(p.price) : (initialMatch?.price ?? 0))),
+                image: initialMatch?.image || p.image,
+                images: p.images || initialMatch?.images || [],
+                rating: Number(p.rating || 5.0),
+                reviewsCount: p.reviews_count || 0,
+                stock: p.stock ?? initialMatch?.stock ?? 0,
+                specs: parsedSpecs,
+                features: initialMatch?.features || p.features || [],
+                installerUrl: p.installer_url || undefined,
+                licenseRequired: p.license_required ?? initialMatch?.licenseRequired ?? true,
+                weight: p.weight || undefined,
+                dimensions: p.dimensions || undefined,
+                featured: p.featured ?? initialMatch?.featured ?? false,
+                seoTitle: p.seo_title || undefined,
+                seoDescription: p.seo_description || undefined,
+                seoKeywords: p.seo_keywords || undefined,
+                b2bOnly: parsedSpecs.b2bOnly || false,
+                bulkTiers: initialMatch?.bulkTiers
+              };
             });
-          const merged = [...mappedWithPrices];
+
+          const byId = new Map(mappedProducts.map(item => [item.id, item]));
+          const merged: Product[] = [];
           let mergedCount = 0;
+
           for (const p of INITIAL_PRODUCTS) {
-            if (!merged.some(item => item.id === p.id)) {
-              merged.unshift(p);
+            const existing = byId.get(p.id);
+            if (existing) {
+              merged.push(existing);
+            } else {
+              merged.push(p);
               mergedCount++;
-              // Auto-seed this new product to Supabase background
+              // Auto-seed new official software product to Supabase background
               supabase.from('products').upsert({
                 id: p.id,
                 name: p.name,
@@ -1019,7 +1080,7 @@ export default function App() {
                 rating: p.rating,
                 reviews_count: p.reviewsCount,
                 stock: p.stock,
-                specs: { ...p.specs, b2bOnly: p.b2bOnly || false },
+                specs: { ...p.specs, brandCategory: p.brandCategory, b2bOnly: p.b2bOnly || false },
                 features: p.features,
                 installer_url: p.installerUrl,
                 license_required: p.licenseRequired || false,
@@ -1031,17 +1092,26 @@ export default function App() {
                 seo_keywords: p.seoKeywords || undefined
               }).then(({ error }) => {
                 if (error) console.error('[SUPABASE] Failed to auto-seed product:', p.id, error);
-                else console.log('[SUPABASE] Auto-seeded new product:', p.id);
               });
             }
           }
+
+          // Include any custom admin-added vc- products from DB
+          for (const extra of mappedProducts) {
+            if (!INITIAL_PRODUCTS.some(ip => ip.id === extra.id)) {
+              merged.push(extra);
+            }
+          }
+
           if (mergedCount > 0) {
             console.log(`[SUPABASE] Merged ${mergedCount} new INITIAL_PRODUCTS into Supabase list.`);
           }
+          localStorage.setItem('supabase_products', JSON.stringify(merged));
           setProductsState(merged);
         } else {
           // No products in DB, seed everything
           setProductsState(INITIAL_PRODUCTS);
+          localStorage.setItem('supabase_products', JSON.stringify(INITIAL_PRODUCTS));
           for (const p of INITIAL_PRODUCTS) {
             await supabase.from('products').upsert({
               id: p.id,
@@ -1056,7 +1126,7 @@ export default function App() {
               rating: p.rating,
               reviews_count: p.reviewsCount,
               stock: p.stock,
-              specs: { ...p.specs, b2bOnly: p.b2bOnly || false },
+              specs: { ...p.specs, brandCategory: p.brandCategory, b2bOnly: p.b2bOnly || false },
               features: p.features,
               installer_url: p.installerUrl,
               license_required: p.licenseRequired || false,
@@ -1122,21 +1192,48 @@ export default function App() {
         console.warn('[SUPABASE] Failed to load banners:', err);
       }
 
-      // 4. Fetch Categories
+      // 4. Fetch Categories (Software-only canonical 8 categories)
       try {
+        const deprecatedSlugs = new Set(['operating-systems', 'office-productivity', 'security-antivirus', 'super-saver-combos']);
         const { data: dbCategories, error: catErr } = await supabase.from('categories').select('*');
         if (catErr) throw catErr;
-        if (dbCategories && dbCategories.length > 0) {
-          setCategoriesState(dbCategories.map(c => ({
-            id: c.id,
-            name: c.name,
-            slug: c.slug,
-            description: c.description || '',
-            type: (c.category_type || 'software') as 'software' | 'hardware',
+        const mappedDb: Category[] = (dbCategories || [])
+          .filter((c: any) => c.category_type !== 'hardware' && !deprecatedSlugs.has(c.slug))
+          .map((c: any) => ({
+            id: String(c.id),
+            name: String(c.name),
+            slug: String(c.slug),
+            description: String(c.description || ''),
+            type: 'software' as const,
             itemCount: 0,
             totalStock: 0
-          })));
+          }));
+        const bySlug = new Map<string, Category>(mappedDb.map(c => [c.slug, c]));
+        const mergedCats: Category[] = [];
+        for (const cat of INITIAL_CATEGORIES) {
+          const existing = bySlug.get(cat.slug);
+          if (existing) {
+            mergedCats.push({ ...cat, id: existing.id });
+          } else {
+            mergedCats.push(cat);
+            supabase.from('categories').upsert({
+              id: cat.id,
+              name: cat.name,
+              slug: cat.slug,
+              description: cat.description,
+              category_type: 'software'
+            }).then(({ error }) => {
+              if (error) console.warn('[SUPABASE] Category auto-seed failed:', cat.slug, error);
+            });
+          }
         }
+        for (const extra of mappedDb) {
+          if (!INITIAL_CATEGORIES.some(c => c.slug === extra.slug)) {
+            mergedCats.push(extra);
+          }
+        }
+        setCategoriesState(mergedCats);
+        localStorage.setItem('supabase_categories', JSON.stringify(mergedCats));
       } catch (err) {
         console.warn('[SUPABASE] Failed to load categories:', err);
       }
@@ -1732,29 +1829,31 @@ export default function App() {
         {currentScreen === 'dashboard' && (
           (user && user.role !== 'admin') ? (
             <React.Fragment key={user.id || user.phone || user.email || 'guest'}>
-              <CustomerDashboard
-                orders={orders}
-                user={user}
-                addNotification={addNotification}
-                setCurrentScreen={setCurrentScreen}
-                setUser={setUser}
-                handleLogout={() => {
-                  setUser(null);
-                  setCart([]);
-                  setIsCartOpen(false);
-                  localStorage.removeItem('supabase_cart');
-                  localStorage.removeItem('customer_user');
-                  localStorage.removeItem('session_token');
-                  localStorage.removeItem('customer_session_token');
-                  localStorage.removeItem('admin_session_token');
-                  setCurrentScreen('store');
-                  addNotification('Logged Out', 'You have been signed out successfully.', 'info');
-                }}
-                resellers={resellers}
-                setResellers={setResellers}
-                walletTransactions={walletTransactions}
-                setWalletTransactions={setWalletTransactions}
-              />
+              <Suspense fallback={<div className="py-20 text-center text-sm text-slate-500">Loading dashboard...</div>}>
+                <CustomerDashboard
+                  orders={orders}
+                  user={user}
+                  addNotification={addNotification}
+                  setCurrentScreen={setCurrentScreen}
+                  setUser={setUser}
+                  handleLogout={() => {
+                    setUser(null);
+                    setCart([]);
+                    setIsCartOpen(false);
+                    localStorage.removeItem('supabase_cart');
+                    localStorage.removeItem('customer_user');
+                    localStorage.removeItem('session_token');
+                    localStorage.removeItem('customer_session_token');
+                    localStorage.removeItem('admin_session_token');
+                    setCurrentScreen('store');
+                    addNotification('Logged Out', 'You have been signed out successfully.', 'info');
+                  }}
+                  resellers={resellers}
+                  setResellers={setResellers}
+                  walletTransactions={walletTransactions}
+                  setWalletTransactions={setWalletTransactions}
+                />
+              </Suspense>
             </React.Fragment>
           ) : (
             <div className="max-w-md mx-auto my-12 p-6 bg-white rounded-2xl border border-blue-100 shadow-sm text-center">
@@ -1778,28 +1877,30 @@ export default function App() {
 
         {currentScreen === 'admin' && (
           (user && user.role === 'admin') ? (
-            <AdminPanel
-              products={products}
-              setProducts={setProducts}
-              orders={orders}
-              setOrders={setOrders}
-              onReplaceOrdersFromServer={replaceOrdersFromServer}
-              coupons={coupons}
-              setCoupons={setCoupons}
-              banners={banners}
-              setBanners={setBanners}
-              licenseKeys={licenseKeys}
-              setLicenseKeys={setLicenseKeys}
-              licenseHistory={licenseHistory}
-              setLicenseHistory={setLicenseHistory}
-              categories={categories}
-              setCategories={setCategories}
-              addNotification={addNotification}
-              resellers={resellers}
-              setResellers={setResellers}
-              walletTransactions={walletTransactions}
-              setWalletTransactions={setWalletTransactions}
-            />
+            <Suspense fallback={<div className="py-20 text-center text-sm text-slate-500">Loading Admin Console...</div>}>
+              <AdminPanel
+                products={products}
+                setProducts={setProducts}
+                orders={orders}
+                setOrders={setOrders}
+                onReplaceOrdersFromServer={replaceOrdersFromServer}
+                coupons={coupons}
+                setCoupons={setCoupons}
+                banners={banners}
+                setBanners={setBanners}
+                licenseKeys={licenseKeys}
+                setLicenseKeys={setLicenseKeys}
+                licenseHistory={licenseHistory}
+                setLicenseHistory={setLicenseHistory}
+                categories={categories}
+                setCategories={setCategories}
+                addNotification={addNotification}
+                resellers={resellers}
+                setResellers={setResellers}
+                walletTransactions={walletTransactions}
+                setWalletTransactions={setWalletTransactions}
+              />
+            </Suspense>
           ) : (
             <div className="max-w-md mx-auto my-12 p-6 bg-white rounded-2xl border border-red-100 shadow-sm text-center">
               <div className="w-12 h-12 bg-red-50 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -1821,38 +1922,42 @@ export default function App() {
         )}
 
         {currentScreen === 'tracking' && (
-          <OrderTracking
-            orders={orders}
-            addNotification={addNotification}
-          />
+          <Suspense fallback={<div className="py-20 text-center text-sm text-slate-500">Loading Order Tracker...</div>}>
+            <OrderTracking
+              orders={orders}
+              addNotification={addNotification}
+            />
+          </Suspense>
         )}
       </div>
 
       {/* Auth Modal Overlay */}
-      {isAuthOpen && authModalIsAdmin ? (
-        <AdminAuthModal
-          isOpen={isAuthOpen}
-          onClose={() => {
-            handleSetIsAuthOpen(false);
-            setPendingProduct(null);
-          }}
-          onLoginSuccess={(adminUser) => handleLoginSuccess(adminUser, [])}
-          addNotification={addNotification}
-        />
-      ) : (
-        <AuthModal
-          isOpen={isAuthOpen && !authModalIsAdmin}
-          onClose={() => {
-            handleSetIsAuthOpen(false);
-            setPendingProduct(null);
-          }}
-          setUser={setUser}
-          addNotification={addNotification}
-          onLoginSuccess={handleLoginSuccess}
-          resellers={resellers}
-          setResellers={setResellers}
-        />
-      )}
+      <Suspense fallback={null}>
+        {isAuthOpen && authModalIsAdmin ? (
+          <AdminAuthModal
+            isOpen={isAuthOpen}
+            onClose={() => {
+              handleSetIsAuthOpen(false);
+              setPendingProduct(null);
+            }}
+            onLoginSuccess={(adminUser) => handleLoginSuccess(adminUser, [])}
+            addNotification={addNotification}
+          />
+        ) : isAuthOpen ? (
+          <AuthModal
+            isOpen={isAuthOpen && !authModalIsAdmin}
+            onClose={() => {
+              handleSetIsAuthOpen(false);
+              setPendingProduct(null);
+            }}
+            setUser={setUser}
+            addNotification={addNotification}
+            onLoginSuccess={handleLoginSuccess}
+            resellers={resellers}
+            setResellers={setResellers}
+          />
+        ) : null}
+      </Suspense>
 
       {/* Footer Branding Area */}
       <footer className="bg-white border-t border-slate-200 text-slate-500 py-10" id="footer-branding">

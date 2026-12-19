@@ -56,18 +56,54 @@ export default function CustomerHeader({
 }: CustomerHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
-  const [expandedCategory, setExpandedCategory] = useState<string | null>('QUICK HEAL');
+  const [expandedCategory, setExpandedCategory] = useState<string | null>('Antivirus & Internet Security');
 
   const SUBCATEGORIES_MAP: Record<string, string[]> = {
-    'Office': ['Office 2021 Home & Business', 'Office 2024 Professional Plus', 'Microsoft 365 Personal'],
-    'Windows': ['Windows 11 Professional Retail Key', 'Windows 10 Pro Retail Key', 'Windows 11 Home Key'],
-    'QUICK HEAL': ['Quick Heal Total Security', 'Quick Heal Antivirus Pro', 'Quick Heal Internet Security'],
-    'KASPERSKY': ['Kaspersky Total Security', 'Kaspersky Internet Security', 'Kaspersky Premium'],
-    'K7 KEYS': ['K7 Total Security', 'K7 Antivirus Premium'],
-    'Mcafee': ['McAfee Total Protection', 'McAfee Antivirus Plus'],
-    'ESET': ['ESET NOD32 Antivirus', 'ESET Internet Security'],
-    'NET PROTECTOR': ['Net Protector Total Security', 'Net Protector Zurity'],
-    'GUARDIAN': ['Guardian NetSecure', 'Guardian Total Security']
+    'Antivirus & Internet Security': [
+      'Quick Heal Pro 1 User 3 Years',
+      'Quick Heal Total Security',
+      'Quick Heal Internet Security 1 User 1 Year',
+      'Quick Heal Internet Security 2 Users 1 Year',
+      'Quick Heal Internet Security 3 Users 1 Year',
+      'K7 Total Security 10 Users 3 Years',
+      'Guardian Net Secure 1 User 1 Year',
+      'Guardian Internet Security 1 User 1 Year'
+    ],
+    'Windows & Operating Systems': [
+      'Windows 10 Pro Lifetime Validity',
+      'Windows 10 Enterprise Lifetime Validity',
+      'Windows 11 Pro Lifetime Validity',
+      'Windows 11 Enterprise Lifetime Validity'
+    ],
+    'Microsoft Office': [
+      'Office Prof. Plus 2019 Online Activation (Lifetime)',
+      'Office Prof. Plus 2021 Online Activation (Lifetime)',
+      'Office Prof. Plus 2021 Phone Activation (Lifetime)',
+      'Office Prof. Plus 2021 Bind Key 1 PC Lifetime',
+      'Office Home & Business 2024 1 Device (Windows/Mac)',
+      'Office 21 Home & Business (Mac) Bind Key 1 Device (Lifetime)',
+      'Office 365 (Windows/MAC/Android/iPad) 5 Devices - 1 Year'
+    ],
+    'Microsoft Project': [
+      'Microsoft Project Professional 2019 Key',
+      'Microsoft Project Professional 2021 Key'
+    ],
+    'Microsoft Visio': [
+      'Visio Professional 2019 Lifetime Validity',
+      'Visio Professional 2021 Lifetime Validity'
+    ],
+    'Microsoft Visual Studio': [
+      'Visual Studio 2019 Professional Lifetime Validity'
+    ],
+    'Windows Server': [
+      'Windows Server 2022 Standard Lifetime Key',
+      'Windows Server 2025 Standard Lifetime Key'
+    ],
+    'Business / Utility Software': [
+      'Renewal Manager 1 User 1 Year',
+      'Replacement Module 1 User 1 Year',
+      'Smart Quotation 1 User 1 Year'
+    ]
   };
 
   const cartItemsCount = cart.reduce((acc, item) => acc + item.quantity, 0);
@@ -86,26 +122,26 @@ export default function CustomerHeader({
 
   return (
     <div className="w-full flex flex-col" id="customer-header-container">
-      {/* 1. TOP INFORMATION BAR (Black Theme) */}
-      <div className="bg-black text-white text-[11px] md:text-xs py-2 px-4 shadow-sm font-medium border-b border-zinc-800" id="top-info-bar">
+      {/* 1. TOP INFORMATION BAR (Obsidian Slate Theme) */}
+      <div className="bg-[#0B1220] text-white text-[11px] md:text-xs py-2 px-4 font-medium border-b border-slate-800/80" id="top-info-bar">
         <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-4">
           <div className="flex items-center gap-5">
-            <span className="flex items-center gap-1.5 text-zinc-300">
-              <Phone className="w-3.5 h-3.5 text-[#8cc33f]" />
-              <span>Technical Help: <strong className="text-white font-mono">+91-8485865677</strong> | Sales: <strong className="text-white font-mono">+91-9764528777</strong> <span className="text-zinc-500">(Mon - Sat, 11 AM - 7 PM)</span></span>
+            <span className="flex items-center gap-1.5 text-slate-300">
+              <Phone className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Technical Help: <strong className="text-white font-mono tabular-nums">+91-8485865677</strong> | Sales: <strong className="text-white font-mono tabular-nums">+91-9764528777</strong> <span className="text-slate-400">(Mon - Sat, 11 AM - 7 PM)</span></span>
             </span>
           </div>
-          <div className="flex items-center gap-5 font-medium text-zinc-300 text-[10px] md:text-xs">
-            <span className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer">
+          <div className="flex items-center gap-5 font-medium text-slate-300 text-[10px] md:text-xs">
+            <span className="flex items-center gap-1 hover:text-white transition-colors">
               <Zap className="w-3.5 h-3.5 text-amber-400 fill-amber-400/20" />
               <span>Instant Delivery</span>
             </span>
-            <span className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer">
+            <span className="flex items-center gap-1 hover:text-white transition-colors">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               <span>100% Genuine Keys</span>
             </span>
-            <span className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer">
-              <Shield className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="flex items-center gap-1 hover:text-white transition-colors">
+              <Shield className="w-3.5 h-3.5 text-sky-400" />
               <span>Secure Payment</span>
             </span>
             <button
@@ -117,7 +153,7 @@ export default function CustomerHeader({
                   setIsAuthOpen(true, true);
                 }
               }}
-              className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 hover:text-amber-200 border border-amber-400/30 rounded-md font-bold transition-all cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-amber-300 hover:text-amber-200 border border-white/15 rounded-md font-bold transition-all cursor-pointer whitespace-nowrap"
               id="header-admin-panel-btn"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
@@ -127,8 +163,8 @@ export default function CustomerHeader({
         </div>
       </div>
 
-      {/* 2. THE MAIN WOOCOMMERCE HEADER */}
-      <header className="bg-white border-b border-slate-200 text-slate-800 shadow-sm" id="customer-header">
+      {/* 2. THE MAIN STORE HEADER */}
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 text-slate-900" id="customer-header">
         <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="flex items-center justify-between min-h-[96px] sm:min-h-[124px] py-2 gap-4">
             
@@ -146,22 +182,31 @@ export default function CustomerHeader({
               }}
             />
 
-            {/* Premium Integrated Search & Category Selection Dropdown */}
-            <div className="flex-1 max-w-2xl hidden md:flex items-center border-2 border-[#8cc33f] rounded-xl bg-white overflow-hidden shadow-sm focus-within:ring-2 focus-within:ring-[#8cc33f]/20 transition-all">
+            {/* Integrated Search & Category Selection */}
+            <div className="flex-1 max-w-2xl hidden md:flex items-center border border-slate-300 rounded-xl bg-slate-50/70 overflow-hidden shadow-xs focus-within:border-blue-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-600/15 transition-all">
               {/* Category Dropdown */}
-              <div className="relative border-r border-slate-200 bg-slate-50">
+              <div className="relative border-r border-slate-200 bg-white max-w-[210px]">
                 <select
-                  value={selectedCategory}
+                  value={selectedSubcategory || 'all'}
                   onChange={(e) => {
-                    setSelectedCategory(e.target.value as any);
-                    addNotification('Filter Changed', `Category set to ${e.target.value}`, 'info');
+                    const val = e.target.value;
+                    setCurrentScreen('store');
+                    if (val === 'all') {
+                      setSelectedCategory('all');
+                      setSelectedSubcategory(null);
+                    } else {
+                      setSelectedCategory('all');
+                      setSelectedSubcategory(val);
+                    }
                     if (setSelectedProduct) setSelectedProduct(null);
                   }}
-                  className="bg-transparent pl-4 pr-9 py-2.5 text-xs font-bold text-slate-700 outline-none appearance-none cursor-pointer hover:bg-slate-100 transition-colors"
+                  className="bg-transparent pl-4 pr-9 py-2.5 text-xs font-bold text-slate-700 outline-none appearance-none cursor-pointer hover:bg-slate-50 transition-colors w-full truncate"
                   id="category-header-select"
                 >
                   <option value="all">All Categories</option>
-                  <option value="software">Software Keys</option>
+                  {BRAND_CATEGORIES.map(cat => (
+                    <option key={cat.slug} value={cat.name}>{cat.name}</option>
+                  ))}
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-500 absolute right-3.5 top-3.5 pointer-events-none" />
               </div>
@@ -178,7 +223,7 @@ export default function CustomerHeader({
                     }
                     if (setSelectedProduct) setSelectedProduct(null);
                   }}
-                  placeholder="Search for products, software, keys..."
+                  placeholder="Search Office 2021, Windows 11 Pro, Quick Heal, Server..."
                   className="w-full bg-transparent pl-4 pr-10 py-2.5 text-xs text-slate-800 outline-none placeholder-slate-400 font-medium"
                   id="header-search-input"
                 />
@@ -192,12 +237,12 @@ export default function CustomerHeader({
                 )}
               </div>
 
-              {/* Lime Green Search Button */}
+              {/* Cobalt Search Button */}
               <button
                 onClick={() => {
                   if (currentScreen !== 'store') setCurrentScreen('store');
                 }}
-                className="bg-[#8cc33f] hover:bg-[#7cb232] text-white px-5 py-3 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                className="bg-[#0B1220] hover:bg-blue-600 text-white px-5 py-3 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 aria-label="Search"
               >
                 <Search className="w-4.5 h-4.5 stroke-[2.5]" />
@@ -389,18 +434,16 @@ export default function CustomerHeader({
         </div>
       )}
 
-      {/* 3. HORIZONTAL CATEGORY MENU (Dark Black Navigation matching pcdealsindia.com) */}
-      <div className="bg-[#0c1320] border-b border-slate-950 text-white text-xs py-2 shadow-md relative z-30" id="category-menu">
+      {/* 3. HORIZONTAL CATEGORY MENU */}
+      <div className="bg-[#0B1220] border-b border-slate-800 text-white text-xs py-2 relative z-30" id="category-menu">
         <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 flex flex-col gap-2">
           
-          {/* Row 1: Main Products & Core Microsoft Suites */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 w-full min-w-0">
               
-              {/* Static Controls (Not clipped by horizontal scroll) */}
+              {/* Static Controls */}
               <div className="flex items-center gap-1.5 shrink-0 relative">
                 
-                {/* HOME Tab (Active Orange) */}
                 <button
                   onClick={() => { 
                     setCurrentScreen('store'); 
@@ -410,45 +453,42 @@ export default function CustomerHeader({
                     if (setSelectedProduct) setSelectedProduct(null);
                     setIsCategoryDropdownOpen(false);
                   }}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded font-black text-xs transition-all uppercase cursor-pointer shrink-0 ${
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-bold text-xs transition-all cursor-pointer shrink-0 whitespace-nowrap ${
                     currentScreen === 'store' && !selectedSubcategory && selectedCategory === 'all' && searchQuery === ''
-                      ? 'bg-[#d88d22] text-white shadow'
-                      : 'hover:text-white text-slate-300 hover:bg-white/5'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'hover:text-white text-slate-300 hover:bg-white/10'
                   }`}
                 >
-                  <Home className="w-4 h-4 text-amber-400" />
-                  <span>HOME</span>
+                  <Home className="w-4 h-4 text-sky-300" />
+                  <span>Home</span>
                 </button>
 
-                {/* ALL CATEGORIES Flyout Dropdown Toggle Button */}
                 <div className="relative shrink-0">
                   <button
                     onClick={() => setIsCategoryDropdownOpen(!isCategoryDropdownOpen)}
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded text-xs font-black transition-all uppercase cursor-pointer border ${
+                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer border whitespace-nowrap ${
                       isCategoryDropdownOpen || selectedSubcategory
-                        ? 'bg-emerald-600 border-emerald-500 text-white shadow-md'
-                        : 'bg-slate-800/80 hover:bg-slate-800 border-slate-700/80 text-emerald-400 hover:text-emerald-300'
+                        ? 'bg-emerald-600 border-emerald-500 text-white shadow-sm'
+                        : 'bg-white/5 hover:bg-white/10 border-white/10 text-emerald-300 hover:text-white'
                     }`}
                   >
-                    <Menu className="w-4 h-4 text-emerald-300" />
-                    <span>ALL CATEGORIES</span>
+                    <Menu className="w-4 h-4" />
+                    <span>Categories</span>
                     <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isCategoryDropdownOpen ? 'rotate-180' : ''}`} />
                   </button>
 
-                  {/* Rich Category Grid Dropdown */}
                   {isCategoryDropdownOpen && (
                     <>
                       <div 
                         className="fixed inset-0 z-40" 
                         onClick={() => setIsCategoryDropdownOpen(false)} 
                       />
-                      <div className="absolute left-0 top-full mt-2 w-80 sm:w-[480px] max-h-[75vh] overflow-y-auto bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-3 z-50 animate-in fade-in slide-in-from-top-2 duration-150 grid grid-cols-1 sm:grid-cols-2 gap-1.5 scrollbar-thin scrollbar-thumb-slate-700">
+                      <div className="absolute left-0 top-full mt-2 w-80 sm:w-[480px] max-h-[75vh] overflow-y-auto bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-3 z-50 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <div className="col-span-1 sm:col-span-2 px-2 py-1.5 border-b border-slate-800 flex items-center justify-between sticky top-0 bg-slate-900 z-10">
-                          <span className="text-[10px] font-black tracking-wider text-slate-400 uppercase">Select Brand Category</span>
-                          <span className="text-[10px] text-emerald-400 font-mono font-bold">{BRAND_CATEGORIES.length} Brands Available</span>
+                          <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Software Catalog</span>
+                          <span className="text-[10px] text-emerald-400 font-mono font-bold">{BRAND_CATEGORIES.length} Suites</span>
                         </div>
                         
-                        {/* Show All Option */}
                         <button
                           onClick={() => {
                             setCurrentScreen('store');
@@ -458,20 +498,19 @@ export default function CustomerHeader({
                           }}
                           className={`col-span-1 sm:col-span-2 flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition-all text-left ${
                             !selectedSubcategory 
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' 
+                              ? 'bg-blue-600/20 text-sky-300 border border-blue-500/30' 
                               : 'text-slate-200 hover:bg-slate-800/80'
                           }`}
                         >
-                          <div className="w-6 h-6 rounded-lg bg-emerald-500/20 flex items-center justify-center shrink-0">
-                            <Home className="w-3.5 h-3.5 text-emerald-400" />
+                          <div className="w-6 h-6 rounded-lg bg-blue-500/20 flex items-center justify-center shrink-0">
+                            <Home className="w-3.5 h-3.5 text-sky-300" />
                           </div>
                           <div>
-                            <span className="block leading-tight font-extrabold">All Software & Antivirus</span>
-                            <span className="text-[10px] text-slate-400 font-normal">Show full catalogue</span>
+                            <span className="block leading-tight font-bold">All Software Licenses</span>
+                            <span className="text-[10px] text-slate-400 font-normal">Show full software catalogue</span>
                           </div>
                         </button>
 
-                        {/* Brand Category Items with Icons */}
                         {BRAND_CATEGORIES.map((cat) => {
                           const isActive = selectedSubcategory === cat.name;
                           return (
@@ -488,11 +527,11 @@ export default function CustomerHeader({
                               }}
                               className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-all text-left ${
                                 isActive 
-                                  ? 'bg-emerald-600 text-white shadow' 
+                                  ? 'bg-blue-600 text-white shadow' 
                                   : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                               }`}
                             >
-                              <span className="w-5 h-5 flex items-center justify-center shrink-0 rounded bg-slate-800/80 p-0.5 border border-slate-700/50 [&>svg]:w-4 [&>svg]:h-4 [&>svg]:max-w-full [&>svg]:max-h-full">
+                              <span className="w-6 h-6 flex items-center justify-center shrink-0 rounded bg-white p-0.5 overflow-hidden [&_img]:w-5 [&_img]:h-5 [&_img]:object-contain [&_img]:rotate-0 [&_img]:m-0">
                                 {cat.logo}
                               </span>
                               <span className="truncate">{cat.name}</span>
@@ -507,12 +546,8 @@ export default function CustomerHeader({
               </div>
 
               {/* Scrollable Horizontal Tabs Row */}
-              <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap scrollbar-none py-0.5 min-w-0 flex-1">
-                {BRAND_CATEGORIES.filter(cat => [
-                  'super-saver-combo', 'windows', 'office', 'ms-projects', 
-                  'windows-server', 'ms-visio', 'ms-visual-studio', 
-                  'net-protector', 'quick-heal', 'k7-keys'
-                ].includes(cat.slug)).map((category) => {
+              <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap scrollbar-none py-0.5 min-w-0 flex-1">
+                {BRAND_CATEGORIES.map((category) => {
                   const isActive = selectedSubcategory === category.name;
                   return (
                     <button
@@ -526,13 +561,13 @@ export default function CustomerHeader({
                         setIsCategoryDropdownOpen(false);
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className={`flex items-center gap-1.5 px-3 py-2 rounded text-xs font-bold transition-all uppercase cursor-pointer shrink-0 ${
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
                         isActive
-                          ? 'bg-white/15 text-white shadow-sm font-black border border-white/20'
-                          : 'text-slate-300 hover:text-white hover:bg-white/5'
+                          ? 'bg-white text-slate-950 font-bold shadow-sm'
+                          : 'text-slate-300 hover:text-white hover:bg-white/10'
                       }`}
                     >
-                      <span className="w-4 h-4 flex items-center justify-center shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:max-w-full [&>svg]:max-h-full">
+                      <span className="w-5 h-5 flex items-center justify-center shrink-0 rounded bg-white/95 p-0.5 overflow-hidden [&_img]:w-4 [&_img]:h-4 [&_img]:object-contain [&_img]:rotate-0 [&_img]:m-0">
                         {category.logo}
                       </span>
                       <span>{category.name}</span>
@@ -555,41 +590,6 @@ export default function CustomerHeader({
                 </button>
               )}
 
-            </div>
-          </div>
-
-          {/* Row 2: Secondary Antivirus & Utility Brands */}
-          <div className="flex items-center overflow-x-auto whitespace-nowrap scrollbar-none gap-2 border-t border-slate-800/40 pt-1.5 md:pl-28">
-            <div className="flex items-center gap-1">
-              {BRAND_CATEGORIES.filter(cat => [
-                'guardian', 'kaspersky', 'eset', 'mcafee', 'ease-my-way'
-              ].includes(cat.slug)).map((category) => {
-                const isActive = selectedSubcategory === category.name;
-                return (
-                  <button
-                    key={category.slug}
-                    onClick={() => { 
-                      setCurrentScreen('store'); 
-                      setSelectedSubcategory(isActive ? null : category.name);
-                      setSelectedCategory('all');
-                      setSearchQuery('');
-                      if (setSelectedProduct) setSelectedProduct(null);
-                      setIsCategoryDropdownOpen(false);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-[11px] font-bold transition-all uppercase cursor-pointer shrink-0 ${
-                      isActive
-                        ? 'bg-white/15 text-white shadow-sm font-black border border-white/20'
-                        : 'text-slate-400 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    <span className="w-4 h-4 flex items-center justify-center shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:max-w-full [&>svg]:max-h-full">
-                      {category.logo}
-                    </span>
-                    <span>{category.name}</span>
-                  </button>
-                );
-              })}
             </div>
           </div>
 
@@ -690,7 +690,7 @@ export default function CustomerHeader({
                             }}
                             className="flex items-center gap-3 text-left flex-1 min-w-0 pr-2 cursor-pointer"
                           >
-                            <span className="w-4 h-4 flex items-center justify-center shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:max-w-full [&>svg]:max-h-full">
+                            <span className="w-6 h-6 flex items-center justify-center shrink-0 rounded bg-slate-50 border border-slate-200 p-0.5 overflow-hidden [&_img]:w-4 [&_img]:h-4 [&_img]:object-contain [&_img]:rotate-0 [&_img]:m-0">
                               {cat.logo}
                             </span>
                             <span className="text-xs sm:text-sm font-bold truncate">{cat.name}</span>

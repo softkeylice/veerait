@@ -629,21 +629,6 @@ export default function CustomerDashboard({
                 </button>
 
                 <button
-                  onClick={() => setActiveTab('hardware')}
-                  className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-base font-black transition-all ${
-                    activeTab === 'hardware' 
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-200' 
-                      : 'text-slate-800 hover:bg-slate-100 hover:text-slate-950'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <Package className="w-5 h-5 shrink-0" />
-                    <span>5. Hardware Orders</span>
-                  </div>
-                  <ChevronRight className="w-5 h-5 opacity-80 shrink-0" />
-                </button>
-
-                <button
                   onClick={() => setActiveTab('downloads')}
                   className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-base font-black transition-all ${
                     activeTab === 'downloads' 
@@ -653,7 +638,7 @@ export default function CustomerDashboard({
                 >
                   <div className="flex items-center gap-3">
                     <Download className="w-5 h-5 shrink-0" />
-                    <span>6. Downloads</span>
+                    <span>5. Downloads</span>
                   </div>
                   <ChevronRight className="w-5 h-5 opacity-80 shrink-0" />
                 </button>
@@ -668,7 +653,7 @@ export default function CustomerDashboard({
                 >
                   <div className="flex items-center gap-3">
                     <CreditCard className="w-5 h-5 shrink-0" />
-                    <span>7. Payment History</span>
+                    <span>6. Payment History</span>
                   </div>
                   <ChevronRight className="w-4 h-4 opacity-70 shrink-0" />
                 </button>
@@ -683,7 +668,7 @@ export default function CustomerDashboard({
                 >
                   <div className="flex items-center gap-3">
                     <Send className="w-5 h-5 shrink-0" />
-                    <span>8. Resend Alerts</span>
+                    <span>7. Resend Alerts</span>
                   </div>
                   <ChevronRight className="w-4 h-4 opacity-70 shrink-0" />
                 </button>

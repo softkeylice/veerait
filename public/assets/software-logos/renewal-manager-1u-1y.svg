@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 620" width="540" height="620">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#99F6E4" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="emblemGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="emblemGrad2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F766E"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <filter id="heroShadow" x="-20%" y="-20%" width="145%" height="145%">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+
+  <!-- Crisp Studio Canvas -->
+  <rect width="540" height="620" rx="28" fill="url(#bgGrad)"/>
+
+  <!-- Dynamic Curved Side Wave Accent -->
+  <path d="M 302.40000000000003 620 C 351 359.59999999999997, 453.59999999999997 260.4, 540 148.79999999999998 L 540 620 Z" fill="#99F6E4" opacity="0.28"/>
+  <path d="M 367.20000000000005 620 C 421.2 421.6, 486 334.8, 540 260.4 L 540 620 Z" fill="#0D9488" opacity="0.16"/>
+
+  <!-- Top Right Compatibility Flag Badge -->
+  <g transform="translate(344, 24)" filter="url(#softShadow)">
+    <rect width="172" height="44" rx="10" fill="#0F766E"/>
+    <rect x="14" y="11" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.95"/>
+    <rect x="25" y="11" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.85"/>
+    <rect x="14" y="22" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.85"/>
+    <rect x="25" y="22" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.95"/>
+    <text x="44" y="21" font-family="Outfit, Arial, sans-serif" font-weight="800" font-size="13" fill="#FFFFFF">Windows App</text>
+    <text x="44" y="34" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="600" font-size="10" fill="#FFFFFF" opacity="0.9">Dealer Edition</text>
+  </g>
+
+  <!-- Title Lockup Top-Left -->
+  <text x="36" y="78" font-family="Outfit, Segoe UI, Arial, sans-serif" font-weight="900" font-size="48" letter-spacing="-1.2" fill="#0B1220">Business Suite</text>
+  <text x="36" y="134" font-family="Outfit, Segoe UI, Arial, sans-serif" font-weight="900" font-size="38" letter-spacing="-1.5" fill="#0D9488">Renewal Manager</text>
+  <text x="36" y="170" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="18" letter-spacing="-0.4" fill="#1E293B">1 User · 1 Year Automated CRM</text>
+
+  <!-- License Model Banner Pill -->
+  <rect x="36" y="186" width="279" height="32" rx="8" fill="#0D9488" filter="url(#softShadow)"/>
+  <text x="175.5" y="207" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="13.5" fill="#FFFFFF">Annual Single-User License</text>
+
+  <!-- Feature Bullets -->
+  
+      <g transform="translate(36, 245)">
+        <circle cx="14" cy="14" r="14" fill="#0D9488" opacity="0.14"/>
+        <circle cx="14" cy="14" r="14" fill="none" stroke="#0D9488" stroke-width="1.5" opacity="0.45"/>
+        <path d="M9 14.5 L12.5 18 L19.5 10.5" fill="none" stroke="#0D9488" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="38" y="11" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="13" fill="#0F172A">Never Miss Key Renewals</text>
+        <text x="38" y="26" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="500" font-size="10.5" fill="#475569">Auto expiry calendar for antivirus &amp; SaaS clients</text>
+      </g>
+      <g transform="translate(36, 283)">
+        <circle cx="14" cy="14" r="14" fill="#0D9488" opacity="0.14"/>
+        <circle cx="14" cy="14" r="14" fill="none" stroke="#0D9488" stroke-width="1.5" opacity="0.45"/>
+        <path d="M9 14.5 L12.5 18 L19.5 10.5" fill="none" stroke="#0D9488" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="38" y="11" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="13" fill="#0F172A">1-Click WhatsApp &amp; Mail Alerts</text>
+        <text x="38" y="26" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="500" font-size="10.5" fill="#475569">Send instant expiry follow-ups with invoice log</text>
+      </g>
+      <g transform="translate(36, 321)">
+        <circle cx="14" cy="14" r="14" fill="#0D9488" opacity="0.14"/>
+        <circle cx="14" cy="14" r="14" fill="none" stroke="#0D9488" stroke-width="1.5" opacity="0.45"/>
+        <path d="M9 14.5 L12.5 18 L19.5 10.5" fill="none" stroke="#0D9488" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="38" y="11" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="13" fill="#0F172A">Client History Ledger</text>
+        <text x="38" y="26" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="500" font-size="10.5" fill="#475569">Fast customer search by serial number or mobile</text>
+      </g>
+
+  <!-- Dimensional Brand Emblem Right -->
+  <ellipse cx="419.12" cy="325.6" rx="68.08" ry="13" fill="#0F172A" opacity="0.14"/>
+  
+  <g transform="translate(340, 160) scale(0.92)" filter="url(#heroShadow)">
+    <rect x="10" y="16" width="150" height="140" rx="22" fill="url(#emblemGrad1)"/>
+    <rect x="26" y="36" width="118" height="24" rx="7" fill="#ffffff" opacity="0.92"/>
+    <circle cx="42" cy="48" r="6" fill="#0F766E"/>
+    <rect x="58" y="44" width="70" height="8" rx="4" fill="#0F172A" opacity="0.3"/>
+    <rect x="26" y="74" width="54" height="62" rx="10" fill="#ffffff" opacity="0.2"/>
+    <path d="M40 106 L50 116 L70 92" stroke="#ffffff" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="90" y="74" width="54" height="26" rx="8" fill="#ffffff" opacity="0.25"/>
+    <rect x="90" y="110" width="54" height="26" rx="8" fill="#ffffff" opacity="0.25"/>
+  </g>
+
+  <!-- Bottom Included Apps / Modules Showcase Frame -->
+  <rect x="24" y="442" width="492" height="156" rx="18" fill="#FFFFFF" fill-opacity="0.96" stroke="#0D9488" stroke-opacity="0.32" stroke-width="1.5" filter="url(#softShadow)"/>
+  <rect x="168" y="432" width="204" height="20" rx="10" fill="#FFFFFF"/>
+  <text x="270" y="446" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="10.5" letter-spacing="1.2" fill="#0D9488">UTILITY WORKFLOWS</text>
+
+  
+      <g transform="translate(93, 494)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#0D9488" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">AL</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Auto Alert</text>
+      </g>
+      <g transform="translate(211, 494)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#0284C7" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">CR</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Client CRM</text>
+      </g>
+      <g transform="translate(329, 494)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#0D9488" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">RP</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Reports</text>
+      </g>
+      <g transform="translate(447, 494)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#16A34A" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">GS</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">GST Export</text>
+      </g>
+</svg>

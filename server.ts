@@ -5,6 +5,7 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
+import zlib from "zlib";
 import Razorpay from "razorpay";
 import nodemailer from "nodemailer";
 import { createClient } from "@supabase/supabase-js";
@@ -6962,11 +6963,78 @@ app.use(async (req, res, next) => {
     const distIndex = path.join(distPath, "index.html");
     const rootIndex = path.join(process.cwd(), "index.html");
 
-    if (process.env.NODE_ENV === "production") {
-      app.use(express.static(distPath));
+    const preferBuiltDist =
+      process.env.NODE_ENV === "production" ||
+      (process.env.DISABLE_HMR === "true" && fs.existsSync(distIndex));
+
+    if (preferBuiltDist) {
+      const gzipCache = new Map<string, { mtimeMs: number; raw: Buffer; gz: Buffer }>();
+      const mimeMap: Record<string, string> = {
+        ".html": "text/html; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".svg": "image/svg+xml",
+        ".json": "application/json; charset=utf-8",
+      };
+
+      app.use((req, res, next) => {
+        if (req.method !== "GET" && req.method !== "HEAD") return next();
+        if (req.path.startsWith("/api/")) return next();
+        const ext = path.extname(req.path).toLowerCase();
+        const mime = mimeMap[ext];
+        if (!mime || req.path === "/" || req.path === "/index.html") return next();
+
+        let decodedPath = req.path;
+        try {
+          decodedPath = decodeURIComponent(req.path);
+        } catch {
+          return next();
+        }
+        const safePath = path.resolve(distPath, "." + decodedPath);
+        if (!safePath.startsWith(distPath + path.sep) || !fs.existsSync(safePath)) {
+          return next();
+        }
+        const stat = fs.statSync(safePath);
+        if (!stat.isFile()) return next();
+
+        let entry = gzipCache.get(safePath);
+        if (!entry || entry.mtimeMs !== stat.mtimeMs) {
+          const raw = fs.readFileSync(safePath);
+          entry = { mtimeMs: stat.mtimeMs, raw, gz: zlib.gzipSync(raw, { level: 6 }) };
+          gzipCache.set(safePath, entry);
+        }
+
+        const isImmutableAsset = req.path.startsWith("/assets/") && !req.path.startsWith("/assets/aistudio/");
+        res.setHeader("Content-Type", mime);
+        res.setHeader("Cache-Control", isImmutableAsset ? "public, max-age=86400" : "public, max-age=3600");
+        res.setHeader("Vary", "Accept-Encoding");
+
+        const acceptEnc = String(req.headers["accept-encoding"] || "");
+        if (acceptEnc.includes("gzip")) {
+          res.setHeader("Content-Encoding", "gzip");
+          res.setHeader("Content-Length", String(entry.gz.length));
+          return res.status(200).end(req.method === "HEAD" ? undefined : entry.gz);
+        }
+        res.setHeader("Content-Length", String(entry.raw.length));
+        return res.status(200).end(req.method === "HEAD" ? undefined : entry.raw);
+      });
+
+      app.use(express.static(distPath, { maxAge: "1h", index: false }));
+
       app.use((req, res) => {
         if (fs.existsSync(distIndex)) {
-          res.sendFile(distIndex);
+          res.setHeader("Cache-Control", "no-cache");
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          const raw = fs.readFileSync(distIndex);
+          const acceptEnc = String(req.headers["accept-encoding"] || "");
+          res.setHeader("Vary", "Accept-Encoding");
+          if (acceptEnc.includes("gzip")) {
+            const gz = zlib.gzipSync(raw, { level: 6 });
+            res.setHeader("Content-Encoding", "gzip");
+            res.setHeader("Content-Length", String(gz.length));
+            return res.status(200).end(req.method === "HEAD" ? undefined : gz);
+          }
+          return res.status(200).end(req.method === "HEAD" ? undefined : raw);
         } else {
           res.status(500).send("Build error: dist/index.html missing. Run 'npm run build'.");
         }

@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#DDD6FE" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="emblemGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A855F7"/>
+      <stop offset="100%" stop-color="#5B21B6"/>
+    </linearGradient>
+    <linearGradient id="emblemGrad2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5B21B6"/>
+      <stop offset="100%" stop-color="#6D28D9"/>
+    </linearGradient>
+    <filter id="heroShadow" x="-20%" y="-20%" width="145%" height="145%">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+
+  <!-- Crisp Studio Canvas -->
+  <rect width="760" height="440" rx="28" fill="url(#bgGrad)"/>
+
+  <!-- Dynamic Curved Side Wave Accent -->
+  <path d="M 425.6 440 C 494 255.2, 638.4 184.79999999999998, 760 105.6 L 760 440 Z" fill="#DDD6FE" opacity="0.28"/>
+  <path d="M 516.8000000000001 440 C 592.8000000000001 299.20000000000005, 684 237.60000000000002, 760 184.79999999999998 L 760 440 Z" fill="#6D28D9" opacity="0.16"/>
+
+  <!-- Top Right Compatibility Flag Badge -->
+  <g transform="translate(564, 24)" filter="url(#softShadow)">
+    <rect width="172" height="44" rx="10" fill="#5B21B6"/>
+    <rect x="14" y="11" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.95"/>
+    <rect x="25" y="11" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.85"/>
+    <rect x="14" y="22" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.85"/>
+    <rect x="25" y="22" width="9" height="9" rx="1.5" fill="#FFFFFF" opacity="0.95"/>
+    <text x="44" y="21" font-family="Outfit, Arial, sans-serif" font-weight="800" font-size="13" fill="#FFFFFF">Developer IDE</text>
+    <text x="44" y="34" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="600" font-size="10" fill="#FFFFFF" opacity="0.9">Windows Lifetime</text>
+  </g>
+
+  <!-- Title Lockup Top-Left -->
+  <text x="36" y="78" font-family="Outfit, Segoe UI, Arial, sans-serif" font-weight="900" font-size="44" letter-spacing="-1.2" fill="#0B1220">Visual Studio</text>
+  <text x="36" y="124" font-family="Outfit, Segoe UI, Arial, sans-serif" font-weight="900" font-size="34" letter-spacing="-1.5" fill="#6D28D9">2019 Professional</text>
+  <text x="36" y="156" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="18" letter-spacing="-0.4" fill="#1E293B">Enterprise Developer IDE · Lifetime Key</text>
+
+  <!-- License Model Banner Pill -->
+  <rect x="36" y="168" width="345.5" height="32" rx="8" fill="#6D28D9" filter="url(#softShadow)"/>
+  <text x="208.75" y="189" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="13.5" fill="#FFFFFF">Full C# · C++ · .NET · Python IDE</text>
+
+  <!-- Feature Bullets -->
+  
+      <g transform="translate(36, 210)">
+        <circle cx="14" cy="14" r="14" fill="#6D28D9" opacity="0.14"/>
+        <circle cx="14" cy="14" r="14" fill="none" stroke="#6D28D9" stroke-width="1.5" opacity="0.45"/>
+        <path d="M9 14.5 L12.5 18 L19.5 10.5" fill="none" stroke="#6D28D9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="38" y="11" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="13" fill="#0F172A">IntelliCode AI &amp; Live Share</text>
+        <text x="38" y="26" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="500" font-size="10.5" fill="#475569">Smart code completion, Git CI/CD &amp; team debugging</text>
+      </g>
+      <g transform="translate(36, 248)">
+        <circle cx="14" cy="14" r="14" fill="#6D28D9" opacity="0.14"/>
+        <circle cx="14" cy="14" r="14" fill="none" stroke="#6D28D9" stroke-width="1.5" opacity="0.45"/>
+        <path d="M9 14.5 L12.5 18 L19.5 10.5" fill="none" stroke="#6D28D9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="38" y="11" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="13" fill="#0F172A">Build Desktop, Web &amp; Mobile</text>
+        <text x="38" y="26" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="500" font-size="10.5" fill="#475569">Complete .NET, Azure SDK &amp; native profiling suite</text>
+      </g>
+
+  <!-- Dimensional Brand Emblem Right -->
+  <ellipse cx="615.3" cy="271" rx="77.7" ry="13" fill="#0F172A" opacity="0.14"/>
+  
+    <g transform="translate(525, 82) scale(1.05)" filter="url(#heroShadow)">
+      <path d="M128 8 L168 24 V146 L128 164 L54 106 L22 132 L8 122 V50 L22 40 L54 66 Z" fill="url(#emblemGrad1)"/>
+      <path d="M128 8 L168 24 V146 L128 164 V8 Z" fill="url(#emblemGrad2)"/>
+      <polygon points="56,86 126,38 126,134" fill="#0F172A" opacity="0.22"/>
+    </g>
+
+  <!-- Bottom Included Apps / Modules Showcase Frame -->
+  <rect x="24" y="306" width="712" height="112" rx="18" fill="#FFFFFF" fill-opacity="0.96" stroke="#6D28D9" stroke-opacity="0.32" stroke-width="1.5" filter="url(#softShadow)"/>
+  <rect x="278" y="296" width="204" height="20" rx="10" fill="#FFFFFF"/>
+  <text x="380" y="310" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="10.5" letter-spacing="1.2" fill="#6D28D9">DEVELOPER WORKLOADS INCLUDED</text>
+
+  
+      <g transform="translate(103.2, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#512BD4" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">.N</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">.NET Core</text>
+      </g>
+      <g transform="translate(241.60000000000002, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#F05032" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">GT</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Git Repo</text>
+      </g>
+      <g transform="translate(380, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#7C3AED" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">DB</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Debugger</text>
+      </g>
+      <g transform="translate(518.4000000000001, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#0078D4" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">AZ</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">Azure IDE</text>
+      </g>
+      <g transform="translate(656.8000000000001, 358)">
+        <rect x="-15" y="-14" width="30" height="30" rx="7" fill="#6D28D9" filter="url(#softShadow)"/>
+        <rect x="-15" y="-14" width="14" height="30" rx="7" fill="#ffffff" opacity="0.14"/>
+        <text x="0" y="6" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="800" font-size="11" fill="#ffffff">IC</text>
+        <text x="0" y="29" text-anchor="middle" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-weight="600" font-size="9.5" fill="#334155">IntelliCode</text>
+      </g>
+</svg>

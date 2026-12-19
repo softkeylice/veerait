@@ -10,6 +10,8 @@ import readXlsxFile from 'read-excel-file/browser';
 import ImageUploader from './ImageUploader';
 import VeeraitLogo from './VeeraitLogo';
 import { isDummyOrTestOrder, isRealPaidSale } from '../utils/salesFilter';
+import { INITIAL_CATEGORIES } from '../data/initialData';
+import { resolvePosterImage } from '../data/softwarePosterAssets';
 
 interface AdminPanelProps {
   products: Product[];
@@ -122,9 +124,10 @@ export default function AdminPanel({
   // Product Manager Display Configuration
   const [productViewMode, setProductViewMode] = useState<'list' | 'gallery'>('list');
   const [searchFilter, setSearchFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'software' | 'hardware'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [featuredFilter, setFeaturedFilter] = useState<boolean>(false);
   const [activeLightboxImage, setActiveLightboxImage] = useState<string | null>(null);
+  const [quickPrices, setQuickPrices] = useState<Record<string, { price: string; originalPrice: string }>>({});
 
   // Unified Product Editor Form State
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -139,6 +142,7 @@ export default function AdminPanel({
   // Form Fields
   const [formName, setFormName] = useState('');
   const [formCategory, setFormCategory] = useState<CategoryType>('software');
+  const [formBrandCategory, setFormBrandCategory] = useState<string>('Antivirus & Internet Security');
   const [formPrice, setFormPrice] = useState<number>(0);
   const [formOriginalPrice, setFormOriginalPrice] = useState<number>(0);
   const [formDesc, setFormDesc] = useState('');
@@ -194,9 +198,9 @@ export default function AdminPanel({
   const [newBannerThemeColor, setNewBannerThemeColor] = useState('from-indigo-900 to-slate-950 text-white');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ [key: string]: number }>({});
-  const [desktopImage, setDesktopImage] = useState('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80');
-  const [tabletImage, setTabletImage] = useState('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80');
-  const [mobileImage, setMobileImage] = useState('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600&q=80');
+  const [desktopImage, setDesktopImage] = useState('/assets/software-logos/office-2021-pro-plus-online.svg');
+  const [tabletImage, setTabletImage] = useState('/assets/software-logos/office-2021-pro-plus-online.svg');
+  const [mobileImage, setMobileImage] = useState('/assets/software-logos/office-2021-pro-plus-online.svg');
   const [previewDeviceMode, setPreviewDeviceMode] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
 
   // Notification API tester helpers
@@ -1598,21 +1602,22 @@ export default function AdminPanel({
     setEditingProduct(null);
     setFormName('');
     setFormCategory('software');
+    setFormBrandCategory('Antivirus & Internet Security');
     setFormPrice(0);
     setFormOriginalPrice(0);
     setFormDesc('');
     setFormLongDesc('');
-    setFormImage('https://images.unsplash.com/photo-1625014020973-1129b11a1908?auto=format&fit=crop&q=80&w=600');
+    setFormImage('/assets/software-logos/windows-11-pro-lifetime.svg');
     setFormImagesText('');
     setFormLicenseRequired(true);
-    setFormStock(15);
+    setFormStock(25);
     setFormFeatured(false);
     setFormB2bOnly(false);
     setFormSeoTitle('');
     setFormSeoDesc('');
     setFormSeoKeywords('');
-    setFormSpecsText('License Type: Retail (Lifetime)\nArchitecture: 64-bit\nLanguage: Multilingual');
-    setFormFeaturesText('Instant Email Delivery\n100% Genuine Activation\nFree Technical Support');
+    setFormSpecsText('License Type: Official Digital License\nDelivery: Instant Email & WhatsApp\nSupport: Technical Assistance Included');
+    setFormFeaturesText('Instant Email & WhatsApp Delivery\n100% Genuine Activation Key\nFree Technical Support');
     setFormBulkTiers([]);
     setIsSeoExpanded(false);
     setIsSpecsExpanded(false);
@@ -1624,14 +1629,15 @@ export default function AdminPanel({
   const openEditProduct = (prod: Product) => {
     setEditingProduct(prod);
     setFormName(prod.name);
-    setFormCategory(prod.category);
+    setFormCategory('software');
+    setFormBrandCategory(prod.brandCategory || prod.specs?.brandCategory || 'Antivirus & Internet Security');
     setFormPrice(prod.price);
-    setFormOriginalPrice(prod.originalPrice || prod.price * 1.5);
+    setFormOriginalPrice(prod.originalPrice || 0);
     setFormDesc(prod.description);
     setFormLongDesc(prod.longDescription || prod.description);
     setFormImage(prod.image);
     setFormImagesText(prod.images ? prod.images.join(', ') : prod.image);
-    setFormLicenseRequired(prod.licenseRequired ?? (prod.category === 'software'));
+    setFormLicenseRequired(prod.licenseRequired ?? true);
     setFormStock(prod.stock);
     setFormFeatured(prod.featured || false);
     setFormB2bOnly(prod.b2bOnly || false);
@@ -1642,6 +1648,7 @@ export default function AdminPanel({
     
     // convert specs object to key: value string
     const specsStr = Object.entries(prod.specs || {})
+      .filter(([k]) => k !== 'brandCategory')
       .map(([k, v]) => `${k}: ${v}`)
       .join('\n');
     setFormSpecsText(specsStr);
@@ -1652,6 +1659,37 @@ export default function AdminPanel({
     setIsSpecsExpanded(false);
     setIsBulkTiersExpanded(false);
     setIsEditorOpen(true);
+  };
+
+  // Quick Save Inline Price / MRP from Inventory List
+  const handleQuickSavePrice = (prod: Product) => {
+    const draft = quickPrices[prod.id];
+    const nextPrice = draft ? parseFloat(draft.price) : prod.price;
+    const nextOriginal = draft ? parseFloat(draft.originalPrice) : prod.originalPrice;
+
+    if (isNaN(nextPrice) || nextPrice < 0) {
+      addNotification('Invalid Selling Price', 'Please enter 0 or a valid positive selling price.', 'warning');
+      return;
+    }
+
+    const cleanOriginal = !isNaN(nextOriginal) && nextOriginal > 0 ? nextOriginal : (nextPrice > 0 ? Math.round(nextPrice * 1.35) : 0);
+
+    setProducts(prev =>
+      prev.map(p =>
+        p.id === prod.id
+          ? {
+              ...p,
+              price: nextPrice,
+              originalPrice: cleanOriginal,
+            }
+          : p
+      )
+    );
+    addNotification(
+      'Price Updated',
+      `"${prod.name}" updated to ₹${nextPrice.toLocaleString('en-IN')}${cleanOriginal > 0 ? ` (MRP ₹${cleanOriginal.toLocaleString('en-IN')})` : ''} and queued for Supabase sync.`,
+      'success'
+    );
   };
 
   // Toggle Featured State on any product
@@ -1673,15 +1711,12 @@ export default function AdminPanel({
   // Save Product Creation or Update Action
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName || formPrice <= 0) {
-      addNotification('Invalid Product Details', 'Please input name and a positive price.', 'warning');
+    if (!formName.trim() || isNaN(formPrice) || formPrice < 0) {
+      addNotification('Invalid Product Details', 'Please provide a product title and valid price (0 or higher).', 'warning');
       return;
     }
 
-    // Parse image gallery text
-    const finalImages = formCategory === 'hardware'
-      ? formImagesText.split(/[\n,]+/).map(img => img.trim()).filter(img => img.length > 0)
-      : [formImage];
+    const finalImages = [formImage || '/assets/software-logos/windows-11-pro-lifetime.svg'];
 
     // Parse specifications text key: value
     const finalSpecs: { [key: string]: string } = {};
@@ -1693,37 +1728,42 @@ export default function AdminPanel({
         if (key) finalSpecs[key] = val;
       }
     });
+    finalSpecs['brandCategory'] = formBrandCategory;
 
     // Parse features list text
     const finalFeatures = formFeaturesText.split('\n').map(line => line.trim()).filter(line => line.length > 0);
 
+    const slugPart = formName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
     const generatedId = editingProduct
       ? editingProduct.id
-      : `${formCategory.substring(0, 2)}-${formName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+      : `vc-custom-${slugPart}-${Date.now().toString(36)}`;
+
+    const cleanOriginalPrice = !isNaN(formOriginalPrice) && formOriginalPrice > 0
+      ? formOriginalPrice
+      : (formPrice > 0 ? Math.round(formPrice * 1.35) : 0);
 
     const newProduct: Product = {
       id: generatedId,
-      name: formName,
-      description: formDesc || 'Genuine high-performance solution.',
-      longDescription: formLongDesc || formDesc || 'Genuine professional premium grade solution. Built for supreme standards.',
-      category: formCategory,
+      name: formName.trim(),
+      description: formDesc || 'Genuine digital software license by Veera Computers.',
+      longDescription: formLongDesc || formDesc || 'Genuine licensed software with instant digital delivery and official activation support.',
+      category: 'software',
+      brandCategory: formBrandCategory,
       price: formPrice,
-      originalPrice: formOriginalPrice || formPrice * 1.5,
-      image: formCategory === 'software' ? formImage : (finalImages[0] || 'https://images.unsplash.com/photo-1591488320449-011701bb6704?auto=format&fit=crop&q=80&w=600'),
+      originalPrice: cleanOriginalPrice,
+      image: formImage || '/assets/software-logos/windows-11-pro-lifetime.svg',
       images: finalImages,
       rating: editingProduct ? editingProduct.rating : 5.0,
       reviewsCount: editingProduct ? editingProduct.reviewsCount : 1,
       stock: formStock,
       specs: finalSpecs,
       features: finalFeatures,
-      licenseRequired: formCategory === 'software' ? formLicenseRequired : undefined,
+      licenseRequired: formLicenseRequired,
       featured: formFeatured,
-      seoTitle: formSeoTitle || `${formName} - Premium Key Catalog`,
-      seoDescription: formSeoDesc || formDesc || `Purchase ${formName} genuine license key at SoftKey Store with lifetime technical support.`,
-      seoKeywords: formSeoKeywords || `${formName}, activation key, genuine license, pc hardware`,
-      installerUrl: formCategory === 'software' ? (editingProduct?.installerUrl || 'https://setup.office.com/') : undefined,
-      weight: formCategory === 'hardware' ? (editingProduct?.weight || '1.2 kg') : undefined,
-      dimensions: formCategory === 'hardware' ? (editingProduct?.dimensions || '30 x 15 x 6 cm') : undefined,
+      seoTitle: formSeoTitle || `${formName} - Veera Computers`,
+      seoDescription: formSeoDesc || formDesc || `Purchase ${formName} genuine license key at Veera Computers with instant digital delivery.`,
+      seoKeywords: formSeoKeywords || `${formName}, ${formBrandCategory}, genuine license key, veera computers`,
+      installerUrl: editingProduct?.installerUrl || 'https://veerait.com/',
       bulkTiers: formBulkTiers && formBulkTiers.length > 0 
         ? [...formBulkTiers]
             .filter(t => t.quantity > 0)
@@ -1737,7 +1777,7 @@ export default function AdminPanel({
       addNotification('Product Updated', `Successfully updated profile details for "${formName}".`, 'success');
     } else {
       setProducts([newProduct, ...products]);
-      addNotification('Product Added', `Registered "${formName}" successfully in catalogue collections.`, 'success');
+      addNotification('Product Added', `Registered "${formName}" successfully in ${formBrandCategory}.`, 'success');
     }
 
     setIsEditorOpen(false);
@@ -1758,23 +1798,25 @@ export default function AdminPanel({
         const rawJson = JSON.parse(bulkProductText);
         const arr = Array.isArray(rawJson) ? rawJson : [rawJson];
         parsedList = arr.map((item: any, idx: number) => {
-          const category = (item.category === 'hardware' || item.category === 'software') ? item.category : 'software';
+          const brandCategory = item.brandCategory || 'Antivirus & Internet Security';
+          const price = !isNaN(Number(item.price)) && Number(item.price) >= 0 ? Number(item.price) : 0;
+          const originalPrice = !isNaN(Number(item.originalPrice)) && Number(item.originalPrice) >= 0 ? Number(item.originalPrice) : 0;
           return {
-            id: item.id || `sw-bulk-${Date.now()}-${idx}-${Math.random().toString(36).substring(2,5)}`,
-            name: item.name || 'Bulk Product ' + (idx + 1),
-            description: item.description || 'Premium genuine product catalog item.',
-            longDescription: item.longDescription || item.description || 'Premium genuine high-performance product.',
-            category: category,
-            price: Number(item.price) || 999,
-            originalPrice: Number(item.originalPrice) || (Number(item.price) || 999) * 1.5,
-            image: item.image || (category === 'software' 
-              ? 'https://images.unsplash.com/photo-1625014020973-1129b11a1908?auto=format&fit=crop&q=80&w=600'
-              : 'https://images.unsplash.com/photo-1591488320449-011701bb6704?auto=format&fit=crop&q=80&w=600'),
+            id: item.id || `vc-bulk-${Date.now()}-${idx}-${Math.random().toString(36).substring(2,5)}`,
+            name: item.name || 'Bulk Software ' + (idx + 1),
+            description: item.description || 'Genuine software license with instant digital delivery.',
+            longDescription: item.longDescription || item.description || 'Genuine software license by Veera Computers.',
+            category: 'software' as CategoryType,
+            brandCategory,
+            price,
+            originalPrice,
+            image: item.image || '/assets/software-logos/windows-11-pro-lifetime.svg',
             rating: Number(item.rating) || 5.0,
             reviewsCount: Number(item.reviewsCount) || 1,
-            stock: Number(item.stock) || 10,
-            specs: item.specs || { 'License Type': 'Retail (Lifetime)', 'Architecture': '64-bit' },
+            stock: Number(item.stock) || 25,
+            specs: { ...(item.specs || { 'License Type': 'Official Digital License' }), brandCategory },
             features: Array.isArray(item.features) ? item.features : ['Instant Email Delivery', '100% Genuine Activation'],
+            licenseRequired: true,
             b2bOnly: item.b2bOnly !== undefined ? !!item.b2bOnly : bulkDefaultB2B,
             featured: !!item.featured
           };
@@ -1788,31 +1830,30 @@ export default function AdminPanel({
       const lines = bulkProductText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
       parsedList = lines.map((line, idx) => {
         const parts = line.split(',').map(p => p.trim());
-        if (parts.length < 3) return null; // Needs at least Name, Category, Price
-        const name = parts[0] || 'Bulk Product ' + (idx + 1);
-        const categoryInput = parts[1]?.toLowerCase() || 'software';
-        const category: CategoryType = (categoryInput === 'hardware' || categoryInput === 'software') ? categoryInput : 'software';
-        const price = Number(parts[2]) || 999;
-        const originalPrice = Number(parts[3]) || price * 1.5;
-        const stock = Number(parts[4]) || 15;
-        const description = parts[5] || 'Premium genuine product catalog item.';
+        if (parts.length < 3) return null;
+        const name = parts[0] || 'Bulk Software ' + (idx + 1);
+        const brandCategoryInput = parts[1] && parts[1].toLowerCase() !== 'software' ? parts[1] : 'Antivirus & Internet Security';
+        const price = !isNaN(Number(parts[2])) && Number(parts[2]) >= 0 ? Number(parts[2]) : 0;
+        const originalPrice = !isNaN(Number(parts[3])) && Number(parts[3]) >= 0 ? Number(parts[3]) : 0;
+        const stock = Number(parts[4]) || 25;
+        const description = parts[5] || 'Genuine software license with instant digital delivery.';
 
         return {
-          id: `sw-bulk-${Date.now()}-${idx}-${Math.random().toString(36).substring(2,5)}`,
+          id: `vc-bulk-${Date.now()}-${idx}-${Math.random().toString(36).substring(2,5)}`,
           name,
           description,
           longDescription: description,
-          category,
+          category: 'software' as CategoryType,
+          brandCategory: brandCategoryInput,
           price,
           originalPrice,
-          image: category === 'software' 
-            ? 'https://images.unsplash.com/photo-1625014020973-1129b11a1908?auto=format&fit=crop&q=80&w=600'
-            : 'https://images.unsplash.com/photo-1591488320449-011701bb6704?auto=format&fit=crop&q=80&w=600',
+          image: '/assets/software-logos/windows-11-pro-lifetime.svg',
           rating: 5.0,
           reviewsCount: 1,
           stock,
-          specs: { 'License Type': 'Retail (Lifetime)', 'Architecture': '64-bit' },
+          specs: { 'License Type': 'Official Digital License', brandCategory: brandCategoryInput },
           features: ['Instant Email Delivery', '100% Genuine Activation'],
+          licenseRequired: true,
           b2bOnly: bulkDefaultB2B,
           featured: false
         };
@@ -1826,7 +1867,7 @@ export default function AdminPanel({
 
     // Merge into products list
     setProducts([...parsedList, ...products]);
-    addNotification('Bulk Sourcing Success', `Imported ${parsedList.length} products into catalog successfully!`, 'success');
+    addNotification('Bulk Sourcing Success', `Imported ${parsedList.length} software products into catalog successfully!`, 'success');
     
     // Reset states and close modal
     setBulkProductText('');
@@ -3156,12 +3197,15 @@ export default function AdminPanel({
               <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
                 <select
                   value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value as any)}
-                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-blue-600"
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-blue-600 font-semibold"
                 >
-                  <option value="all">All Categories</option>
-                  <option value="software">Digital Software Keys</option>
-                  <option value="hardware">Physical PC Components</option>
+                  <option value="all">All Software Categories ({products.length})</option>
+                  {INITIAL_CATEGORIES.map(cat => (
+                    <option key={cat.slug} value={cat.name}>
+                      {cat.name}
+                    </option>
+                  ))}
                 </select>
 
                 <button
@@ -3188,8 +3232,8 @@ export default function AdminPanel({
                     <div className="flex items-center gap-2">
                       <Database className="w-5 h-5 text-indigo-600" />
                       <div>
-                        <h4 className="text-sm font-bold text-slate-900 font-sans">Bulk Product Sourcing Engine</h4>
-                        <p className="text-[10px] text-slate-500">Add multiple software or hardware products to catalog collections instantly.</p>
+                        <h4 className="text-sm font-bold text-slate-900 font-sans">Bulk Software Sourcing Engine</h4>
+                        <p className="text-[10px] text-slate-500">Add multiple digital software products to catalog collections instantly.</p>
                       </div>
                     </div>
                     <button
@@ -3248,15 +3292,15 @@ export default function AdminPanel({
                       <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 block mb-1">Guidelines & Expected Syntax</span>
                       {bulkProductFormat === 'csv' ? (
                         <p className="text-[11px] text-slate-550 leading-relaxed font-sans">
-                          Provide one product per line. Format: <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[10px]">Product Name, Category, Price, Original Price, Stock, Description</code>.
+                          Provide one product per line. Format: <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[10px]">Product Name, Software Category, Price, Original Price, Stock, Description</code>.
                           <br />
-                          <span className="text-slate-400 mt-1 block text-[10px]">Example: Windows 11 Pro Retail, software, 1499, 3999, 45, Genuine Retail license</span>
+                          <span className="text-slate-400 mt-1 block text-[10px]">Example: Windows 11 Pro Lifetime Validity, Windows &amp; Operating Systems, 1499, 3999, 45, Genuine Retail license</span>
                         </p>
                       ) : (
                         <p className="text-[11px] text-slate-550 leading-relaxed font-sans">
                           Provide a JSON object or a JSON array matching the catalog product schema.
                           <br />
-                          <span className="text-slate-400 mt-1 block text-[10px]">Example: <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[9px]">[{"{ \"name\": \"Office 2024 Pro\", \"category\": \"software\", \"price\": 2499, \"stock\": 20 }"}]</code></span>
+                          <span className="text-slate-400 mt-1 block text-[10px]">Example: <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[9px]">[{"{ \"name\": \"Office Prof. Plus 2021\", \"brandCategory\": \"Microsoft Office\", \"price\": 2499, \"stock\": 20 }"}]</code></span>
                         </p>
                       )}
                     </div>
@@ -3269,8 +3313,8 @@ export default function AdminPanel({
                         onChange={(e) => setBulkProductText(e.target.value)}
                         placeholder={
                           bulkProductFormat === 'csv'
-                            ? "Format: Name, Category (software/hardware), Price, Original Price, Stock, Description\n\nExample:\nMS Office 2024 Home & Business, software, 3999, 7999, 20, Lifetime retail activation key\nLogitech G502 HERO Mouse, hardware, 4499, 5499, 8, High performance gaming gear"
-                            : "[\n  {\n    \"name\": \"Kaspersky Premium 1 Device 1 Year\",\n    \"category\": \"software\",\n    \"price\": 499,\n    \"originalPrice\": 999,\n    \"stock\": 100,\n    \"description\": \"Kaspersky premium protective activation suite.\"\n  }\n]"
+                            ? "Format: Name, Software Category, Price, Original Price, Stock, Description\n\nExample:\nQuick Heal Pro 1 User 3 Years, Antivirus & Internet Security, 799, 1499, 20, Genuine antivirus key\nOffice Prof. Plus 2021 Online Activation, Microsoft Office, 2499, 4999, 15, Lifetime retail activation key"
+                            : "[\n  {\n    \"name\": \"Quick Heal Total Security\",\n    \"brandCategory\": \"Antivirus & Internet Security\",\n    \"price\": 999,\n    \"originalPrice\": 1999,\n    \"stock\": 50,\n    \"description\": \"Complete security license key.\"\n  }\n]"
                         }
                         rows={8}
                         className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder-slate-400 font-mono resize-none focus:outline-none focus:border-blue-600"
@@ -3332,47 +3376,29 @@ export default function AdminPanel({
                     {/* Left Column: Form Fields Inputs */}
                     <form onSubmit={handleSaveProduct} className="lg:col-span-7 space-y-6">
                       
-                      {/* Product Type select switcher tabs */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 font-mono">Catalog Product Type</label>
-                        <div className="grid grid-cols-2 gap-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setFormCategory('software');
-                              if (formImage.includes('photo-1591488320')) {
-                                setFormImage('https://images.unsplash.com/photo-1625014020973-1129b11a1908?auto=format&fit=crop&q=80&w=600');
-                              }
-                            }}
-                            className={`p-3 border rounded-xl text-left transition-all ${
-                              formCategory === 'software'
-                                ? 'bg-indigo-50 border-indigo-400 text-indigo-950 ring-2 ring-indigo-100 shadow-sm'
-                                : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-white'
-                            }`}
-                          >
-                            <Key className="w-5 h-5 mb-1.5 text-indigo-600" />
-                            <p className="text-xs font-bold">Digital Software Key</p>
-                            <p className="text-[9px] text-slate-400 mt-0.5">Lifetime licensing activations</p>
-                          </button>
+                      {/* Software Category selector */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="p-3 border rounded-xl text-left bg-indigo-50 border-indigo-300 text-indigo-950 flex items-center gap-3">
+                          <Key className="w-5 h-5 text-indigo-600 shrink-0" />
+                          <div>
+                            <p className="text-xs font-bold">Digital Software License</p>
+                            <p className="text-[9px] text-slate-500 mt-0.5">Instant digital delivery catalog</p>
+                          </div>
+                        </div>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setFormCategory('hardware');
-                              if (formImage.includes('photo-16250140')) {
-                                setFormImage('https://images.unsplash.com/photo-1591488320449-011701bb6704?auto=format&fit=crop&q=80&w=600');
-                              }
-                            }}
-                            className={`p-3 border rounded-xl text-left transition-all ${
-                              formCategory === 'hardware'
-                                ? 'bg-emerald-50 border-emerald-400 text-emerald-950 ring-2 ring-emerald-100 shadow-sm'
-                                : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-white'
-                            }`}
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 font-mono">Software Category</label>
+                          <select
+                            value={formBrandCategory}
+                            onChange={(e) => setFormBrandCategory(e.target.value)}
+                            className="w-full px-3 py-2.5 bg-white border border-slate-250 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-blue-600"
                           >
-                            <Smartphone className="w-5 h-5 mb-1.5 text-emerald-600" />
-                            <p className="text-xs font-bold">Physical Component</p>
-                            <p className="text-[9px] text-slate-400 mt-0.5">PC accessories and parts</p>
-                          </button>
+                            {INITIAL_CATEGORIES.map(cat => (
+                              <option key={cat.slug} value={cat.name}>
+                                {cat.name}
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       </div>
 
@@ -3381,13 +3407,13 @@ export default function AdminPanel({
                         <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest font-mono">Core Specifications</h4>
                         
                         <div>
-                          <label className="block text-xs font-semibold text-slate-650 mb-1">Product Title</label>
+                          <label className="block text-xs font-semibold text-slate-650 mb-1">Software Product Title</label>
                           <input
                             type="text"
                             required
                             value={formName}
                             onChange={(e) => setFormName(e.target.value)}
-                            placeholder="e.g. NVIDIA RTX 5090 Founders Edition"
+                            placeholder="e.g. Windows 11 Pro Lifetime Validity"
                             className="w-full px-3 py-2 bg-white border border-slate-250 rounded-xl text-xs text-slate-800 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
                           />
                         </div>
@@ -3400,21 +3426,21 @@ export default function AdminPanel({
                               required
                               step="0.01"
                               min="0"
-                              value={formPrice || ''}
-                              onChange={(e) => setFormPrice(parseFloat(e.target.value))}
-                              placeholder="999.00"
+                              value={formPrice}
+                              onChange={(e) => setFormPrice(parseFloat(e.target.value) || 0)}
+                              placeholder="0"
                               className="w-full px-3 py-2 bg-white border border-slate-250 rounded-xl text-xs text-slate-800 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 font-mono"
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-semibold text-slate-655 mb-1">Original Price (₹)</label>
+                            <label className="block text-xs font-semibold text-slate-655 mb-1">Original MRP (₹)</label>
                             <input
                               type="number"
                               step="0.01"
                               min="0"
-                              value={formOriginalPrice || ''}
-                              onChange={(e) => setFormOriginalPrice(parseFloat(e.target.value))}
-                              placeholder="e.g. 1499.00"
+                              value={formOriginalPrice}
+                              onChange={(e) => setFormOriginalPrice(parseFloat(e.target.value) || 0)}
+                              placeholder="0"
                               className="w-full px-3 py-2 bg-white border border-slate-250 rounded-xl text-xs text-slate-800 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 font-mono"
                             />
                           </div>
@@ -3423,136 +3449,126 @@ export default function AdminPanel({
                         <div className="grid grid-cols-2 gap-4 items-center">
                           <div>
                             <label className="block text-xs font-semibold text-slate-650 mb-1">
-                              {formCategory === 'hardware' ? 'Physical Stock Quantity' : 'Software Key Allocation Pool'}
+                              Software Key Allocation Pool
                             </label>
                             <input
                               type="number"
                               required
                               min="0"
                               value={formStock}
-                              onChange={(e) => setFormStock(parseInt(e.target.value))}
+                              onChange={(e) => setFormStock(parseInt(e.target.value) || 0)}
                               className="w-full px-3 py-2 bg-white border border-slate-250 rounded-xl text-xs text-slate-800 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 font-mono"
                             />
                           </div>
 
                           <div className="pt-5">
-                            {formCategory === 'software' ? (
-                              <label className="flex items-center gap-2 cursor-pointer p-2 hover:bg-slate-100 rounded-lg select-none">
-                                <input
-                                  type="checkbox"
-                                  checked={formLicenseRequired}
-                                  onChange={(e) => setFormLicenseRequired(e.target.checked)}
-                                  className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
-                                />
-                                <div className="text-left">
-                                  <span className="block text-xs font-semibold text-slate-750">License Key Required</span>
-                                  <span className="text-[9px] text-slate-450 block">Bind to digital pool</span>
-                                </div>
-                              </label>
-                            ) : (
-                              <div className="text-xs text-slate-500 italic bg-white p-2 border border-slate-200 rounded-xl">
-                                Physical item requires courier dispatch logs.
+                            <label className="flex items-center gap-2 cursor-pointer p-2 hover:bg-slate-100 rounded-lg select-none">
+                              <input
+                                type="checkbox"
+                                checked={formLicenseRequired}
+                                onChange={(e) => setFormLicenseRequired(e.target.checked)}
+                                className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
+                              />
+                              <div className="text-left">
+                                <span className="block text-xs font-semibold text-slate-750">License Key Required</span>
+                                <span className="text-[9px] text-slate-450 block">Bind to digital pool</span>
                               </div>
-                            )}
+                            </label>
                           </div>
                         </div>
                       </div>
 
-                      {/* Image / Product Gallery Manager */}
+                      {/* Image / Product Logo Manager */}
                       <div className="bg-slate-50 border border-slate-200 p-5 rounded-2xl space-y-4">
                         <div className="flex items-center justify-between border-b border-slate-150 pb-2">
                           <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest font-mono flex items-center gap-1">
                             <ImageIcon className="w-3.5 h-3.5 text-blue-500" />
-                            Product Gallery & Media Assets
+                            Software Logo &amp; Media Assets
                           </h4>
-                          <span className="text-[10px] font-mono text-slate-400">Plural supported for hardware</span>
+                          <span className="text-[10px] font-mono text-slate-400">SVG / PNG supported</span>
                         </div>
 
                          <ImageUploader
                            value={formImage}
                            onChange={setFormImage}
                            addNotification={addNotification}
-                           label="Cover Image (Digital or Hardware Thumbnail)"
+                           label="Software Product Logo"
                          />
 
-                        {formCategory === 'hardware' && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-650 mb-1">
-                              Additional Hardware Gallery URLs (CSV or separate lines)
-                            </label>
-                            <textarea
-                              value={formImagesText}
-                              onChange={(e) => setFormImagesText(e.target.value)}
-                              placeholder="URL 1&#10;URL 2&#10;URL 3"
-                              rows={3}
-                              className="w-full px-3 py-2 bg-white border border-slate-250 rounded-xl text-xs text-slate-800 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 font-mono resize-none"
-                            />
-                            <p className="text-[9px] text-slate-450 mt-1">Provide up to 5 alternative hardware perspective images to populate the interactive gallery block.</p>
-                          </div>
-                        )}
-
-                        {/* Quick stock photo loader widgets */}
+                        {/* Quick software SVG logo selector */}
                         <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                          <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider font-sans">Quick fill High-Quality Stock Assets:</p>
+                          <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider font-sans">Quick Fill Software Brand Logos:</p>
                           <div className="flex flex-wrap gap-1.5">
-                            {formCategory === 'software' ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setFormImage('https://images.unsplash.com/photo-1625014020973-1129b11a1908?auto=format&fit=crop&q=80&w=600')}
-                                  className="text-[9px] bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200/50 px-2 py-1 rounded"
-                                >
-                                  Windows 11 cover
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setFormImage('https://images.unsplash.com/photo-1611532736597-de2d4265fba3?auto=format&fit=crop&q=80&w=600')}
-                                  className="text-[9px] bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200/50 px-2 py-1 rounded"
-                                >
-                                  Office suite box
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setFormImage('https://images.unsplash.com/photo-1626785774573-4b799315345d?auto=format&fit=crop&q=80&w=600')}
-                                  className="text-[9px] bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200/50 px-2 py-1 rounded"
-                                >
-                                  Creative Cloud arts
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setFormImage('https://images.unsplash.com/photo-1591488320449-011701bb6704?auto=format&fit=crop&q=80&w=600');
-                                    setFormImagesText('https://images.unsplash.com/photo-1591488320449-011701bb6704?auto=format&fit=crop&q=80&w=600,\nhttps://images.unsplash.com/photo-1600861195091-690c92f1d2cc?auto=format&fit=crop&q=80&w=600,\nhttps://images.unsplash.com/photo-1587202372775-e229f172b9d7?auto=format&fit=crop&q=80&w=600');
-                                  }}
-                                  className="text-[9px] bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/50 px-2 py-1 rounded"
-                                >
-                                  NVIDIA GPU Bundle
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setFormImage('https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=600');
-                                    setFormImagesText('https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=600,\nhttps://images.unsplash.com/photo-1555680202-c86f0e12f086?auto=format&fit=crop&q=80&w=600');
-                                  }}
-                                  className="text-[9px] bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/50 px-2 py-1 rounded"
-                                >
-                                  Core CPU Motherboard
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setFormImage('https://images.unsplash.com/photo-1563206767-5b18f218e8de?auto=format&fit=crop&q=80&w=600');
-                                    setFormImagesText('https://images.unsplash.com/photo-1563206767-5b18f218e8de?auto=format&fit=crop&q=80&w=600');
-                                  }}
-                                  className="text-[9px] bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/50 px-2 py-1 rounded"
-                                >
-                                  SSD NAND Module
-                                </button>
-                              </>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/quick-heal-total-security.svg')}
+                              className="text-[9px] bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              Quick Heal
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/k7-total-security-10u-3y.svg')}
+                              className="text-[9px] bg-red-50 text-red-700 hover:bg-red-100 border border-red-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              K7 Security
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/guardian-net-secure-1u-1y.svg')}
+                              className="text-[9px] bg-cyan-50 text-cyan-700 hover:bg-cyan-100 border border-cyan-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              Guardian
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/windows-11-pro-lifetime.svg')}
+                              className="text-[9px] bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              Windows OS
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/office-2021-pro-plus-online.svg')}
+                              className="text-[9px] bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              Microsoft Office
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/ms-project-2021-pro.svg')}
+                              className="text-[9px] bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              MS Project
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/visio-pro-2021.svg')}
+                              className="text-[9px] bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              MS Visio
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/visual-studio-2019-pro.svg')}
+                              className="text-[9px] bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              Visual Studio
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/windows-server-2022-std.svg')}
+                              className="text-[9px] bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              Windows Server
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormImage('/assets/software-logos/smart-quotation-1u-1y.svg')}
+                              className="text-[9px] bg-teal-50 text-teal-700 hover:bg-teal-100 border border-teal-200/60 px-2 py-1 rounded font-semibold"
+                            >
+                              Business Utility
+                            </button>
                           </div>
                         </div>
 
@@ -4006,25 +4022,34 @@ export default function AdminPanel({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-in fade-in duration-200" id="inventory-list-container">
                 {products
                   .filter(p => {
+                    const prodCat = p.brandCategory || p.specs?.brandCategory || '';
                     const matchesSearch = p.name.toLowerCase().includes(searchFilter.toLowerCase()) ||
                                           p.id.toLowerCase().includes(searchFilter.toLowerCase()) ||
+                                          prodCat.toLowerCase().includes(searchFilter.toLowerCase()) ||
                                           p.description.toLowerCase().includes(searchFilter.toLowerCase());
-                    const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter;
+                    const matchesCategory = categoryFilter === 'all' || prodCat === categoryFilter;
                     const matchesFeatured = !featuredFilter || p.featured === true;
                     return matchesSearch && matchesCategory && matchesFeatured;
                   })
                   .map(prod => {
+                    const prodCategoryLabel = prod.brandCategory || prod.specs?.brandCategory || 'Software License';
+                    const draft = quickPrices[prod.id];
+                    const draftPriceValue = draft ? draft.price : String(prod.price ?? 0);
+                    const draftOriginalValue = draft ? draft.originalPrice : String(prod.originalPrice ?? 0);
                     return (
                       <div key={prod.id} className="bg-white border border-slate-200 p-5 rounded-3xl flex flex-col justify-between shadow-sm hover:shadow-md hover:border-blue-300 transition-all relative overflow-hidden group">
                         
                         {/* Badges strip */}
                         <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-4">
                           <div className="flex flex-wrap gap-1 items-center">
-                            <span className={`text-[9px] font-mono tracking-widest uppercase font-bold px-2 py-0.5 rounded ${
-                              prod.category === 'software' ? 'bg-indigo-50 text-indigo-700 border border-indigo-100' : 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                            }`}>
-                              {prod.category}
+                            <span className="text-[9px] font-mono tracking-wider uppercase font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100">
+                              {prodCategoryLabel}
                             </span>
+                            {prod.price <= 0 && (
+                              <span className="bg-amber-50 text-amber-700 border border-amber-200 text-[9px] font-bold px-1.5 py-0.5 rounded">
+                                Set Price
+                              </span>
+                            )}
                             {prod.featured && (
                               <span className="bg-amber-50 text-amber-700 border border-amber-100 text-[9px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5">
                                 <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
@@ -4043,36 +4068,22 @@ export default function AdminPanel({
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] font-mono text-slate-400">{prod.id}</span>
+                          <span className="text-[10px] font-mono text-slate-400 truncate max-w-[110px]" title={prod.id}>{prod.id}</span>
                         </div>
 
                         {/* Product information core */}
                         <div className="flex gap-4 items-start">
                           <div className="flex-shrink-0 space-y-1.5">
                             <img
-                              src={prod.image}
+                              src={resolvePosterImage(prod.image)}
                               alt={prod.name}
-                              className="w-16 h-16 object-cover rounded-2xl bg-slate-50 border border-slate-100"
+                              className="w-16 h-16 object-contain p-1.5 rounded-2xl bg-slate-50 border border-slate-100"
                               referrerPolicy="no-referrer"
                             />
-                            
-                            {/* Small hardware gallery thumbnail indicator strip inside list */}
-                            {prod.category === 'hardware' && prod.images && prod.images.length > 0 && (
-                              <div className="flex gap-1 justify-center max-w-[64px]">
-                                {prod.images.slice(0, 3).map((img, idx) => (
-                                  <div key={idx} className="w-3.5 h-3.5 rounded bg-slate-100 overflow-hidden border border-slate-200">
-                                    <img src={img} alt="" className="w-full h-full object-cover" />
-                                  </div>
-                                ))}
-                                {prod.images.length > 3 && (
-                                  <span className="text-[7px] font-bold text-slate-500 flex items-center">+{prod.images.length - 3}</span>
-                                )}
-                              </div>
-                            )}
                           </div>
                           
                           <div className="flex-1 min-w-0 text-left">
-                            <h4 className="text-xs font-bold text-slate-950 truncate">{prod.name}</h4>
+                            <h4 className="text-xs font-bold text-slate-950 line-clamp-2">{prod.name}</h4>
                             <p className="text-[11px] text-slate-400 mt-1 line-clamp-2 leading-relaxed">{prod.description}</p>
                             
                             {/* SEO Custom tag indicator */}
@@ -4113,43 +4124,96 @@ export default function AdminPanel({
                           </div>
                         </div>
 
-                        {/* Pricing & Control tools bar */}
-                        <div className="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between">
-                          <div className="text-left">
-                            <p className="text-[9px] text-slate-400 uppercase font-bold tracking-wider font-mono">SUPABASE PRICING / STOCK</p>
-                            <p className="font-mono text-xs font-extrabold text-slate-900">
-                              ₹{prod.price.toFixed(2)} <span className="text-slate-300 font-normal">|</span> <span className={prod.stock === 0 ? 'text-red-500 font-bold' : 'text-slate-600'}>{prod.stock} left</span>
-                            </p>
+                        {/* Inline Quick Price + MRP Editor & Control Tools */}
+                        <div className="mt-4 pt-3.5 border-t border-slate-100 space-y-3">
+                          <div className="grid grid-cols-12 gap-2 items-end bg-slate-50 p-2.5 rounded-2xl border border-slate-150">
+                            <div className="col-span-4 text-left">
+                              <label className="block text-[9px] font-bold text-slate-500 uppercase mb-0.5 font-mono">Price (₹)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={draftPriceValue}
+                                onChange={(e) =>
+                                  setQuickPrices(prev => ({
+                                    ...prev,
+                                    [prod.id]: {
+                                      price: e.target.value,
+                                      originalPrice: prev[prod.id]?.originalPrice ?? String(prod.originalPrice ?? 0),
+                                    },
+                                  }))
+                                }
+                                className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-600"
+                              />
+                            </div>
+                            <div className="col-span-4 text-left">
+                              <label className="block text-[9px] font-bold text-slate-500 uppercase mb-0.5 font-mono">MRP (₹)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={draftOriginalValue}
+                                onChange={(e) =>
+                                  setQuickPrices(prev => ({
+                                    ...prev,
+                                    [prod.id]: {
+                                      price: prev[prod.id]?.price ?? String(prod.price ?? 0),
+                                      originalPrice: e.target.value,
+                                    },
+                                  }))
+                                }
+                                className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-700 focus:outline-none focus:border-blue-600"
+                              />
+                            </div>
+                            <div className="col-span-4">
+                              <button
+                                type="button"
+                                onClick={() => handleQuickSavePrice(prod)}
+                                className="w-full py-1.5 px-2.5 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg flex items-center justify-center gap-1 shadow-sm transition-all cursor-pointer"
+                              >
+                                <Save className="w-3 h-3" />
+                                <span>Save</span>
+                              </button>
+                            </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5">
-                            {/* Quick Featured Toggle Star */}
-                            <button
-                              onClick={() => toggleProductFeatured(prod.id)}
-                              className={`p-2 rounded-xl border transition-all ${
-                                prod.featured
-                                  ? 'bg-amber-50 border-amber-200 text-amber-500 hover:bg-amber-100 shadow-sm'
-                                  : 'bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-100'
-                              }`}
-                              title={prod.featured ? 'Revoke Featured listing highlight' : 'Mark as Featured product highlight'}
-                            >
-                              <Star className={`w-3.5 h-3.5 ${prod.featured ? 'fill-amber-500 text-amber-500' : ''}`} />
-                            </button>
+                          <div className="flex items-center justify-between">
+                            <div className="text-left">
+                              <p className="font-mono text-xs font-extrabold text-slate-900">
+                                {prod.price > 0 ? `₹${prod.price.toFixed(2)}` : '₹0 (Price Pending)'}{' '}
+                                <span className="text-slate-300 font-normal">|</span>{' '}
+                                <span className={prod.stock === 0 ? 'text-red-500 font-bold' : 'text-slate-600'}>{prod.stock} keys</span>
+                              </p>
+                            </div>
 
-                            <button
-                              onClick={() => openEditProduct(prod)}
-                              className="p-2 bg-slate-50 hover:bg-slate-150 border border-slate-200 rounded-xl text-slate-600 hover:text-slate-900 transition-all shadow-sm"
-                              title="Edit product parameters & SEO"
-                            >
-                              <Edit className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteProduct(prod.id)}
-                              className="p-2 bg-red-50 hover:bg-red-100 border border-red-100 rounded-xl text-red-600 hover:text-red-700 transition-all shadow-sm"
-                              title="Delete Item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => toggleProductFeatured(prod.id)}
+                                className={`p-2 rounded-xl border transition-all ${
+                                  prod.featured
+                                    ? 'bg-amber-50 border-amber-200 text-amber-500 hover:bg-amber-100 shadow-sm'
+                                    : 'bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                                }`}
+                                title={prod.featured ? 'Revoke Featured listing highlight' : 'Mark as Featured product highlight'}
+                              >
+                                <Star className={`w-3.5 h-3.5 ${prod.featured ? 'fill-amber-500 text-amber-500' : ''}`} />
+                              </button>
+
+                              <button
+                                onClick={() => openEditProduct(prod)}
+                                className="p-2 bg-slate-50 hover:bg-slate-150 border border-slate-200 rounded-xl text-slate-600 hover:text-slate-900 transition-all shadow-sm"
+                                title="Edit full product details & SEO"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteProduct(prod.id)}
+                                className="p-2 bg-red-50 hover:bg-red-100 border border-red-100 rounded-xl text-red-600 hover:text-red-700 transition-all shadow-sm"
+                                title="Delete Item"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         </div>
 
@@ -4158,15 +4222,17 @@ export default function AdminPanel({
                   })}
 
                 {products.filter(p => {
+                  const prodCat = p.brandCategory || p.specs?.brandCategory || '';
                   const matchesSearch = p.name.toLowerCase().includes(searchFilter.toLowerCase()) ||
-                                        p.id.toLowerCase().includes(searchFilter.toLowerCase());
-                  const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter;
+                                        p.id.toLowerCase().includes(searchFilter.toLowerCase()) ||
+                                        prodCat.toLowerCase().includes(searchFilter.toLowerCase());
+                  const matchesCategory = categoryFilter === 'all' || prodCat === categoryFilter;
                   const matchesFeatured = !featuredFilter || p.featured === true;
                   return matchesSearch && matchesCategory && matchesFeatured;
                 }).length === 0 && (
                   <div className="col-span-full py-16 text-center bg-white border border-slate-200 rounded-2xl shadow-sm">
                     <Package className="w-10 h-10 text-slate-300 mx-auto mb-3 animate-bounce" />
-                    <p className="text-xs font-semibold text-slate-500">No products found matching filters.</p>
+                    <p className="text-xs font-semibold text-slate-500">No software products found matching filters.</p>
                   </div>
                 )}
               </div>
@@ -4177,15 +4243,14 @@ export default function AdminPanel({
               <div className="space-y-6 animate-in fade-in duration-200" id="media-gallery-workspace">
                 
                 <div className="bg-slate-50 border border-slate-200/80 p-6 rounded-2xl text-left">
-                  <h4 className="text-xs font-bold text-slate-900 mb-2 font-sans">Active Product Media Gallery Index</h4>
-                  <p className="text-[11px] text-slate-500">Showing images registered on both software covers and physical hardware slider galleries. Clicking any thumbnail launches a high-resolution lightbox workspace.</p>
+                  <h4 className="text-xs font-bold text-slate-900 mb-2 font-sans">Active Software Logo Gallery Index</h4>
+                  <p className="text-[11px] text-slate-500">Showing custom product logos across all 8 software categories. Clicking any logo launches a lightbox preview.</p>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
                   {products
-                    .filter(p => categoryFilter === 'all' || p.category === categoryFilter)
+                    .filter(p => categoryFilter === 'all' || (p.brandCategory || p.specs?.brandCategory || '') === categoryFilter)
                     .flatMap(p => {
-                      // gather all images: primary cover photo + extra gallery arrays
                       const list = [{ url: p.image, prod: p, isCover: true }];
                       if (p.images) {
                         p.images.forEach(img => {
@@ -4199,18 +4264,18 @@ export default function AdminPanel({
                     .map((item, idx) => {
                       return (
                         <div key={idx} className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:border-blue-300 transition-all relative group flex flex-col h-full">
-                          <div className="aspect-square bg-slate-50 overflow-hidden relative cursor-zoom-in" onClick={() => setActiveLightboxImage(item.url)}>
+                          <div className="aspect-square bg-slate-50 p-4 overflow-hidden relative cursor-zoom-in flex items-center justify-center" onClick={() => setActiveLightboxImage(item.url)}>
                             <img
                               src={item.url}
                               alt={item.prod.name}
-                              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                              className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-105"
                               referrerPolicy="no-referrer"
                             />
                             
                             <span className={`absolute top-2.5 left-2.5 text-[8px] font-mono tracking-widest uppercase font-bold px-1.5 py-0.5 rounded shadow-sm ${
                               item.isCover ? 'bg-blue-600 text-white' : 'bg-slate-700 text-white'
                             }`}>
-                              {item.isCover ? 'Cover Photo' : 'Gallery Item'}
+                              {item.isCover ? 'Logo' : 'Gallery'}
                             </span>
 
                             <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-all flex items-center justify-center gap-1.5">
@@ -4220,7 +4285,7 @@ export default function AdminPanel({
 
                           <div className="p-3 text-left flex-1 flex flex-col justify-between">
                             <div>
-                              <p className="text-[9px] font-bold text-slate-400 uppercase truncate">{item.prod.category}</p>
+                              <p className="text-[9px] font-bold text-slate-400 uppercase truncate">{item.prod.brandCategory || item.prod.category}</p>
                               <h5 className="text-[11px] font-extrabold text-slate-900 truncate mt-0.5" title={item.prod.name}>
                                 {item.prod.name}
                               </h5>
@@ -4425,7 +4490,7 @@ export default function AdminPanel({
                         <textarea
                           value={csvTextInput}
                           onChange={(e) => setCsvTextInput(e.target.value)}
-                          placeholder="Example Formats:&#10;KEY-CODE-1&#10;KEY-CODE-2&#10;or full rows:&#10;sw-win11pro, KEY-CODE-X, available&#10;sw-office2024, KEY-CODE-Y, sold"
+                          placeholder="Example Formats:&#10;KEY-CODE-1&#10;KEY-CODE-2&#10;or full rows:&#10;vc-win11-pro-lifetime, KEY-CODE-X, available&#10;vc-office-2021-online, KEY-CODE-Y, sold"
                           rows={6}
                           className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 font-mono resize-none focus:outline-none focus:border-blue-600"
                         />
@@ -4468,7 +4533,7 @@ export default function AdminPanel({
                         </p>
                         The sheet should ideally contain these columns:
                         <ul className="list-disc pl-4 mt-1 space-y-0.5 font-mono text-[10px]">
-                          <li>Column A: Product ID (e.g. <span className="underline">sw-win11pro</span>)</li>
+                          <li>Column A: Product ID (e.g. <span className="underline">vc-win11-pro-lifetime</span>)</li>
                           <li>Column B: License Key String</li>
                           <li>Column C: Status (e.g. <span className="underline">available</span> or <span className="underline">sold</span>)</li>
                         </ul>
@@ -5622,7 +5687,7 @@ export default function AdminPanel({
                           <td className="p-3 font-mono text-[10px]">
                             <div className="flex items-center gap-2">
                               <img
-                                src={banner.desktopImage || banner.image || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=120&q=80'}
+                                src={resolvePosterImage(banner.desktopImage || banner.image || '/assets/software-logos/office-2021-pro-plus-online.svg')}
                                 alt="thumb"
                                 className="w-10 h-6 object-cover rounded border border-slate-200"
                                 referrerPolicy="no-referrer"
@@ -7356,7 +7421,7 @@ export default function AdminPanel({
                                       <div key={idx} className="py-3 first:pt-0 last:pb-0 flex flex-col md:flex-row justify-between gap-4 text-xs">
                                         <div className="flex gap-3 min-w-0">
                                           <img 
-                                            src={item.product.image} 
+                                            src={resolvePosterImage(item.product.image)} 
                                             alt={item.product.name} 
                                             className="w-10 h-10 rounded-lg border border-slate-200 object-cover flex-shrink-0"
                                             referrerPolicy="no-referrer"
@@ -7685,11 +7750,10 @@ export default function AdminPanel({
                     <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Category Type</label>
                     <select
                       value={newCatType}
-                      onChange={e => setNewCatType(e.target.value as 'software' | 'hardware')}
+                      onChange={e => setNewCatType('software')}
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-blue-500 font-sans bg-white text-slate-800"
                     >
                       <option value="software">Software (Digital Licenses)</option>
-                      <option value="hardware">Hardware (Physical Devices)</option>
                     </select>
                   </div>
 
@@ -7748,7 +7812,7 @@ export default function AdminPanel({
                         <tr key={cat.id || cat.slug} className="hover:bg-slate-50 transition-colors">
                           <td className="py-3">
                             {cat.icon ? (
-                              <img src={cat.icon} alt={cat.name} className="w-8 h-8 rounded-lg object-cover border border-slate-200 shadow-sm" />
+                              <img src={cat.icon} alt={cat.name} className="w-8 h-8 rounded-lg object-contain p-0.5 bg-slate-50 border border-slate-200 shadow-sm" />
                             ) : (
                               <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center font-black text-slate-500 text-[10px]">
                                 {cat.name.substring(0, 2).toUpperCase()}
