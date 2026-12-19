@@ -74,7 +74,7 @@ export default function AdminAuthModal({
       setIsSecretKeyVerified(true);
       addNotification('Master Key Verified', 'Admin registration unlocked and ready!', 'success');
     } else {
-      setKeyError('Incorrect Master Password. Please enter "8497veer" to unlock.');
+      setKeyError('Incorrect Master Password. Please try again.');
       addNotification('Access Refused', 'Incorrect Admin Master Password.', 'error');
     }
   };
@@ -175,7 +175,7 @@ export default function AdminAuthModal({
           onLoginSuccess(userData);
           handleClose();
         } else {
-          addNotification('Authentication Refused', 'Incorrect admin credentials. Default admin username is "veer96" or master key "8497veer".', 'error');
+          addNotification('Authentication Refused', 'Incorrect admin credentials. Please check your username and password.', 'error');
         }
       } catch (err: any) {
         addNotification('Authentication Refused', err.message || 'Login failed.', 'error');
