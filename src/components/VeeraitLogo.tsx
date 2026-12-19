@@ -14,7 +14,8 @@ interface VeeraitLogoProps {
   onClick?: () => void;
 }
 
-const VEERA_LOGO_SRC = '/assets/aistudio/WhatsApp_Image_2026-12-18_at_11.16.57_AM_a90e0343.jpeg';
+// @ts-ignore
+import veeraLogoImg from '../assets/images/veera_logo_main.jpeg';
 
 export default function VeeraitLogo({
   variant = 'light',
@@ -66,8 +67,9 @@ export default function VeeraitLogo({
       >
         {!imgError ? (
           <img
-            src={VEERA_LOGO_SRC}
+            src={veeraLogoImg}
             alt="Veera Computers Logo"
+            referrerPolicy="no-referrer"
             className="w-full h-full object-contain rounded-lg bg-white"
             onError={() => setImgError(true)}
           />

@@ -12,6 +12,8 @@ import SoftwarePromoCarousel from './SoftwarePromoCarousel';
 import { resolvePosterImage } from '../data/softwarePosterAssets';
 import { getSoftwareCardTheme, SoftwareCoverVisual } from '../utils/softwareCardTheme';
 // @ts-ignore
+import heroSlideVeeraMain from '../assets/images/hero_slide_veera_main.jpg';
+// @ts-ignore
 import heroSlideMicrosoft from '../assets/images/hero_slide_office_v2_1797661554420.jpg';
 // @ts-ignore
 import heroSlideAntivirus from '../assets/images/hero_slide_cyber_v2_1797661555030.jpg';
@@ -4902,7 +4904,7 @@ export default function CustomerWebsite({
             }> = [
               {
                 id: 'veera-main',
-                src: '/assets/aistudio/veera_hero_banner_opt.jpg',
+                src: heroSlideVeeraMain,
                 alt: 'Veera Computers - Your Trusted IT & Software Partner',
                 actionLabel: 'Explore All Software',
                 bgClass: 'bg-gradient-to-r from-[#eaf4ff] via-[#f7fbff] to-[#022a78]',
@@ -5028,6 +5030,8 @@ export default function CustomerWebsite({
                             <img
                               src={slide.src}
                               alt={slide.alt}
+                              loading="eager"
+                              fetchPriority="high"
                               referrerPolicy="no-referrer"
                               className="relative z-10 h-full w-auto max-w-full object-contain block"
                             />
