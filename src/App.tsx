@@ -855,12 +855,13 @@ export default function App() {
       if (isSupabaseConfigured && supabase) {
         const nextIds = new Set(next.map(k => k.id));
         prev.filter(k => !nextIds.has(k.id)).forEach(async k => {
-          await supabase.from('license_keys').delete().eq('id', k.id);
+          const { error } = await supabase.from('license_keys').delete().eq('id', k.id);
+          if (error) console.error('[SUPABASE] Failed to delete license key:', k.id, error.message);
         });
         next.forEach(async k => {
           const old = prev.find(o => o.id === k.id);
           if (!old || JSON.stringify(old) !== JSON.stringify(k)) {
-            await supabase.from('license_keys').upsert({
+            const { error } = await supabase.from('license_keys').upsert({
               id: k.id,
               product_id: k.productId,
               key_string: k.key,
@@ -869,11 +870,162 @@ export default function App() {
               assigned_order_id: k.assignedOrderId || null,
               assigned_at: k.assignedAt || null
             });
+            if (error) console.error('[SUPABASE] Failed to upsert license key:', k.id, error.message);
           }
         });
       }
       return next;
     });
+  };
+
+  const persistLicenseKeysBatch = async (
+    newKeys: LicenseKey[],
+    newHistory: LicenseHistoryEntry[],
+    source: string = 'EXCEL'
+  ): Promise<{
+    savedCount: number;
+    skippedDuplicates: number;
+    failedCount: number;
+    failedReasons: string[];
+    syncedToCloud: boolean;
+  }> => {
+    if (newKeys.length === 0) {
+      return { savedCount: 0, skippedDuplicates: 0, failedCount: 0, failedReasons: [], syncedToCloud: true };
+    }
+
+    const applyLocalState = (keysToAdd: LicenseKey[], historyToAdd: LicenseHistoryEntry[]) => {
+      if (keysToAdd.length > 0) {
+        setLicenseKeysState(prev => {
+          const existingIds = new Set(prev.map(k => k.id));
+          const merged = [...prev, ...keysToAdd.filter(k => !existingIds.has(k.id))];
+          localStorage.setItem('supabase_license_keys', JSON.stringify(merged));
+          return merged;
+        });
+      }
+      if (historyToAdd.length > 0) {
+        setLicenseHistoryState(prev => {
+          const existingIds = new Set(prev.map(h => h.id));
+          const merged = [...historyToAdd.filter(h => !existingIds.has(h.id)), ...prev];
+          localStorage.setItem('supabase_license_history', JSON.stringify(merged));
+          return merged;
+        });
+      }
+    };
+
+    // 1. Try authenticated server-side bulk upsert first (service role — most reliable)
+    try {
+      const csrfToken = document.cookie
+        .split('; ')
+        .find(row => row.startsWith('csrf_token='))
+        ?.split('=')[1] || '';
+
+      const res = await fetch('/api/admin/license-keys/bulk', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrfToken
+        },
+        body: JSON.stringify({ keys: newKeys, source })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const savedKeys: LicenseKey[] = Array.isArray(data.savedKeys) ? data.savedKeys : [];
+        const savedHistory: LicenseHistoryEntry[] = Array.isArray(data.savedHistory) ? data.savedHistory : [];
+        applyLocalState(savedKeys, savedHistory);
+        return {
+          savedCount: Number(data.savedCount ?? savedKeys.length),
+          skippedDuplicates: Number(data.skippedDuplicates ?? 0),
+          failedCount: Number(data.failedCount ?? 0),
+          failedReasons: Array.isArray(data.failedReasons) ? data.failedReasons : [],
+          syncedToCloud: true
+        };
+      }
+    } catch {
+      // Fall back to direct Supabase client write below
+    }
+
+    // 2. Direct Supabase client fallback with explicit error reporting
+    if (isSupabaseConfigured && supabase) {
+      const savedKeys: LicenseKey[] = [];
+      const failedReasons: string[] = [];
+      const chunkSize = 100;
+
+      for (let i = 0; i < newKeys.length; i += chunkSize) {
+        const chunk = newKeys.slice(i, i + chunkSize);
+        const rows = chunk.map(k => ({
+          id: k.id,
+          product_id: k.productId,
+          key_string: k.key,
+          status: k.status,
+          assigned_to_email: k.assignedToEmail || null,
+          assigned_order_id: k.assignedOrderId || null,
+          assigned_at: k.assignedAt || null
+        }));
+        const { error } = await supabase.from('license_keys').upsert(rows, { onConflict: 'id' });
+        if (error) {
+          for (let j = 0; j < chunk.length; j++) {
+            const { error: rowErr } = await supabase.from('license_keys').upsert(rows[j], { onConflict: 'id' });
+            if (rowErr) {
+              failedReasons.push(`${chunk[j].productId}: ${rowErr.message}`);
+            } else {
+              savedKeys.push(chunk[j]);
+            }
+          }
+        } else {
+          savedKeys.push(...chunk);
+        }
+      }
+
+      const savedIds = new Set(savedKeys.map(k => k.id));
+      const matchedHistory = newHistory.filter(h => savedIds.has(h.keyId));
+      if (matchedHistory.length > 0) {
+        const histRows = matchedHistory.map(h => ({
+          id: h.id,
+          key_id: h.keyId,
+          key_string: h.keyString,
+          product_id: h.productId,
+          product_name: h.productName,
+          action: h.action,
+          details: h.details,
+          created_at: h.timestamp
+        }));
+        const { error: histErr } = await supabase.from('license_key_history').upsert(histRows, { onConflict: 'id' });
+        if (histErr) console.warn('[SUPABASE] History upsert warning:', histErr.message);
+      }
+
+      if (savedKeys.length > 0) {
+        applyLocalState(savedKeys, matchedHistory);
+        return {
+          savedCount: savedKeys.length,
+          skippedDuplicates: 0,
+          failedCount: failedReasons.length,
+          failedReasons: failedReasons.slice(0, 5),
+          syncedToCloud: true
+        };
+      }
+
+      // Cloud failed for all rows — keep locally so admin does not lose entered data
+      applyLocalState(newKeys, newHistory);
+      return {
+        savedCount: newKeys.length,
+        skippedDuplicates: 0,
+        failedCount: failedReasons.length,
+        failedReasons: failedReasons.slice(0, 5),
+        syncedToCloud: false
+      };
+    }
+
+    // 3. Offline / local-only fallback
+    applyLocalState(newKeys, newHistory);
+    return {
+      savedCount: newKeys.length,
+      skippedDuplicates: 0,
+      failedCount: 0,
+      failedReasons: [],
+      syncedToCloud: false
+    };
   };
 
   const setLicenseHistory: React.Dispatch<React.SetStateAction<LicenseHistoryEntry[]>> = (value) => {
@@ -1243,16 +1395,21 @@ export default function App() {
         const { data: dbKeys, error: keyErr } = await supabase.from('license_keys').select('*');
         if (keyErr) throw keyErr;
         if (Array.isArray(dbKeys)) {
-          const mappedKeys = dbKeys.map(k => ({
-            id: k.id,
-            productId: k.product_id,
-            productName: '',
-            key: k.key_string,
-            status: k.status,
-            assignedToEmail: k.assigned_to_email || undefined,
-            assignedOrderId: k.assigned_order_id || undefined,
-            assignedAt: k.assigned_at || undefined
-          }));
+          const mappedKeys = dbKeys.map(k => {
+            const matchedProd =
+              products.find(p => p.id === k.product_id) ||
+              INITIAL_PRODUCTS.find(p => p.id === k.product_id);
+            return {
+              id: k.id,
+              productId: k.product_id,
+              productName: matchedProd?.name || k.product_id || 'Unknown Product',
+              key: k.key_string,
+              status: k.status,
+              assignedToEmail: k.assigned_to_email || undefined,
+              assignedOrderId: k.assigned_order_id || undefined,
+              assignedAt: k.assigned_at || undefined
+            };
+          });
           setLicenseKeysState(mappedKeys);
           localStorage.setItem('supabase_license_keys', JSON.stringify(mappedKeys));
         }
@@ -1890,6 +2047,7 @@ export default function App() {
                 setBanners={setBanners}
                 licenseKeys={licenseKeys}
                 setLicenseKeys={setLicenseKeys}
+                onBulkSaveLicenseKeys={persistLicenseKeysBatch}
                 licenseHistory={licenseHistory}
                 setLicenseHistory={setLicenseHistory}
                 categories={categories}

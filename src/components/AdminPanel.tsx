@@ -6,7 +6,11 @@
 import React, { useState, useEffect } from 'react';
 import { LayoutDashboard, ShoppingCart, Tag, Smartphone, Layers, Key, Plus, Trash2, Edit, Save, ToggleLeft, ToggleRight, Check, RefreshCw, Eye, EyeOff, MessageSquare, Mail, AlertTriangle, Package, CheckCircle2, IndianRupee, Globe, Image as ImageIcon, Star, Sparkles, ChevronDown, ChevronRight, ExternalLink, HelpCircle, X, Search, Heart, Copy, Upload, AlertCircle, FileSpreadsheet, History, UserCheck, ShieldAlert, CheckSquare, CreditCard, Users, BarChart3, Settings, Sliders, FolderTree, ClipboardList, Send, Compass, Award, Database, MapPin, Printer, Wallet, FileText, Download, ArrowUpRight, ArrowDownRight, Building2, Zap } from 'lucide-react';
 import { Product, Order, Coupon, PromoBanner, LicenseKey, CategoryType, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction } from '../types';
-import readXlsxFile from 'read-excel-file/browser';
+import {
+  downloadSampleLicenseKeysExcel,
+  downloadSampleLicenseKeysCsv,
+  parseLicenseKeysSpreadsheet
+} from '../utils/licenseKeyExcel';
 import ImageUploader from './ImageUploader';
 import VeeraitLogo from './VeeraitLogo';
 import { isDummyOrTestOrder, isRealPaidSale } from '../utils/salesFilter';
@@ -25,6 +29,17 @@ interface AdminPanelProps {
   setBanners: React.Dispatch<React.SetStateAction<PromoBanner[]>>;
   licenseKeys: LicenseKey[];
   setLicenseKeys: React.Dispatch<React.SetStateAction<LicenseKey[]>>;
+  onBulkSaveLicenseKeys?: (
+    newKeys: LicenseKey[],
+    newHistory: LicenseHistoryEntry[],
+    source?: string
+  ) => Promise<{
+    savedCount: number;
+    skippedDuplicates: number;
+    failedCount: number;
+    failedReasons: string[];
+    syncedToCloud: boolean;
+  }>;
   licenseHistory: LicenseHistoryEntry[];
   setLicenseHistory: React.Dispatch<React.SetStateAction<LicenseHistoryEntry[]>>;
   categories: Category[];
@@ -48,6 +63,7 @@ export default function AdminPanel({
   setBanners,
   licenseKeys,
   setLicenseKeys,
+  onBulkSaveLicenseKeys,
   licenseHistory,
   setLicenseHistory,
   categories,
@@ -305,6 +321,17 @@ export default function AdminPanel({
   const [singleKeyStatus, setSingleKeyStatus] = useState<'available' | 'sold'>('available');
   const [csvTextInput, setCsvTextInput] = useState('');
   const [parsedKeysPreview, setParsedKeysPreview] = useState<Omit<LicenseKey, 'id' | 'productName'>[]>([]);
+  const [autoSaveExcelImport, setAutoSaveExcelImport] = useState(true);
+  const [isImportingKeys, setIsImportingKeys] = useState(false);
+  const [lastImportSummary, setLastImportSummary] = useState<{
+    fileName: string;
+    savedCount: number;
+    skippedEmpty: number;
+    skippedDuplicates: number;
+    failedCount: number;
+    syncedToCloud: boolean;
+    failedReasons?: string[];
+  } | null>(null);
   const [reportTab, setReportTab] = useState<'all' | 'available' | 'sold' | 'history' | 'customer' | 'alerts'>('all');
   const [customerSearchText, setCustomerSearchText] = useState('');
   const [alertLogs, setAlertLogs] = useState<any[]>([]);
@@ -1320,196 +1347,416 @@ export default function AdminPanel({
     addNotification('Key Saved', `Manual license token registered under "${matchedProduct.name}".`, 'success');
   };
 
-  // CSV paste parsing
-  const parseCSVContent = (text: string) => {
-    const lines = text.split('\n');
-    const previewRows: any[] = [];
-    const softwareProducts = products.filter(p => p.category === 'software');
+  // Shared helper to persist bulk parsed license keys (server batch -> Supabase -> localStorage)
+  const commitLicenseKeyRecords = async (
+    rows: Array<{ productId: string; key: string; status: 'available' | 'sold' }>,
+    sourceLabel: string,
+    meta?: { fileName?: string; skippedEmpty?: number; skippedDuplicates?: number }
+  ) => {
+    if (rows.length === 0) return;
 
-    lines.forEach((line) => {
-      if (!line.trim()) return;
-      const parts = line.split(',').map(p => p.trim());
-      
-      if (parts.length === 1) {
-        // Simple comma/newline separated raw list of keys
-        const rawKey = parts[0];
-        if (rawKey) {
-          previewRows.push({
-            productId: keyPoolProductSelect || softwareProducts[0]?.id || '',
-            key: rawKey,
-            status: 'available'
-          });
-        }
-      } else {
-        // Full spreadsheet row: Product (ID or Name), Key, Status
-        const rawProduct = parts[0];
-        const rawKey = parts[1];
-        const rawStatus = parts[2] ? parts[2].toLowerCase() : 'available';
-
-        if (!rawKey) return;
-
-        let matchedProductId = '';
-        const foundById = softwareProducts.find(p => p.id.toLowerCase() === rawProduct.toLowerCase());
-        if (foundById) {
-          matchedProductId = foundById.id;
-        } else {
-          const foundByName = softwareProducts.find(p => p.name.toLowerCase().includes(rawProduct.toLowerCase()));
-          if (foundByName) {
-            matchedProductId = foundByName.id;
-          } else {
-            matchedProductId = softwareProducts[0]?.id || '';
-          }
-        }
-
-        const parsedStatus: 'available' | 'sold' = (rawStatus === 'sold' || rawStatus === 'assigned') ? 'sold' : 'available';
-
-        previewRows.push({
-          productId: matchedProductId,
-          key: rawKey,
-          status: parsedStatus
-        });
-      }
-    });
-
-    setParsedKeysPreview(previewRows);
-    addNotification('CSV Parsed', `Parsed ${previewRows.length} key records. Check preview below to commit.`, 'success');
-  };
-
-  const handleCsvFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const text = evt.target?.result as string;
-      parseCSVContent(text);
-    };
-    reader.readAsText(file);
-  };
-
-  // Excel spreadsheet file parsing
-  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+    setIsImportingKeys(true);
     try {
-      const data = (await readXlsxFile(file)) as unknown as any[][];
+      const existingKeySet = new Set(licenseKeys.map(k => k.key.trim().toLowerCase()));
+      const seenBatch = new Set<string>();
+      const dedupedRows: Array<{ productId: string; key: string; status: 'available' | 'sold' }> = [];
+      let localDupes = 0;
 
-      if (!data || data.length === 0) {
-        addNotification('Spreadsheet Empty', 'No content detected in Excel file.', 'warning');
+      for (const item of rows) {
+        const cleanKey = String(item.key || '').trim();
+        if (!cleanKey) continue;
+        const normKey = cleanKey.toLowerCase();
+        if (existingKeySet.has(normKey) || seenBatch.has(normKey)) {
+          localDupes++;
+          continue;
+        }
+        seenBatch.add(normKey);
+        dedupedRows.push({ ...item, key: cleanKey });
+      }
+
+      const totalSkippedDuplicates = (meta?.skippedDuplicates || 0) + localDupes;
+      const totalSkippedEmpty = meta?.skippedEmpty || 0;
+
+      if (dedupedRows.length === 0) {
+        setLastImportSummary({
+          fileName: meta?.fileName || `${sourceLabel} Import`,
+          savedCount: 0,
+          skippedEmpty: totalSkippedEmpty,
+          skippedDuplicates: totalSkippedDuplicates,
+          failedCount: 0,
+          syncedToCloud: true
+        });
+        setParsedKeysPreview([]);
+        addNotification(
+          'No New Keys Saved',
+          `Skipped ${totalSkippedDuplicates} duplicate key(s) and ${totalSkippedEmpty} blank row(s).`,
+          'warning'
+        );
         return;
       }
 
-      const previewRows: any[] = [];
-      const firstRow = data[0];
-      const hasHeader = firstRow && firstRow.some(cell => {
-        const s = String(cell).toLowerCase();
-        return s.includes('product') || s.includes('key') || s.includes('code') || s.includes('status');
+      const now = new Date().toISOString();
+      const batchStamp = Date.now();
+      const newKeysToAdd: LicenseKey[] = dedupedRows.map((item, idx) => {
+        const productItem = products.find(p => p.id === item.productId);
+        return {
+          id: `lk-bulk-${batchStamp}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+          productId: item.productId,
+          productName: productItem ? productItem.name : item.productId,
+          key: item.key,
+          status: item.status,
+          assignedAt: item.status === 'sold' ? now : undefined,
+          assignedToEmail: item.status === 'sold' ? 'bulk-imported-client@gmail.com' : undefined,
+          assignedOrderId: item.status === 'sold' ? `ORD-BULK-${batchStamp.toString().slice(-6)}` : undefined
+        };
       });
 
-      const startIndex = hasHeader ? 1 : 0;
-      const softwareProducts = products.filter(p => p.category === 'software');
+      const newHistoryEntries: LicenseHistoryEntry[] = newKeysToAdd.map((keyObj, idx) => ({
+        id: `lh-bulk-${batchStamp}-${idx}-${Math.random().toString(36).substring(2, 5)}`,
+        keyId: keyObj.id,
+        keyString: keyObj.key,
+        productId: keyObj.productId,
+        productName: keyObj.productName,
+        action: 'Imported',
+        details: `Bulk imported via ${sourceLabel.toUpperCase()} (${meta?.fileName || 'manual'}) with initial status ${keyObj.status}.`,
+        timestamp: now
+      }));
 
-      for (let i = startIndex; i < data.length; i++) {
-        const row = data[i];
-        if (!row || row.length === 0) continue;
+      let savedCount = newKeysToAdd.length;
+      let serverDupes = 0;
+      let failedCount = 0;
+      let failedReasons: string[] = [];
+      let syncedToCloud = true;
 
-        // support raw key column or full row
-        if (row.length === 1) {
-          const rawKey = row[0] ? String(row[0]).trim() : '';
-          if (rawKey) {
-            previewRows.push({
-              productId: keyPoolProductSelect || softwareProducts[0]?.id || '',
-              key: rawKey,
-              status: 'available'
-            });
-          }
-        } else {
-          const rawProduct = row[0] ? String(row[0]).trim() : '';
-          const rawKey = row[1] ? String(row[1]).trim() : '';
-          const rawStatus = row[2] ? String(row[2]).trim().toLowerCase() : 'available';
-
-          if (!rawKey) continue;
-
-          let matchedProductId = '';
-          const foundById = softwareProducts.find(p => p.id.toLowerCase() === rawProduct.toLowerCase());
-          if (foundById) {
-            matchedProductId = foundById.id;
-          } else {
-            const foundByName = softwareProducts.find(p => p.name.toLowerCase().includes(rawProduct.toLowerCase()));
-            if (foundByName) {
-              matchedProductId = foundByName.id;
-            } else {
-              matchedProductId = softwareProducts[0]?.id || '';
-            }
-          }
-
-          const parsedStatus: 'available' | 'sold' = (rawStatus === 'sold' || rawStatus === 'assigned') ? 'sold' : 'available';
-
-          previewRows.push({
-            productId: matchedProductId,
-            key: rawKey,
-            status: parsedStatus
-          });
-        }
+      if (onBulkSaveLicenseKeys) {
+        const result = await onBulkSaveLicenseKeys(newKeysToAdd, newHistoryEntries, sourceLabel);
+        savedCount = result.savedCount;
+        serverDupes = result.skippedDuplicates;
+        failedCount = result.failedCount;
+        failedReasons = result.failedReasons;
+        syncedToCloud = result.syncedToCloud;
+      } else {
+        setLicenseKeys(prevKeys => [...prevKeys, ...newKeysToAdd]);
+        setLicenseHistory(prevHistory => [...newHistoryEntries, ...prevHistory]);
       }
 
-      setParsedKeysPreview(previewRows);
-      addNotification('Excel Parsed', `Successfully parsed ${previewRows.length} keys from "${file.name}". Review preview and commit!`, 'success');
-    } catch (err) {
-      console.error(err);
-      addNotification('Excel Error', 'Failed to read spreadsheet file. Ensure valid XLS/XLSX structure.', 'error');
+      // Update local stock counts for newly added available keys
+      if (savedCount > 0) {
+        const updatedProducts = products.map(p => {
+          if (p.category === 'software') {
+            const newlyAddedCount = newKeysToAdd.filter(
+              k => k.productId === p.id && k.status === 'available'
+            ).length;
+            if (newlyAddedCount > 0) {
+              return { ...p, stock: p.stock + newlyAddedCount };
+            }
+          }
+          return p;
+        });
+        setProducts(updatedProducts);
+      }
+
+      setParsedKeysPreview([]);
+      setCsvTextInput('');
+      setLastImportSummary({
+        fileName: meta?.fileName || `${sourceLabel} Import`,
+        savedCount,
+        skippedEmpty: totalSkippedEmpty,
+        skippedDuplicates: totalSkippedDuplicates + serverDupes,
+        failedCount,
+        syncedToCloud,
+        failedReasons
+      });
+
+      if (syncedToCloud && failedCount === 0) {
+        addNotification(
+          'Keys Saved Successfully',
+          `Saved ${savedCount} license key(s) to database${totalSkippedDuplicates + serverDupes > 0 ? ` (${totalSkippedDuplicates + serverDupes} duplicate skipped)` : ''}${totalSkippedEmpty > 0 ? ` (${totalSkippedEmpty} blank row skipped)` : ''}.`,
+          'success'
+        );
+      } else if (failedCount > 0) {
+        addNotification(
+          'Partial Save Completed',
+          `Saved ${savedCount} key(s), ${failedCount} failed. ${failedReasons[0] || ''}`,
+          'warning'
+        );
+      } else {
+        addNotification(
+          'Saved Locally Only',
+          `Saved ${savedCount} key(s) locally in browser, but cloud database sync failed. ${failedReasons[0] || 'Please check connection.'}`,
+          'warning'
+        );
+      }
+    } finally {
+      setIsImportingKeys(false);
     }
   };
 
-  // Commit bulk parsed keys to pool
-  const handleCommitBulkImport = () => {
-    if (parsedKeysPreview.length === 0) return;
+  // Download sample Excel (.xlsx) pre-populated with all website software products
+  const handleDownloadSampleExcel = () => {
+    try {
+      const count = downloadSampleLicenseKeysExcel(products, licenseKeys);
+      addNotification(
+        'Sample Excel Downloaded',
+        `Downloaded template with all ${count} website software products. Fill keys in "License Key" column and upload back!`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Sample Excel generation error:', err);
+      addNotification('Download Error', 'Could not generate sample Excel file.', 'error');
+    }
+  };
 
-    const newKeysToAdd: LicenseKey[] = parsedKeysPreview.map((item, idx) => {
-      const productItem = products.find(p => p.id === item.productId);
-      return {
-        id: `lk-bulk-${Date.now()}-${idx}-${Math.random().toString(36).substring(2,5)}`,
-        productId: item.productId,
-        productName: productItem ? productItem.name : 'Unknown Product',
-        key: item.key,
-        status: item.status,
-        assignedAt: item.status === 'sold' ? new Date().toISOString() : undefined,
-        assignedToEmail: item.status === 'sold' ? 'bulk-imported-client@gmail.com' : undefined,
-        assignedOrderId: item.status === 'sold' ? `ORD-BULK-${Date.now().toString().substring(8)}` : undefined
-      };
-    });
+  // Download sample CSV with all website software products
+  const handleDownloadSampleCsv = () => {
+    try {
+      const count = downloadSampleLicenseKeysCsv(products);
+      addNotification(
+        'Sample CSV Downloaded',
+        `Downloaded CSV template with all ${count} website software products.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Sample CSV generation error:', err);
+      addNotification('Download Error', 'Could not generate sample CSV file.', 'error');
+    }
+  };
 
-    // Create history records
-    const newHistoryEntries: LicenseHistoryEntry[] = newKeysToAdd.map((keyObj, idx) => ({
-      id: `lh-bulk-${Date.now()}-${idx}`,
-      keyId: keyObj.id,
-      keyString: keyObj.key,
-      productId: keyObj.productId,
-      productName: keyObj.productName,
-      action: 'Imported',
-      details: `Bulk imported via ${importMethodTab.toUpperCase()} with initial status ${keyObj.status}.`,
-      timestamp: new Date().toISOString()
-    }));
+  // CSV paste parsing (supports raw keys or template rows)
+  const parseCSVContent = (text: string) => {
+    const lines = text.split(/\r?\n/);
+    const previewRows: Omit<LicenseKey, 'id' | 'productName'>[] = [];
+    const softwareProducts = products.filter(p => p.category === 'software');
+    const defaultId = keyPoolProductSelect || softwareProducts[0]?.id || '';
 
-    setLicenseKeys(prevKeys => [...prevKeys, ...newKeysToAdd]);
-    setLicenseHistory(prevHistory => [...newHistoryEntries, ...prevHistory]);
-
-    // Update stocks of affected software products
-    const updatedProducts = products.map(p => {
-      if (p.category === 'software') {
-        const newlyAddedCount = newKeysToAdd.filter(k => k.productId === p.id && k.status === 'available').length;
-        if (newlyAddedCount > 0) {
-          return { ...p, stock: p.stock + newlyAddedCount };
+    const parseCsvLine = (line: string): string[] => {
+      const result: string[] = [];
+      let current = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === ',' && !inQuotes) {
+          result.push(current.trim());
+          current = '';
+        } else {
+          current += ch;
         }
       }
-      return p;
-    });
-    setProducts(updatedProducts);
+      result.push(current.trim());
+      return result;
+    };
 
-    setParsedKeysPreview([]);
-    setCsvTextInput([]);
-    addNotification('Import Confirmed', `Successfully logged and saved ${newKeysToAdd.length} license keys into Supabase collections.`, 'success');
+    const nonEmptyLines = lines.map(l => l.trim()).filter(Boolean);
+    if (nonEmptyLines.length === 0) {
+      addNotification('CSV Empty', 'Please paste keys or upload a CSV file.', 'warning');
+      return;
+    }
+
+    const firstParts = parseCsvLine(nonEmptyLines[0]).map(p => p.toLowerCase());
+    const hasHeader = firstParts.some(p =>
+      p.includes('product') || p.includes('software') || p.includes('license') || p === 'key' || p === 'status'
+    );
+    const startIdx = hasHeader ? 1 : 0;
+
+    let keyCol = 1;
+    let idCol = 0;
+    let nameCol = -1;
+    let statusCol = 2;
+
+    if (hasHeader) {
+      const foundId = firstParts.findIndex(h => h.includes('product') && h.includes('id'));
+      const foundName = firstParts.findIndex(h => h.includes('software') || (h.includes('product') && !h.includes('id')));
+      const foundKey = firstParts.findIndex(h => h.includes('license') || h.includes('key') || h.includes('code'));
+      const foundStatus = firstParts.findIndex(h => h.includes('status'));
+      idCol = foundId !== -1 ? foundId : 0;
+      nameCol = foundName;
+      keyCol = foundKey !== -1 ? foundKey : 1;
+      statusCol = foundStatus !== -1 ? foundStatus : -1;
+    }
+
+    for (let i = startIdx; i < nonEmptyLines.length; i++) {
+      const parts = parseCsvLine(nonEmptyLines[i]);
+      if (parts.length === 1) {
+        const rawKey = parts[0];
+        if (rawKey) {
+          previewRows.push({ productId: defaultId, key: rawKey, status: 'available' });
+        }
+        continue;
+      }
+
+      const rawId = parts[idCol] || '';
+      const rawName = nameCol !== -1 ? (parts[nameCol] || '') : '';
+      const rawKey = parts[keyCol] || '';
+      const rawStatus = (statusCol !== -1 ? parts[statusCol] : '')?.toLowerCase() || 'available';
+
+      if (!rawKey) continue;
+
+      let matchedProductId = defaultId;
+      const byId = softwareProducts.find(p => p.id.toLowerCase() === rawId.toLowerCase());
+      if (byId) {
+        matchedProductId = byId.id;
+      } else {
+        const searchTerm = (rawName || rawId).toLowerCase();
+        const byName = searchTerm
+          ? softwareProducts.find(p => p.name.toLowerCase() === searchTerm || p.name.toLowerCase().includes(searchTerm))
+          : undefined;
+        if (byName) matchedProductId = byName.id;
+      }
+
+      const parsedStatus: 'available' | 'sold' =
+        rawStatus === 'sold' || rawStatus === 'assigned' ? 'sold' : 'available';
+
+      previewRows.push({
+        productId: matchedProductId,
+        key: rawKey,
+        status: parsedStatus
+      });
+    }
+
+    setParsedKeysPreview(previewRows);
+    addNotification('CSV Parsed', `Parsed ${previewRows.length} key record(s). Review below and click Save.`, 'success');
+  };
+
+  const handleCsvFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    try {
+      const softwareProducts = products.filter(p => p.category === 'software');
+      const defaultId = keyPoolProductSelect || softwareProducts[0]?.id || '';
+      const parsed = await parseLicenseKeysSpreadsheet(file, products, defaultId, licenseKeys);
+
+      if (parsed.rows.length === 0) {
+        setLastImportSummary({
+          fileName: file.name,
+          savedCount: 0,
+          skippedEmpty: parsed.skippedEmpty,
+          skippedDuplicates: parsed.skippedDuplicates,
+          failedCount: 0,
+          syncedToCloud: true
+        });
+        addNotification(
+          'No New Keys Found',
+          `Skipped ${parsed.skippedEmpty} blank row(s) and ${parsed.skippedDuplicates} duplicate(s) in "${file.name}".`,
+          'warning'
+        );
+        return;
+      }
+
+      if (autoSaveExcelImport) {
+        await commitLicenseKeyRecords(
+          parsed.rows.map(r => ({ productId: r.productId, key: r.key, status: r.status })),
+          'CSV',
+          {
+            fileName: file.name,
+            skippedEmpty: parsed.skippedEmpty,
+            skippedDuplicates: parsed.skippedDuplicates
+          }
+        );
+      } else {
+        setParsedKeysPreview(parsed.rows.map(r => ({ productId: r.productId, key: r.key, status: r.status })));
+        addNotification('CSV Parsed', `Found ${parsed.rows.length} new key(s) in "${file.name}". Click "Commit & Save" below.`, 'success');
+      }
+    } catch (err: any) {
+      console.error('CSV upload error:', err);
+      addNotification('CSV Error', err?.message || 'Failed to parse CSV file.', 'error');
+    }
+  };
+
+  // Excel spreadsheet file parsing (.xlsx, .xls, .csv) with optional instant auto-save
+  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    // Allow uploading the exact same edited file again immediately
+    e.target.value = '';
+
+    setIsImportingKeys(true);
+    setLastImportSummary(null);
+
+    try {
+      const softwareProducts = products.filter(p => p.category === 'software');
+      const defaultId = keyPoolProductSelect || softwareProducts[0]?.id || '';
+      const parsed = await parseLicenseKeysSpreadsheet(file, products, defaultId, licenseKeys);
+
+      if (parsed.totalRows === 0) {
+        addNotification('Spreadsheet Empty', `No data rows detected in "${file.name}".`, 'warning');
+        setIsImportingKeys(false);
+        return;
+      }
+
+      if (parsed.rows.length === 0) {
+        setLastImportSummary({
+          fileName: file.name,
+          savedCount: 0,
+          skippedEmpty: parsed.skippedEmpty,
+          skippedDuplicates: parsed.skippedDuplicates,
+          failedCount: 0,
+          syncedToCloud: true
+        });
+        addNotification(
+          'No New Keys to Save',
+          `Found ${parsed.skippedEmpty} blank row(s) and ${parsed.skippedDuplicates} duplicate key(s) in "${file.name}".`,
+          'warning'
+        );
+        setIsImportingKeys(false);
+        return;
+      }
+
+      if (autoSaveExcelImport) {
+        await commitLicenseKeyRecords(
+          parsed.rows.map(r => ({ productId: r.productId, key: r.key, status: r.status })),
+          'EXCEL',
+          {
+            fileName: file.name,
+            skippedEmpty: parsed.skippedEmpty,
+            skippedDuplicates: parsed.skippedDuplicates
+          }
+        );
+      } else {
+        setParsedKeysPreview(
+          parsed.rows.map(r => ({
+            productId: r.productId,
+            key: r.key,
+            status: r.status
+          }))
+        );
+        addNotification(
+          'Excel Parsed',
+          `Found ${parsed.rows.length} new key(s) from "${parsed.sheetName}". Review preview and click "Commit & Save".`,
+          'success'
+        );
+        setIsImportingKeys(false);
+      }
+    } catch (err: any) {
+      console.error('Excel upload error:', err);
+      addNotification(
+        'Excel Error',
+        err?.message || 'Failed to read spreadsheet file. Please upload a valid .xlsx, .xls, or .csv file.',
+        'error'
+      );
+      setIsImportingKeys(false);
+    }
+  };
+
+  // Commit bulk parsed keys from preview table
+  const handleCommitBulkImport = async () => {
+    if (parsedKeysPreview.length === 0) return;
+    await commitLicenseKeyRecords(
+      parsedKeysPreview.map(item => ({
+        productId: item.productId,
+        key: item.key,
+        status: item.status === 'sold' ? 'sold' : 'available'
+      })),
+      importMethodTab.toUpperCase()
+    );
   };
 
   // Toggle key status manually with history logs
@@ -4350,25 +4597,35 @@ export default function AdminPanel({
                   </p>
                 </div>
                 
-                {/* Stats quick pill */}
-                <div className="flex flex-wrap gap-4 bg-slate-800/50 backdrop-blur border border-slate-700/50 p-4 rounded-2xl">
-                  <div className="text-center px-2">
-                    <span className="block text-[9px] uppercase tracking-wider text-slate-450 font-bold font-mono">Total Keys</span>
-                    <span className="text-lg font-bold text-white font-mono">{licenseKeys.length}</span>
-                  </div>
-                  <div className="border-l border-slate-700" />
-                  <div className="text-center px-2">
-                    <span className="block text-[9px] uppercase tracking-wider text-slate-450 font-bold font-mono">Available</span>
-                    <span className="text-lg font-bold text-emerald-400 font-mono">
-                      {licenseKeys.filter(k => k.status === 'available').length}
-                    </span>
-                  </div>
-                  <div className="border-l border-slate-700" />
-                  <div className="text-center px-2">
-                    <span className="block text-[9px] uppercase tracking-wider text-slate-450 font-bold font-mono">Sold / Allocated</span>
-                    <span className="text-lg font-bold text-blue-400 font-mono">
-                      {licenseKeys.filter(k => k.status === 'sold' || k.status === 'assigned').length}
-                    </span>
+                {/* Stats quick pill + Quick Sample Excel Download */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleDownloadSampleExcel}
+                    className="px-4 py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-2xl text-xs shadow-lg shadow-emerald-950/30 transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Sample Excel ({products.filter(p => p.category === 'software').length} Software)</span>
+                  </button>
+                  <div className="flex flex-wrap gap-4 bg-slate-800/50 backdrop-blur border border-slate-700/50 p-4 rounded-2xl">
+                    <div className="text-center px-2">
+                      <span className="block text-[9px] uppercase tracking-wider text-slate-450 font-bold font-mono">Total Keys</span>
+                      <span className="text-lg font-bold text-white font-mono">{licenseKeys.length}</span>
+                    </div>
+                    <div className="border-l border-slate-700" />
+                    <div className="text-center px-2">
+                      <span className="block text-[9px] uppercase tracking-wider text-slate-450 font-bold font-mono">Available</span>
+                      <span className="text-lg font-bold text-emerald-400 font-mono">
+                        {licenseKeys.filter(k => k.status === 'available').length}
+                      </span>
+                    </div>
+                    <div className="border-l border-slate-700" />
+                    <div className="text-center px-2">
+                      <span className="block text-[9px] uppercase tracking-wider text-slate-450 font-bold font-mono">Sold / Allocated</span>
+                      <span className="text-lg font-bold text-blue-400 font-mono">
+                        {licenseKeys.filter(k => k.status === 'sold' || k.status === 'assigned').length}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -4526,18 +4783,37 @@ export default function AdminPanel({
                   {/* 3. BULK EXCEL SPREADSHEET IMPORT FORM */}
                   {importMethodTab === 'excel' && (
                     <div className="space-y-4 text-left">
-                      <div className="bg-amber-50 border border-amber-100 p-3.5 rounded-xl text-amber-800 text-[11px] leading-relaxed">
-                        <p className="font-bold mb-1 flex items-center gap-1">
-                          <AlertCircle className="w-3.5 h-3.5" />
-                          Excel Template Sheet Structure
-                        </p>
-                        The sheet should ideally contain these columns:
-                        <ul className="list-disc pl-4 mt-1 space-y-0.5 font-mono text-[10px]">
-                          <li>Column A: Product ID (e.g. <span className="underline">vc-win11-pro-lifetime</span>)</li>
-                          <li>Column B: License Key String</li>
-                          <li>Column C: Status (e.g. <span className="underline">available</span> or <span className="underline">sold</span>)</li>
-                        </ul>
-                        If only one column is uploaded, we will ingest them as raw keys into the default product selected below.
+                      {/* Download Sample Excel Card (Pre-filled with ALL website software products) */}
+                      <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
+                              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                              Step 1: Download Sample Excel
+                            </p>
+                            <p className="text-[11px] text-emerald-800/90 mt-1 leading-relaxed">
+                              Website ke sabhi <strong>{products.filter(p => p.category === 'software').length} software products</strong> list ke sath ready-made Excel template download karein. Keys dal kar save karein aur niche upload karein — blank rows auto-skip ho jayenge.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={handleDownloadSampleExcel}
+                            className="flex-1 min-w-[180px] py-2.5 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-[11px] shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download Sample Excel (.xlsx)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDownloadSampleCsv}
+                            className="py-2.5 px-3 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold rounded-xl text-[11px] transition-all flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            CSV
+                          </button>
+                        </div>
                       </div>
 
                       <div>
@@ -4553,20 +4829,118 @@ export default function AdminPanel({
                         </select>
                       </div>
 
+                      <label className="flex items-center gap-2.5 px-3 py-2.5 bg-blue-50/70 border border-blue-100 rounded-xl cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={autoSaveExcelImport}
+                          onChange={(e) => setAutoSaveExcelImport(e.target.checked)}
+                          className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+                        />
+                        <span className="text-[11px] font-semibold text-blue-900">
+                          Auto-save immediately when Excel file is uploaded
+                        </span>
+                      </label>
+
                       <div className="relative">
-                        <div className="flex items-center justify-center border-2 border-dashed border-slate-200 hover:border-emerald-400 rounded-xl p-6 bg-slate-50 transition-all cursor-pointer">
+                        <div className={`flex items-center justify-center border-2 border-dashed rounded-xl p-6 transition-all cursor-pointer ${
+                          isImportingKeys
+                            ? 'border-blue-400 bg-blue-50'
+                            : 'border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/40'
+                        }`}>
                           <input
                             type="file"
-                            accept=".xlsx, .xls"
+                            accept=".xlsx,.xls,.csv"
+                            disabled={isImportingKeys}
                             onChange={handleExcelUpload}
-                            className="absolute inset-0 opacity-0 cursor-pointer"
+                            className="absolute inset-0 opacity-0 cursor-pointer disabled:cursor-wait"
                           />
-                          <div className="text-center space-y-1">
-                            <FileSpreadsheet className="w-6 h-6 text-emerald-600 mx-auto" />
-                            <p className="text-[11px] font-bold text-slate-700">Choose Excel Spreadsheet</p>
-                            <p className="text-[9px] text-slate-400">Supports modern XLS & XLSX file streams</p>
+                          <div className="text-center space-y-1.5">
+                            {isImportingKeys ? (
+                              <>
+                                <RefreshCw className="w-6 h-6 text-blue-600 mx-auto animate-spin" />
+                                <p className="text-[11px] font-bold text-blue-700">Reading & Saving Keys to Database...</p>
+                                <p className="text-[9px] text-blue-500">Please wait a moment</p>
+                              </>
+                            ) : (
+                              <>
+                                <FileSpreadsheet className="w-6 h-6 text-emerald-600 mx-auto" />
+                                <p className="text-[11px] font-bold text-slate-800">
+                                  Step 2: Upload Filled Excel File (.xlsx / .xls / .csv)
+                                </p>
+                                <p className="text-[10px] text-slate-500">
+                                  {autoSaveExcelImport
+                                    ? 'Upload karte hi keys automatically save ho jayengi'
+                                    : 'Upload karne ke baad preview check karke save karein'}
+                                </p>
+                              </>
+                            )}
                           </div>
                         </div>
+                      </div>
+
+                      {lastImportSummary && (
+                        <div className={`p-3.5 rounded-2xl border text-[11px] space-y-1.5 ${
+                          lastImportSummary.savedCount > 0 && lastImportSummary.syncedToCloud && lastImportSummary.failedCount === 0
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            : lastImportSummary.savedCount === 0
+                            ? 'bg-amber-50 border-amber-200 text-amber-900'
+                            : 'bg-rose-50 border-rose-200 text-rose-900'
+                        }`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-extrabold flex items-center gap-1.5">
+                              {lastImportSummary.savedCount > 0 && lastImportSummary.syncedToCloud ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                              ) : (
+                                <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                              )}
+                              <span className="truncate">{lastImportSummary.fileName}</span>
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setLastImportSummary(null)}
+                              className="p-0.5 rounded hover:bg-black/5 cursor-pointer"
+                              aria-label="Close summary"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-2 text-[10px] font-bold">
+                            <span className="px-2 py-0.5 rounded-full bg-white/80 border border-current/15">
+                              Saved: {lastImportSummary.savedCount}
+                            </span>
+                            {lastImportSummary.skippedEmpty > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-white/80 border border-current/15">
+                                Blank Skipped: {lastImportSummary.skippedEmpty}
+                              </span>
+                            )}
+                            {lastImportSummary.skippedDuplicates > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-white/80 border border-current/15">
+                                Duplicates Skipped: {lastImportSummary.skippedDuplicates}
+                              </span>
+                            )}
+                            {lastImportSummary.failedCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                                Failed: {lastImportSummary.failedCount}
+                              </span>
+                            )}
+                          </div>
+                          {!lastImportSummary.syncedToCloud && (
+                            <p className="text-[10px] font-medium">
+                              Keys saved locally in browser cache. Cloud database sync failed — verify Supabase connection.
+                            </p>
+                          )}
+                          {lastImportSummary.failedReasons && lastImportSummary.failedReasons.length > 0 && (
+                            <p className="text-[10px] font-mono opacity-85 truncate" title={lastImportSummary.failedReasons.join('; ')}>
+                              {lastImportSummary.failedReasons[0]}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl text-slate-600 text-[10px] leading-relaxed">
+                        <p className="font-bold text-slate-700 mb-1">Supported Columns (any order):</p>
+                        <p className="font-mono text-[9.5px]">Product ID | Software Name | License Key | Status (available/sold)</p>
+                        <p className="mt-1">Single-column raw key files are also supported using the default target product above.</p>
                       </div>
                     </div>
                   )}
@@ -4617,16 +4991,27 @@ export default function AdminPanel({
 
                     <div className="flex gap-2">
                       <button
+                        type="button"
                         onClick={() => setParsedKeysPreview([])}
-                        className="flex-1 py-2 border border-slate-200 hover:bg-slate-100 text-slate-600 font-bold rounded-xl text-[11px] transition-all"
+                        disabled={isImportingKeys}
+                        className="flex-1 py-2 border border-slate-200 hover:bg-slate-100 text-slate-600 font-bold rounded-xl text-[11px] transition-all disabled:opacity-50"
                       >
                         Discard
                       </button>
                       <button
+                        type="button"
                         onClick={handleCommitBulkImport}
-                        className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-[11px] shadow-md shadow-blue-100 transition-all"
+                        disabled={isImportingKeys}
+                        className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-[11px] shadow-md shadow-blue-100 transition-all disabled:opacity-60 flex items-center justify-center gap-1.5"
                       >
-                        Commit Ingestion
+                        {isImportingKeys ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                            Saving...
+                          </>
+                        ) : (
+                          'Commit & Save All Keys'
+                        )}
                       </button>
                     </div>
                   </div>
@@ -4762,9 +5147,17 @@ export default function AdminPanel({
                                     <span className="truncate">{keyObj.key}</span>
                                   </div>
                                 </td>
-                                <td className="py-3 text-slate-600 max-w-[140px] truncate pr-2" title={keyObj.productName}>
-                                  {keyObj.productName}
-                                </td>
+                                {(() => {
+                                  const displayProductName =
+                                    keyObj.productName ||
+                                    products.find(p => p.id === keyObj.productId)?.name ||
+                                    keyObj.productId;
+                                  return (
+                                    <td className="py-3 text-slate-700 font-medium max-w-[150px] truncate pr-2" title={displayProductName}>
+                                      {displayProductName}
+                                    </td>
+                                  );
+                                })()}
                                 <td className="py-3">
                                   <div className="flex flex-col">
                                     <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold w-fit uppercase font-mono tracking-wider ${

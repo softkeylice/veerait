@@ -6474,6 +6474,203 @@ app.use(async (req, res, next) => {
     }
   });
 
+  // Bulk import & persist software license keys to Supabase (service role)
+  app.post("/api/admin/license-keys/bulk", authenticateJwt, requireAdmin, csrfProtection, async (req: any, res: any) => {
+    try {
+      const incoming = Array.isArray(req.body?.keys) ? req.body.keys : [];
+      if (incoming.length === 0) {
+        return res.status(400).json({ error: "No license keys provided for import." });
+      }
+      if (incoming.length > 2000) {
+        return res.status(400).json({ error: "Maximum 2000 license keys allowed per upload batch." });
+      }
+
+      const sourceLabel = String(req.body?.source || "EXCEL").slice(0, 32).toUpperCase();
+      const now = new Date().toISOString();
+
+      if (!isSupabaseConfigured || !supabaseServer) {
+        return res.status(503).json({
+          error: "Supabase cloud storage is not configured on the server.",
+          code: "SUPABASE_UNAVAILABLE"
+        });
+      }
+
+      // Fetch existing key strings to avoid duplicates
+      const { data: existingRows, error: existingErr } = await supabaseServer
+        .from("license_keys")
+        .select("key_string");
+      if (existingErr) {
+        return res.status(500).json({ error: `Failed to verify existing keys: ${existingErr.message}` });
+      }
+
+      const existingSet = new Set(
+        (existingRows || []).map((r: any) => String(r.key_string || "").trim().toLowerCase())
+      );
+
+      const seenBatch = new Set<string>();
+      const validKeysToInsert: any[] = [];
+      const historyToInsert: any[] = [];
+      let skippedDuplicates = 0;
+
+      for (let i = 0; i < incoming.length; i++) {
+        const item = incoming[i] || {};
+        const keyString = String(item.key || "").trim();
+        const productId = String(item.productId || "").trim();
+        const productName = String(item.productName || "").trim() || productId;
+        const status: "available" | "sold" =
+          String(item.status || "available").toLowerCase() === "sold" ? "sold" : "available";
+
+        if (!keyString || !productId) continue;
+
+        const keyNorm = keyString.toLowerCase();
+        if (existingSet.has(keyNorm) || seenBatch.has(keyNorm)) {
+          skippedDuplicates++;
+          continue;
+        }
+        seenBatch.add(keyNorm);
+
+        const id =
+          typeof item.id === "string" && item.id.trim()
+            ? item.id.trim()
+            : `lk-bulk-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`;
+
+        validKeysToInsert.push({
+          id,
+          product_id: productId,
+          key_string: keyString,
+          status,
+          assigned_to_email: status === "sold" ? (item.assignedToEmail || "bulk-imported-client@gmail.com") : null,
+          assigned_order_id: status === "sold" ? (item.assignedOrderId || `ORD-BULK-${Date.now().toString().slice(-6)}`) : null,
+          assigned_at: status === "sold" ? (item.assignedAt || now) : null
+        });
+
+        historyToInsert.push({
+          id: `lh-bulk-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 5)}`,
+          key_id: id,
+          key_string: keyString,
+          product_id: productId,
+          product_name: productName,
+          action: "Imported",
+          details: `Bulk imported via ${sourceLabel} with initial status ${status}.`,
+          created_at: now
+        });
+      }
+
+      if (validKeysToInsert.length === 0) {
+        return res.json({
+          success: true,
+          savedCount: 0,
+          skippedDuplicates,
+          failedCount: 0,
+          savedKeys: [],
+          savedHistory: []
+        });
+      }
+
+      // Insert in chunks of 100
+      const savedRows: any[] = [];
+      const failedReasons: string[] = [];
+      const chunkSize = 100;
+
+      for (let i = 0; i < validKeysToInsert.length; i += chunkSize) {
+        const chunk = validKeysToInsert.slice(i, i + chunkSize);
+        const { error: upsertErr } = await supabaseServer
+          .from("license_keys")
+          .upsert(chunk, { onConflict: "id" });
+
+        if (upsertErr) {
+          // Retry row-by-row for this chunk so valid rows still succeed
+          for (const row of chunk) {
+            const { error: singleErr } = await supabaseServer
+              .from("license_keys")
+              .upsert(row, { onConflict: "id" });
+            if (singleErr) {
+              failedReasons.push(`${row.product_id}: ${singleErr.message}`);
+            } else {
+              savedRows.push(row);
+            }
+          }
+        } else {
+          savedRows.push(...chunk);
+        }
+      }
+
+      // Save history records for successfully persisted keys
+      const savedIds = new Set(savedRows.map(r => r.id));
+      const matchedHistory = historyToInsert.filter(h => savedIds.has(h.key_id));
+      if (matchedHistory.length > 0) {
+        const { error: histErr } = await supabaseServer
+          .from("license_key_history")
+          .upsert(matchedHistory, { onConflict: "id" });
+        if (histErr) {
+          console.warn("[BULK-KEYS] History insert warning:", histErr.message);
+        }
+      }
+
+      // Update product stock counts for newly added available keys
+      const availableDeltaByProduct = new Map<string, number>();
+      for (const row of savedRows) {
+        if (row.status === "available") {
+          availableDeltaByProduct.set(
+            row.product_id,
+            (availableDeltaByProduct.get(row.product_id) || 0) + 1
+          );
+        }
+      }
+      for (const [productId, delta] of availableDeltaByProduct.entries()) {
+        const { data: prod } = await supabaseServer
+          .from("products")
+          .select("stock")
+          .eq("id", productId)
+          .single();
+        if (prod) {
+          await supabaseServer
+            .from("products")
+            .update({ stock: Math.max(0, Number(prod.stock || 0) + delta) })
+            .eq("id", productId);
+        }
+      }
+
+      const nameLookup = new Map<string, string>();
+      for (const item of incoming) {
+        if (item?.productId && item?.productName) {
+          nameLookup.set(String(item.productId), String(item.productName));
+        }
+      }
+
+      return res.json({
+        success: savedRows.length > 0 || failedReasons.length === 0,
+        savedCount: savedRows.length,
+        skippedDuplicates,
+        failedCount: failedReasons.length,
+        failedReasons: failedReasons.slice(0, 5),
+        savedKeys: savedRows.map(r => ({
+          id: r.id,
+          productId: r.product_id,
+          productName: nameLookup.get(r.product_id) || r.product_id,
+          key: r.key_string,
+          status: r.status,
+          assignedToEmail: r.assigned_to_email || undefined,
+          assignedOrderId: r.assigned_order_id || undefined,
+          assignedAt: r.assigned_at || undefined
+        })),
+        savedHistory: matchedHistory.map(h => ({
+          id: h.id,
+          keyId: h.key_id,
+          keyString: h.key_string,
+          productId: h.product_id,
+          productName: h.product_name,
+          action: h.action,
+          details: h.details,
+          timestamp: h.created_at
+        }))
+      });
+    } catch (err: any) {
+      console.error("[BULK-KEYS] Error:", err);
+      return res.status(500).json({ error: err.message || "Failed to save license keys." });
+    }
+  });
+
   app.post("/api/admin/orders/:id/refund-status", authenticateJwt, requireAdmin, csrfProtection, async (req, res) => {
     const { id } = req.params;
     const { status, refundAmount } = req.body; // status: 'initiated' | 'completed'
