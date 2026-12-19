@@ -2637,10 +2637,7 @@ app.use(async (req, res, next) => {
     const requestedRole = req.body.role === "admin" ? "admin" : (req.body.role === "b2b" ? "b2b" : "customer");
 
     if (requestedRole === "admin") {
-      const masterKey = (req.body.adminSecretKey || "").trim();
-      if (masterKey !== "8497veer") {
-        return res.status(403).json({ error: "Invalid Admin Master Password. Admin registration denied." });
-      }
+      return res.status(403).json({ error: "Admin signup is disabled." });
     }
 
     if (isSupabaseConfigured && supabaseServer) {

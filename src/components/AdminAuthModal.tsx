@@ -32,15 +32,6 @@ export default function AdminAuthModal({
   const [resendCooldown, setResendCooldown] = useState(0);
   const [securityAgreement, setSecurityAgreement] = useState(false);
 
-  // Sign up state variables
-  const [isSignUp, setIsSignUp] = useState(false);
-  const [adminSecretKey, setAdminSecretKey] = useState('');
-  const [isSecretKeyVerified, setIsSecretKeyVerified] = useState(false);
-  const [keyError, setKeyError] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [username, setUsername] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const t = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
@@ -55,28 +46,8 @@ export default function AdminAuthModal({
     setSessionId('');
     setOtpDeliveryMode('demo');
     setResendCooldown(0);
-    setIsSignUp(false);
-    setAdminSecretKey('');
-    setIsSecretKeyVerified(false);
-    setKeyError('');
-    setFullName('');
-    setUsername('');
     setPassword('');
-    setConfirmPassword('');
     onClose();
-  };
-
-  const handleVerifyMasterKey = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setKeyError('');
-    const cleanKey = adminSecretKey.trim();
-    if (cleanKey === '8497veer' || adminSecretKey === '8497veer ') {
-      setIsSecretKeyVerified(true);
-      addNotification('Master Key Verified', 'Admin registration unlocked and ready!', 'success');
-    } else {
-      setKeyError('Incorrect Master Password. Please try again.');
-      addNotification('Access Refused', 'Incorrect Admin Master Password.', 'error');
-    }
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -265,88 +236,6 @@ export default function AdminAuthModal({
     }
   };
 
-  const handleSignUpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!isSecretKeyVerified) {
-      handleVerifyMasterKey(e);
-      return;
-    }
-
-    if (!fullName || !username || !email || !phone || !password || !confirmPassword) {
-      addNotification('Input Required', 'Please fill in all the required fields.', 'warning');
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      addNotification('Password Mismatch', 'Passwords do not match.', 'error');
-      return;
-    }
-
-    if (!securityAgreement) {
-      addNotification('Security Consent Required', 'Please check the box to confirm security and auditing terms.', 'warning');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      let createdUser: any = null;
-      let token = '';
-
-      try {
-        const response = await fetch('/api/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: fullName,
-            username,
-            email,
-            phone,
-            password,
-            role: 'admin',
-            adminSecretKey: adminSecretKey
-          })
-        });
-
-        const contentType = response.headers.get("content-type");
-        if (contentType && contentType.includes("application/json")) {
-          const data = await response.json();
-          if (response.ok && data.user) {
-            createdUser = data.user;
-            token = data.token || ('admin_tok_' + Date.now());
-          }
-        }
-      } catch (apiErr) {
-        console.warn('[ADMIN-SIGNUP] API call failed, saving to local admin state:', apiErr);
-      }
-
-      if (!createdUser) {
-        createdUser = {
-          id: 'usr-admin-' + Date.now(),
-          name: fullName,
-          username: username.toLowerCase(),
-          email: email.toLowerCase(),
-          phone: phone,
-          role: 'admin'
-        };
-        token = 'admin_session_' + Date.now();
-      }
-
-      if (token) {
-        localStorage.setItem('session_token', token);
-        localStorage.setItem('admin_session_token', token);
-      }
-      localStorage.setItem('admin_user', JSON.stringify(createdUser));
-      addNotification('Registration Success', `Successfully registered as administrator ${createdUser.name || username}!`, 'success');
-      onLoginSuccess(createdUser);
-      handleClose();
-    } catch (err: any) {
-      addNotification('Registration Failed', err.message || 'Failed to register administrator.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const sendOTP = async () => {
     const identityValue = (authMethod === 'mobile-otp' || authMethod === 'whatsapp-otp') ? phone : email;
     if (!identityValue) {
@@ -466,8 +355,8 @@ export default function AdminAuthModal({
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold uppercase tracking-widest text-slate-200">{isSignUp ? 'Admin Register' : 'Admin Login'}</h2>
-              <p className="text-[10px] text-slate-400 font-medium">{isSignUp ? 'Create Administrator Profile' : 'Secured Node Shell Access'}</p>
+              <h2 className="text-sm font-bold uppercase tracking-widest text-slate-200">Admin Login</h2>
+              <p className="text-[10px] text-slate-400 font-medium">Secured Node Shell Access</p>
             </div>
           </div>
           <button 
@@ -481,208 +370,31 @@ export default function AdminAuthModal({
         {/* Body Content */}
         <div className="p-6 space-y-5">
           {/* Methods Selector Tabs */}
-          {!isSignUp && (
-            <div className="grid grid-cols-4 gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-xl">
-              {(['password', 'email-otp', 'mobile-otp', 'whatsapp-otp'] as AuthMethod[]).map((method) => (
-                <button
-                  key={method}
-                  type="button"
-                  onClick={() => {
-                    setAuthMethod(method);
-                    setOtpSent(false);
-                    setOtp('');
-                  }}
-                  className={`py-1.5 rounded-lg text-[9px] font-bold tracking-wider uppercase transition-all cursor-pointer ${
-                    authMethod === method 
-                      ? 'bg-slate-800 text-amber-500 border border-slate-700/50 shadow-md' 
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {method === 'password' ? 'Password' : method === 'email-otp' ? 'Email' : method === 'mobile-otp' ? 'SMS' : 'WhatsApp'}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="grid grid-cols-4 gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-xl">
+            {(['password', 'email-otp', 'mobile-otp', 'whatsapp-otp'] as AuthMethod[]).map((method) => (
+              <button
+                key={method}
+                type="button"
+                onClick={() => {
+                  setAuthMethod(method);
+                  setOtpSent(false);
+                  setOtp('');
+                }}
+                className={`py-1.5 rounded-lg text-[9px] font-bold tracking-wider uppercase transition-all cursor-pointer ${
+                  authMethod === method 
+                    ? 'bg-slate-800 text-amber-500 border border-slate-700/50 shadow-md' 
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {method === 'password' ? 'Password' : method === 'email-otp' ? 'Email' : method === 'mobile-otp' ? 'SMS' : 'WhatsApp'}
+              </button>
+            ))}
+          </div>
 
-          <form onSubmit={isSignUp ? handleSignUpSubmit : handleLoginSubmit} className="space-y-4">
-            {/* 1. SIGN UP VIEWS */}
-            {isSignUp && !isSecretKeyVerified && (
-              <div className="space-y-4 animate-in fade-in duration-200">
-                <div className="p-4 bg-amber-950/30 border border-amber-900/50 rounded-xl text-center space-y-2">
-                  <div className="w-10 h-10 mx-auto rounded-full bg-amber-900/40 border border-amber-700/50 flex items-center justify-center text-amber-400">
-                    <KeyRound className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Admin Security Password Required</h3>
-                  <p className="text-[11px] text-slate-300 leading-relaxed font-sans">
-                    Please enter the Master Admin Password to unlock registration.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Master Password</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
-                      <Lock className="w-4 h-4" />
-                    </span>
-                    <input
-                      type="password"
-                      required
-                      autoFocus
-                      value={adminSecretKey}
-                      onChange={(e) => {
-                        setAdminSecretKey(e.target.value);
-                        setKeyError('');
-                      }}
-                      placeholder="Enter Master Password..."
-                      className="w-full pl-9 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all font-mono"
-                    />
-                  </div>
-                  {keyError && (
-                    <p className="text-[10px] font-semibold text-red-400 mt-2 flex items-center gap-1">
-                      <X className="w-3.5 h-3.5 inline" /> {keyError}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {isSignUp && isSecretKeyVerified && (
-              <div className="space-y-3.5 animate-in fade-in duration-200">
-                <div className="flex items-center justify-between p-2.5 bg-emerald-950/40 border border-emerald-900/50 rounded-xl text-emerald-400 text-[10px] font-bold">
-                  <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    Master Password Verified (Ready for Sign Up)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsSecretKeyVerified(false)}
-                    className="text-slate-400 hover:text-slate-200 underline text-[9px] cursor-pointer"
-                  >
-                    Lock
-                  </button>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Full Name</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
-                      <User className="w-4 h-4" />
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Jane Doe"
-                      className="w-full pl-9 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all font-sans"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Username</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
-                      <User className="w-4 h-4" />
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="admin_username"
-                      className="w-full pl-9 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Email Address</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
-                      <Mail className="w-4 h-4" />
-                    </span>
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@veerait.com"
-                      className="w-full pl-9 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Mobile Phone Number</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-xs font-mono font-bold text-slate-500">+91</span>
-                    <input
-                      type="tel"
-                      required
-                      maxLength={10}
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                      placeholder="9876543210"
-                      className="w-full pl-12 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Password</label>
-                    <div className="relative">
-                      <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
-                        <Lock className="w-4 h-4" />
-                      </span>
-                      <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full pl-9 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all font-mono"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Confirm</label>
-                    <div className="relative">
-                      <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
-                        <Lock className="w-4 h-4" />
-                      </span>
-                      <input
-                        type="password"
-                        required
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full pl-9 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all font-mono"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5 p-3 bg-red-950/20 border border-red-900/30 rounded-xl mt-2">
-                  <input
-                    id="security-consent-signup"
-                    type="checkbox"
-                    checked={securityAgreement}
-                    onChange={(e) => setSecurityAgreement(e.target.checked)}
-                    className="mt-0.5 w-3.5 h-3.5 rounded border-slate-800 bg-slate-950 text-red-600 focus:ring-red-500 cursor-pointer"
-                  />
-                  <label htmlFor="security-consent-signup" className="text-[10px] leading-relaxed text-slate-400 font-semibold select-none cursor-pointer">
-                    I acknowledge that I am registering a highly secure admin identity. All operations on this identity will be fully tracked and audited.
-                  </label>
-                </div>
-              </div>
-            )}
-
-            {/* 2. LOGIN VIEWS */}
-            {!isSignUp && (
-              <div className="space-y-4">
-                {/* PASSWORD METHOD */}
+          <form onSubmit={handleLoginSubmit} className="space-y-4">
+            {/* LOGIN VIEWS */}
+            <div className="space-y-4">
+            {/* PASSWORD METHOD */}
                 {authMethod === 'password' && (
                   <div className="space-y-4 animate-in fade-in duration-150">
                     <div>
@@ -947,46 +659,17 @@ export default function AdminAuthModal({
                     )}
                   </div>
                 )}
-              </div>
-            )}
+            </div>
 
             {/* Primary Submit Button */}
             <button
               type="submit"
-              disabled={loading || (!isSignUp && authMethod !== 'password' && !otpSent)}
+              disabled={loading || (authMethod !== 'password' && !otpSent)}
               className="w-full py-3 mt-4 bg-gradient-to-r from-red-600 to-amber-600 hover:from-red-500 hover:to-amber-500 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-lg shadow-red-950/50 hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50 disabled:scale-100 disabled:pointer-events-none transition-all cursor-pointer uppercase tracking-wider font-sans"
             >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : (isSignUp && !isSecretKeyVerified ? <KeyRound className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />)}
-              {isSignUp 
-                ? (isSecretKeyVerified ? 'Register Admin Profile' : 'Verify Password & Unlock Sign Up') 
-                : (authMethod === 'password' ? 'Sign In as Admin' : 'Verify & Authorize')
-              }
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+              {authMethod === 'password' ? 'Sign In as Admin' : 'Verify & Authorize'}
             </button>
-
-            {/* Toggle Login/Signup link */}
-            <div className="text-center text-[10px] mt-4 pt-3.5 border-t border-slate-800/60 font-sans">
-              <span className="text-slate-400">
-                {isSignUp ? "Already registered as an administrator?" : "Need a new administrator account?"}
-              </span>{" "}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSignUp(!isSignUp);
-                  // Reset fields on toggle
-                  setOtpSent(false);
-                  setOtp('');
-                  setPassword('');
-                  setConfirmPassword('');
-                  setSecurityAgreement(false);
-                  setAdminSecretKey('');
-                  setIsSecretKeyVerified(false);
-                  setKeyError('');
-                }}
-                className="text-amber-500 hover:text-amber-400 font-bold underline transition-all cursor-pointer decoration-dotted"
-              >
-                {isSignUp ? "Sign In" : "Sign Up"}
-              </button>
-            </div>
           </form>
 
           {/* Security Banner Footer */}
