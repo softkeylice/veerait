@@ -1,60 +1,71 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 import React from 'react';
 import { Product } from '../types';
-import {
-  Mail,
-  Infinity as InfinityIcon,
-  ShieldCheck,
-  Zap,
-  Check,
-  Headphones,
-  Settings2,
-} from 'lucide-react';
+import { ShoppingCart, Laptop, ShieldCheck, Clock, Server } from 'lucide-react';
 
-export interface BoxFeatureItem {
+export interface BoxAppItem {
+  code: string;
   label: string;
-  sub: string;
-  icon: 'mail' | 'infinity' | 'shield' | 'zap';
+  bg: string;
+  accent?: string;
 }
 
 export interface SoftwareCardTheme {
-  // Primary box copy tailored to exact product name, version, year & license type
-  titleLine1: string;
-  titleLine2: string; // Big version/year in brand color (e.g. "2024", "2021", "11 Pro")
-  pillText: string; // e.g. "Email Bind License Key"
-  validityText: string; // e.g. "Lifetime Validity"
-  tagline: string; // Short punchy line under validity
-  topCornerBadge: string; // Top-right ribbon badge
-  spineName: string;
-  spineVersion: string;
-  spinePill: string;
-  spineValidity: string;
-  spineBottomUnit: string; // e.g. "1 PC"
-  spineBottomSub: string; // e.g. "ACTIVATION"
-  features: [BoxFeatureItem, BoxFeatureItem, BoxFeatureItem, BoxFeatureItem];
-  included: [string, string, string, string];
-  slogan: string;
-  // Exact visual styling matching the white + curved swoosh + dark spine reference box
-  primaryHex: string;
+  // Brand header (top-left)
+  brandKind: 'microsoft' | 'quickheal' | 'k7' | 'guardian' | 'netprotector' | 'kaspersky' | 'eset' | 'mcafee' | 'veera';
+  brandName: string;
+  // Top-right platform pill & device line
+  platformBadge: string;
+  deviceLine: string;
+  // Exact 3-line bold retail box typography
+  titleLine1: string; // Dark charcoal (e.g. "Office")
+  titleLine2: string; // Brand accent color (e.g. "Home & Business")
+  titleLine3: string; // Dark charcoal version/year (e.g. "2024")
+  accentHex: string;
   secondaryHex: string;
   deepHex: string;
-  darkSpineHex: string;
-  accentBrightHex: string;
-  iconKind:
-    | 'project'
-    | 'visio'
-    | 'windows'
+  platformHex: string;
+  // Left spine copy
+  spineTitle: string;
+  spineAccent: string;
+  spineYear: string;
+  // Included apps / modules list (bottom-left vertical stack)
+  apps: BoxAppItem[];
+  // Hero 3D emblem on bottom-right
+  heroKind:
     | 'office'
     | 'm365'
-    | 'mac'
+    | 'win11'
+    | 'win10'
+    | 'project'
+    | 'visio'
     | 'vs'
-    | 'server'
+    | 'server22'
+    | 'server25'
     | 'qh'
     | 'k7'
     | 'guardian'
+    | 'np'
+    | 'kaspersky'
+    | 'eset'
+    | 'mcafee'
+    | 'af'
+    | 'combo'
     | 'renewal'
     | 'rma'
     | 'quote';
-  // Surrounding catalog card styling (kept clean & pastel-shaded)
+  // Bottom 2-column footer (exact retail box layout)
+  footerLeftIcon: 'cart' | 'shield' | 'clock';
+  footerLeftLine1: string;
+  footerLeftLine2: string;
+  footerRightIcon: 'laptop' | 'server';
+  footerRightLine1: string;
+  footerRightLine2: string;
+  // Surrounding catalog card styling (kept clean & cohesive)
   cardBgClass: string;
   cardBorderClass: string;
   namePatchClass: string;
@@ -64,1283 +75,1501 @@ export interface SoftwareCardTheme {
   stageBgClass: string;
 }
 
-function FeatureIcon({
-  type,
-  bg,
-}: {
-  type: BoxFeatureItem['icon'];
-  bg: string;
-}) {
-  const cls = 'w-[7px] h-[7px] text-white';
+type CardSurfaceKey =
+  | 'blue'
+  | 'sky'
+  | 'orange'
+  | 'red'
+  | 'green'
+  | 'indigo'
+  | 'purple'
+  | 'teal'
+  | 'amber'
+  | 'slate';
+
+const SURFACES: Record<
+  CardSurfaceKey,
+  Pick<
+    SoftwareCardTheme,
+    | 'cardBgClass'
+    | 'cardBorderClass'
+    | 'namePatchClass'
+    | 'nameTextClass'
+    | 'hoverShadowClass'
+    | 'boxShadowColor'
+    | 'stageBgClass'
+  >
+> = {
+  blue: {
+    cardBgClass: 'bg-gradient-to-b from-[#f7fbff] via-white to-[#eef5ff]',
+    cardBorderClass: 'border-blue-100/90 hover:border-blue-300',
+    namePatchClass: 'bg-gradient-to-b from-blue-50 to-blue-100/70 border-blue-200/80',
+    nameTextClass: 'text-[#0b3a78] group-hover:text-blue-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(0,103,184,0.28)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#f8fafc] to-[#eef2f7]',
+  },
+  sky: {
+    cardBgClass: 'bg-gradient-to-b from-[#f5fbff] via-white to-[#eaf5ff]',
+    cardBorderClass: 'border-sky-100/90 hover:border-sky-300',
+    namePatchClass: 'bg-gradient-to-b from-sky-50 to-sky-100/70 border-sky-200/80',
+    nameTextClass: 'text-[#07416b] group-hover:text-sky-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(2,132,199,0.28)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#f8fbfd] to-[#ebf2f8]',
+  },
+  orange: {
+    cardBgClass: 'bg-gradient-to-b from-[#fffaf6] via-white to-[#fff1e6]',
+    cardBorderClass: 'border-orange-100/90 hover:border-orange-300',
+    namePatchClass: 'bg-gradient-to-b from-orange-50 to-orange-100/70 border-orange-200/80',
+    nameTextClass: 'text-[#7c2d12] group-hover:text-orange-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(216,59,1,0.25)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#fcfaf8] to-[#f3efeb]',
+  },
+  red: {
+    cardBgClass: 'bg-gradient-to-b from-[#fff8f8] via-white to-[#ffecee]',
+    cardBorderClass: 'border-rose-100/90 hover:border-rose-300',
+    namePatchClass: 'bg-gradient-to-b from-rose-50 to-rose-100/70 border-rose-200/80',
+    nameTextClass: 'text-[#881337] group-hover:text-rose-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(225,29,72,0.25)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#fcf9fa] to-[#f3edf0]',
+  },
+  green: {
+    cardBgClass: 'bg-gradient-to-b from-[#f5fcf8] via-white to-[#e9f7ef]',
+    cardBorderClass: 'border-emerald-100/90 hover:border-emerald-300',
+    namePatchClass: 'bg-gradient-to-b from-emerald-50 to-emerald-100/70 border-emerald-200/80',
+    nameTextClass: 'text-[#14532d] group-hover:text-emerald-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(33,115,70,0.25)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#f8fcf9] to-[#ecf3ef]',
+  },
+  indigo: {
+    cardBgClass: 'bg-gradient-to-b from-[#f6f7ff] via-white to-[#ecefff]',
+    cardBorderClass: 'border-indigo-100/90 hover:border-indigo-300',
+    namePatchClass: 'bg-gradient-to-b from-indigo-50 to-indigo-100/70 border-indigo-200/80',
+    nameTextClass: 'text-[#283573] group-hover:text-indigo-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(57,85,163,0.26)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#f8f9fc] to-[#edf0f7]',
+  },
+  purple: {
+    cardBgClass: 'bg-gradient-to-b from-[#faf6ff] via-white to-[#f2ebff]',
+    cardBorderClass: 'border-purple-100/90 hover:border-purple-300',
+    namePatchClass: 'bg-gradient-to-b from-purple-50 to-purple-100/70 border-purple-200/80',
+    nameTextClass: 'text-[#4c1d6e] group-hover:text-purple-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(104,33,122,0.26)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#faf8fc] to-[#f0edf5]',
+  },
+  teal: {
+    cardBgClass: 'bg-gradient-to-b from-[#f4fcfc] via-white to-[#e6f7f6]',
+    cardBorderClass: 'border-teal-100/90 hover:border-teal-300',
+    namePatchClass: 'bg-gradient-to-b from-teal-50 to-teal-100/70 border-teal-200/80',
+    nameTextClass: 'text-[#134e4a] group-hover:text-teal-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(13,148,136,0.25)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#f7fbfb] to-[#eaf2f2]',
+  },
+  amber: {
+    cardBgClass: 'bg-gradient-to-b from-[#fffcf5] via-white to-[#fff5df]',
+    cardBorderClass: 'border-amber-100/90 hover:border-amber-300',
+    namePatchClass: 'bg-gradient-to-b from-amber-50 to-amber-100/70 border-amber-200/80',
+    nameTextClass: 'text-[#78350f] group-hover:text-amber-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(217,119,6,0.24)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#fcfbf7] to-[#f4f1ea]',
+  },
+  slate: {
+    cardBgClass: 'bg-gradient-to-b from-[#f8fafc] via-white to-[#eef2f6]',
+    cardBorderClass: 'border-slate-200 hover:border-slate-400',
+    namePatchClass: 'bg-gradient-to-b from-slate-100 to-slate-200/60 border-slate-300/80',
+    nameTextClass: 'text-slate-900 group-hover:text-blue-700',
+    hoverShadowClass: 'hover:shadow-[0_18px_36px_-14px_rgba(30,41,59,0.24)]',
+    boxShadowColor: 'rgba(15, 23, 42, 0.22)',
+    stageBgClass: 'bg-gradient-to-b from-[#ffffff] via-[#f7f9fc] to-[#ebeff5]',
+  },
+};
+
+function makeTheme(
+  surface: CardSurfaceKey,
+  cfg: Omit<
+    SoftwareCardTheme,
+    | 'cardBgClass'
+    | 'cardBorderClass'
+    | 'namePatchClass'
+    | 'nameTextClass'
+    | 'hoverShadowClass'
+    | 'boxShadowColor'
+    | 'stageBgClass'
+  >
+): SoftwareCardTheme {
+  return { ...SURFACES[surface], ...cfg };
+}
+
+// Authentic Office Suite app icon stacks (Word, Excel, PowerPoint, Outlook, OneNote, Access)
+const OFFICE_HB_APPS: BoxAppItem[] = [
+  { code: 'W', label: 'Word', bg: '#185abd', accent: '#41a5ee' },
+  { code: 'X', label: 'Excel', bg: '#107c41', accent: '#33c481' },
+  { code: 'P', label: 'PowerPoint', bg: '#d24726', accent: '#ff8f6b' },
+  { code: 'O', label: 'Outlook', bg: '#0078d4', accent: '#50e6ff' },
+  { code: 'N', label: 'OneNote', bg: '#7719aa', accent: '#c07be8' },
+];
+
+const OFFICE_PRO_APPS: BoxAppItem[] = [
+  { code: 'W', label: 'Word', bg: '#185abd', accent: '#41a5ee' },
+  { code: 'X', label: 'Excel', bg: '#107c41', accent: '#33c481' },
+  { code: 'P', label: 'PowerPoint', bg: '#d24726', accent: '#ff8f6b' },
+  { code: 'O', label: 'Outlook', bg: '#0078d4', accent: '#50e6ff' },
+  { code: 'A', label: 'Access', bg: '#a4373a', accent: '#e08095' },
+];
+
+const OFFICE_365_APPS: BoxAppItem[] = [
+  { code: 'W', label: 'Word', bg: '#185abd', accent: '#41a5ee' },
+  { code: 'X', label: 'Excel', bg: '#107c41', accent: '#33c481' },
+  { code: 'P', label: 'PowerPoint', bg: '#d24726', accent: '#ff8f6b' },
+  { code: 'O', label: 'Outlook', bg: '#0078d4', accent: '#50e6ff' },
+  { code: 'C', label: 'OneDrive', bg: '#0364b8', accent: '#28a8ea' },
+];
+
+const AV_APPS = (accent: string, deep: string): BoxAppItem[] => [
+  { code: 'AV', label: 'AntiVirus', bg: deep, accent },
+  { code: 'RW', label: 'Ransomware', bg: '#0f172a', accent },
+  { code: 'WS', label: 'Web Shield', bg: '#0369a1', accent: '#38bdf8' },
+  { code: 'SB', label: 'Safe Bank', bg: '#047857', accent: '#34d399' },
+  { code: 'US', label: 'USB Guard', bg: '#b45309', accent: '#fbbf24' },
+];
+
+const WIN_APPS: BoxAppItem[] = [
+  { code: 'DF', label: 'Defender', bg: '#0067b8', accent: '#50e6ff' },
+  { code: 'BL', label: 'BitLocker', bg: '#1e3a8a', accent: '#60a5fa' },
+  { code: 'RD', label: 'Remote PC', bg: '#0284c7', accent: '#7dd3fc' },
+  { code: 'HV', label: 'Hyper-V', bg: '#0f766e', accent: '#2dd4bf' },
+];
+
+const SERVER_APPS: BoxAppItem[] = [
+  { code: 'AD', label: 'Active Dir', bg: '#1e40af', accent: '#60a5fa' },
+  { code: 'HV', label: 'Hyper-V', bg: '#0f766e', accent: '#2dd4bf' },
+  { code: 'ST', label: 'Storage', bg: '#334155', accent: '#94a3b8' },
+  { code: 'SC', label: 'Security', bg: '#0369a1', accent: '#38bdf8' },
+];
+
+export function getSoftwareCardTheme(product: Product): SoftwareCardTheme {
+  const n = (product.name || '').toLowerCase();
+  const cat = (product.brandCategory || '').toLowerCase();
+  const usersMatch = n.match(/(\d+)\s*(?:users?|pcs?|devices?)/i);
+  const yearsMatch = n.match(/(\d+)\s*(?:years?|yrs?)/i);
+  const userNum = usersMatch ? usersMatch[1] : '1';
+  const yearNum = yearsMatch ? yearsMatch[1] : '1';
+  const userUnitText = n.includes('device')
+    ? `${userNum} Device${userNum === '1' ? '' : 's'}`
+    : n.includes('pc')
+      ? `${userNum} PC${userNum === '1' ? '' : 's'}`
+      : `${userNum} User${userNum === '1' ? '' : 's'}`;
+  const yearShort = yearsMatch ? `${yearNum}Y` : n.includes('lifetime') ? 'Life' : '1Y';
+  const yearFull = yearsMatch ? `${yearNum} Year${yearNum === '1' ? '' : 's'}` : 'Lifetime';
+  const isRenewal = n.includes('renewal') || n.includes('upgrade');
+
+  // =========================================================================
+  // 0. SUPER SAVER COMBO BUNDLES (check BEFORE individual brands!)
+  // =========================================================================
+  if (cat === 'super saver combo' || n.includes('+')) {
+    const isOff21 = n.includes('21') || n.includes('2021');
+    const isWin11 = n.includes('11');
+    const isPhone = n.includes('phone');
+    const isAV = n.includes('quick heal') || n.includes('k7') || n.includes('np');
+    const avLabel = n.includes('quick heal')
+      ? (n.includes('total') ? 'QH Total' : 'QH Pro')
+      : n.includes('k7')
+        ? 'K7 Total'
+        : n.includes('np')
+          ? 'NP Total'
+          : (isOff21 ? 'Office 2021' : 'Office 2019');
+    return makeTheme(isAV ? 'amber' : 'indigo', {
+      brandKind: 'microsoft',
+      brandName: 'Combo Pack',
+      platformBadge: 'Super Saver',
+      deviceLine: isPhone ? 'Phone Act.' : '1 PC • Bundle',
+      titleLine1: isWin11 ? 'Win 11 Pro' : 'Win 10 Pro',
+      titleLine2: `+ ${avLabel}`,
+      titleLine3: isPhone ? 'Offline' : 'Combo Pack',
+      accentHex: isAV ? '#d97706' : '#4338ca',
+      secondaryHex: '#f59e0b',
+      deepHex: isAV ? '#92400e' : '#312e81',
+      platformHex: isAV ? '#d97706' : '#4338ca',
+      spineTitle: isWin11 ? 'Win 11' : 'Win 10',
+      spineAccent: '+ Combo',
+      spineYear: isAV ? 'AV' : (isOff21 ? '2021' : '2019'),
+      apps: isAV ? AV_APPS('#fbbf24', '#d97706') : OFFICE_PRO_APPS,
+      heroKind: 'combo',
+      footerLeftIcon: 'cart',
+      footerLeftLine1: '2-in-1 Bundle',
+      footerLeftLine2: 'value license',
+      footerRightIcon: 'laptop',
+      footerRightLine1: 'For 1 PC',
+      footerRightLine2: 'Instant Delivery',
+    });
+  }
+
+  // =========================================================================
+  // 1. MICROSOFT OFFICE (all editions incl. 2016 Bind & 365 Family)
+  // =========================================================================
+  if (n.includes('office')) {
+    if (n.includes('365')) {
+      const isFamily = n.includes('family') || n.includes('6 device');
+      return makeTheme('purple', {
+        brandKind: 'microsoft',
+        brandName: 'Microsoft',
+        platformBadge: 'Win / Mac',
+        deviceLine: isFamily ? '6 Devices' : '5 Devices',
+        titleLine1: 'Microsoft',
+        titleLine2: isFamily ? '365 Family' : 'Office',
+        titleLine3: isFamily ? '6 Devices' : '365',
+        accentHex: '#68217a',
+        secondaryHex: '#0078d4',
+        deepHex: '#4c1d6e',
+        platformHex: '#5c2d91',
+        spineTitle: 'Microsoft',
+        spineAccent: isFamily ? '365 Family' : 'Office',
+        spineYear: '365',
+        apps: OFFICE_365_APPS,
+        heroKind: 'm365',
+        footerLeftIcon: 'clock',
+        footerLeftLine1: '1 Year',
+        footerLeftLine2: 'subscription',
+        footerRightIcon: 'laptop',
+        footerRightLine1: 'For 5 Devices',
+        footerRightLine2: 'Win, Mac, iOS, Android',
+      });
+    }
+
+    if (n.includes('2024') && (n.includes('home') || n.includes('hb'))) {
+      return makeTheme('blue', {
+        brandKind: 'microsoft',
+        brandName: 'Microsoft',
+        platformBadge: 'Win / Mac',
+        deviceLine: '1 Device',
+        titleLine1: 'Office',
+        titleLine2: 'Home & Business',
+        titleLine3: '2024',
+        accentHex: '#0067b8',
+        secondaryHex: '#ff6a00',
+        deepHex: '#004e8c',
+        platformHex: '#0067b8',
+        spineTitle: 'Office',
+        spineAccent: 'Home & Business',
+        spineYear: '2024',
+        apps: OFFICE_HB_APPS,
+        heroKind: 'office',
+        footerLeftIcon: 'cart',
+        footerLeftLine1: 'One-time',
+        footerLeftLine2: 'purchase',
+        footerRightIcon: 'laptop',
+        footerRightLine1: 'For 1 Device',
+        footerRightLine2: 'Windows 10+ or Mac',
+      });
+    }
+
+    if (n.includes('mac') && (n.includes('home') || n.includes('hb'))) {
+      return makeTheme('orange', {
+        brandKind: 'microsoft',
+        brandName: 'Microsoft',
+        platformBadge: 'Mac',
+        deviceLine: '1 Mac',
+        titleLine1: 'Office',
+        titleLine2: 'Home & Business',
+        titleLine3: '2021',
+        accentHex: '#0067b8',
+        secondaryHex: '#e85d04',
+        deepHex: '#1f2937',
+        platformHex: '#334155',
+        spineTitle: 'Office',
+        spineAccent: 'Home & Business',
+        spineYear: '2021 Mac',
+        apps: OFFICE_HB_APPS,
+        heroKind: 'office',
+        footerLeftIcon: 'cart',
+        footerLeftLine1: 'One-time',
+        footerLeftLine2: 'bind key',
+        footerRightIcon: 'laptop',
+        footerRightLine1: 'For 1 Mac',
+        footerRightLine2: 'macOS supported',
+      });
+    }
+
+    if (n.includes('2019')) {
+      return makeTheme('orange', {
+        brandKind: 'microsoft',
+        brandName: 'Microsoft',
+        platformBadge: 'Windows',
+        deviceLine: '1 PC',
+        titleLine1: 'Office',
+        titleLine2: 'Professional Plus',
+        titleLine3: '2019',
+        accentHex: '#d83b01',
+        secondaryHex: '#ff8c00',
+        deepHex: '#a52a00',
+        platformHex: '#0067b8',
+        spineTitle: 'Office',
+        spineAccent: 'Prof. Plus',
+        spineYear: '2019',
+        apps: OFFICE_PRO_APPS,
+        heroKind: 'office',
+        footerLeftIcon: 'cart',
+        footerLeftLine1: 'One-time',
+        footerLeftLine2: 'online key',
+        footerRightIcon: 'laptop',
+        footerRightLine1: 'For 1 PC',
+        footerRightLine2: 'Windows 10 or later',
+      });
+    }
+
+    if (n.includes('phone')) {
+      return makeTheme('amber', {
+        brandKind: 'microsoft',
+        brandName: 'Microsoft',
+        platformBadge: 'Windows',
+        deviceLine: '1 PC',
+        titleLine1: 'Office',
+        titleLine2: 'Professional Plus',
+        titleLine3: '2021',
+        accentHex: '#c2410c',
+        secondaryHex: '#f59e0b',
+        deepHex: '#9a3412',
+        platformHex: '#0067b8',
+        spineTitle: 'Office',
+        spineAccent: 'Pro Plus Phone',
+        spineYear: '2021',
+        apps: OFFICE_PRO_APPS,
+        heroKind: 'office',
+        footerLeftIcon: 'cart',
+        footerLeftLine1: 'Phone',
+        footerLeftLine2: 'activation',
+        footerRightIcon: 'laptop',
+        footerRightLine1: 'For 1 PC',
+        footerRightLine2: 'Lifetime validity',
+      });
+    }
+
+    if (n.includes('bind')) {
+      return makeTheme('red', {
+        brandKind: 'microsoft',
+        brandName: 'Microsoft',
+        platformBadge: 'Windows',
+        deviceLine: '1 PC',
+        titleLine1: 'Office',
+        titleLine2: 'Pro Plus Bind',
+        titleLine3: '2021',
+        accentHex: '#b91c1c',
+        secondaryHex: '#f97316',
+        deepHex: '#7f1d1d',
+        platformHex: '#0067b8',
+        spineTitle: 'Office',
+        spineAccent: 'Pro Plus Bind',
+        spineYear: '2021',
+        apps: OFFICE_PRO_APPS,
+        heroKind: 'office',
+        footerLeftIcon: 'cart',
+        footerLeftLine1: 'Account bind',
+        footerLeftLine2: 'lifetime key',
+        footerRightIcon: 'laptop',
+        footerRightLine1: 'For 1 PC',
+        footerRightLine2: 'Windows 10 or later',
+      });
+    }
+
+    // Default: Office 2021 Pro Plus Online
+    return makeTheme('orange', {
+      brandKind: 'microsoft',
+      brandName: 'Microsoft',
+      platformBadge: 'Windows',
+      deviceLine: '1 PC',
+      titleLine1: 'Office',
+      titleLine2: 'Professional Plus',
+      titleLine3: '2021',
+      accentHex: '#0067b8',
+      secondaryHex: '#ff6a00',
+      deepHex: '#004e8c',
+      platformHex: '#0067b8',
+      spineTitle: 'Office',
+      spineAccent: 'Prof. Plus',
+      spineYear: '2021',
+      apps: OFFICE_PRO_APPS,
+      heroKind: 'office',
+      footerLeftIcon: 'cart',
+      footerLeftLine1: 'One-time',
+      footerLeftLine2: 'online key',
+      footerRightIcon: 'laptop',
+      footerRightLine1: 'For 1 PC',
+      footerRightLine2: 'Windows 10 or later',
+    });
+  }
+
+  // =========================================================================
+  // 2. WINDOWS 10 & 11 (4 editions)
+  // =========================================================================
+  if (n.includes('windows') && !n.includes('server')) {
+    const is11 = n.includes('11');
+    const isEnt = n.includes('enterprise');
+    return makeTheme(is11 ? 'blue' : 'sky', {
+      brandKind: 'microsoft',
+      brandName: 'Microsoft',
+      platformBadge: isEnt ? 'Enterprise' : '64-Bit OS',
+      deviceLine: '1 PC',
+      titleLine1: 'Windows',
+      titleLine2: isEnt ? 'Enterprise' : 'Professional',
+      titleLine3: is11 ? '11' : '10',
+      accentHex: isEnt ? '#1d4ed8' : is11 ? '#0067b8' : '#0284c7',
+      secondaryHex: is11 ? '#38bdf8' : '#0ea5e9',
+      deepHex: is11 ? '#003e73' : '#075985',
+      platformHex: isEnt ? '#1e3a8a' : '#0067b8',
+      spineTitle: 'Windows',
+      spineAccent: isEnt ? 'Enterprise' : 'Pro',
+      spineYear: is11 ? '11' : '10',
+      apps: WIN_APPS,
+      heroKind: is11 ? 'win11' : 'win10',
+      footerLeftIcon: 'cart',
+      footerLeftLine1: 'One-time',
+      footerLeftLine2: 'lifetime key',
+      footerRightIcon: 'laptop',
+      footerRightLine1: 'For 1 PC',
+      footerRightLine2: is11 ? 'Windows 11 64-bit' : 'Windows 10 32/64-bit',
+    });
+  }
+
+  // =========================================================================
+  // 3. WINDOWS SERVER (2 editions)
+  // =========================================================================
+  if (n.includes('server')) {
+    const is2025 = n.includes('2025');
+    return makeTheme(is2025 ? 'indigo' : 'slate', {
+      brandKind: 'microsoft',
+      brandName: 'Microsoft',
+      platformBadge: 'Server',
+      deviceLine: '1 Server',
+      titleLine1: 'Windows Server',
+      titleLine2: 'Standard',
+      titleLine3: is2025 ? '2025' : '2022',
+      accentHex: is2025 ? '#2563eb' : '#1e40af',
+      secondaryHex: '#38bdf8',
+      deepHex: '#0f172a',
+      platformHex: '#1e3a8a',
+      spineTitle: 'Win Server',
+      spineAccent: 'Standard',
+      spineYear: is2025 ? '2025' : '2022',
+      apps: SERVER_APPS,
+      heroKind: is2025 ? 'server25' : 'server22',
+      footerLeftIcon: 'cart',
+      footerLeftLine1: 'One-time',
+      footerLeftLine2: 'lifetime key',
+      footerRightIcon: 'server',
+      footerRightLine1: 'For 1 Server',
+      footerRightLine2: '64-bit Server Edition',
+    });
+  }
+
+  // =========================================================================
+  // 4. MICROSOFT PROJECT (2 editions)
+  // =========================================================================
+  if (n.includes('project')) {
+    const is2021 = n.includes('2021');
+    return makeTheme('green', {
+      brandKind: 'microsoft',
+      brandName: 'Microsoft',
+      platformBadge: 'Windows',
+      deviceLine: '1 PC',
+      titleLine1: 'Project',
+      titleLine2: 'Professional',
+      titleLine3: is2021 ? '2021' : '2019',
+      accentHex: '#217346',
+      secondaryHex: '#34d399',
+      deepHex: '#14532d',
+      platformHex: '#217346',
+      spineTitle: 'Project',
+      spineAccent: 'Professional',
+      spineYear: is2021 ? '2021' : '2019',
+      apps: [
+        { code: 'GN', label: 'Gantt Charts', bg: '#217346', accent: '#4ade80' },
+        { code: 'TL', label: 'Timeline', bg: '#166534', accent: '#86efac' },
+        { code: 'RS', label: 'Resources', bg: '#047857', accent: '#34d399' },
+        { code: 'RP', label: 'BI Reports', bg: '#0f766e', accent: '#2dd4bf' },
+      ],
+      heroKind: 'project',
+      footerLeftIcon: 'cart',
+      footerLeftLine1: 'One-time',
+      footerLeftLine2: 'purchase',
+      footerRightIcon: 'laptop',
+      footerRightLine1: 'For 1 PC',
+      footerRightLine2: 'Windows 10 or later',
+    });
+  }
+
+  // =========================================================================
+  // 5. MICROSOFT VISIO (2 editions)
+  // =========================================================================
+  if (n.includes('visio')) {
+    const is2021 = n.includes('2021');
+    return makeTheme('indigo', {
+      brandKind: 'microsoft',
+      brandName: 'Microsoft',
+      platformBadge: 'Windows',
+      deviceLine: '1 PC',
+      titleLine1: 'Visio',
+      titleLine2: 'Professional',
+      titleLine3: is2021 ? '2021' : '2019',
+      accentHex: '#3955a3',
+      secondaryHex: '#60a5fa',
+      deepHex: '#1e3a8a',
+      platformHex: '#3955a3',
+      spineTitle: 'Visio',
+      spineAccent: 'Professional',
+      spineYear: is2021 ? '2021' : '2019',
+      apps: [
+        { code: 'FC', label: 'Flowcharts', bg: '#3955a3', accent: '#93c5fd' },
+        { code: 'OC', label: 'Org Charts', bg: '#2563eb', accent: '#60a5fa' },
+        { code: 'NW', label: 'Network', bg: '#1d4ed8', accent: '#38bdf8' },
+        { code: 'FP', label: 'Floor Plans', bg: '#4338ca', accent: '#818cf8' },
+      ],
+      heroKind: 'visio',
+      footerLeftIcon: 'cart',
+      footerLeftLine1: 'One-time',
+      footerLeftLine2: 'lifetime key',
+      footerRightIcon: 'laptop',
+      footerRightLine1: 'For 1 PC',
+      footerRightLine2: 'Windows 10 or later',
+    });
+  }
+
+  // =========================================================================
+  // 6. VISUAL STUDIO 2019 PRO
+  // =========================================================================
+  if (n.includes('visual studio')) {
+    return makeTheme('purple', {
+      brandKind: 'microsoft',
+      brandName: 'Microsoft',
+      platformBadge: 'Developer',
+      deviceLine: '1 PC',
+      titleLine1: 'Visual Studio',
+      titleLine2: 'Professional',
+      titleLine3: '2019',
+      accentHex: '#68217a',
+      secondaryHex: '#a855f7',
+      deepHex: '#3b0764',
+      platformHex: '#68217a',
+      spineTitle: 'Visual Studio',
+      spineAccent: 'Pro',
+      spineYear: '2019',
+      apps: [
+        { code: 'IS', label: 'IntelliSense', bg: '#68217a', accent: '#d8b4fe' },
+        { code: 'DB', label: 'Debugger', bg: '#7e22ce', accent: '#c084fc' },
+        { code: 'GT', label: 'Git Ready', bg: '#581c87', accent: '#a855f7' },
+        { code: 'AZ', label: 'Azure Cloud', bg: '#0078d4', accent: '#38bdf8' },
+      ],
+      heroKind: 'vs',
+      footerLeftIcon: 'cart',
+      footerLeftLine1: 'One-time',
+      footerLeftLine2: 'lifetime key',
+      footerRightIcon: 'laptop',
+      footerRightLine1: 'For 1 PC',
+      footerRightLine2: 'Windows 10 / 11',
+    });
+  }
+
+  // =========================================================================
+  // 6B. WINDOWS SERVER 2012/2016/2019/CAL (override fallback before AV)
+  // =========================================================================
+  if (cat === 'windows server' || n.includes('cal license')) {
+    const isCal = n.includes('cal');
+    const yr = n.includes('2025') ? '2025' : n.includes('2022') ? '2022' : n.includes('2019') ? '2019' : n.includes('2016') ? '2016' : '2012 R2';
+    const isDC = n.includes('data center') || n.includes('datacenter');
+    return makeTheme(isDC ? 'indigo' : 'blue', {
+      brandKind: 'microsoft',
+      brandName: 'Microsoft',
+      platformBadge: 'Server',
+      deviceLine: isCal ? '50 Users CAL' : (isDC ? 'Datacenter' : 'Standard'),
+      titleLine1: isCal ? 'Server CAL' : 'Windows Server',
+      titleLine2: isCal ? '50 Users' : (isDC ? 'Datacenter' : 'Standard'),
+      titleLine3: isCal ? 'License' : yr,
+      accentHex: isDC ? '#3730a3' : '#0369a1',
+      secondaryHex: '#38bdf8',
+      deepHex: '#0f172a',
+      platformHex: isDC ? '#3730a3' : '#0369a1',
+      spineTitle: 'Win Server',
+      spineAccent: isDC ? 'DC' : 'Std',
+      spineYear: isCal ? 'CAL' : yr,
+      apps: SERVER_APPS,
+      heroKind: yr === '2025' ? 'server25' : 'server22',
+      footerLeftIcon: 'cart',
+      footerLeftLine1: 'Lifetime',
+      footerLeftLine2: 'server key',
+      footerRightIcon: 'server',
+      footerRightLine1: isCal ? '50 Users CAL' : (isDC ? 'Datacenter' : 'Standard'),
+      footerRightLine2: 'Instant Delivery',
+    });
+  }
+
+  // =========================================================================
+  // 7. QUICK HEAL (Pro / Total Sec / Internet Sec / Server / Mobile / Anti Fraud)
+  // =========================================================================
+  if (n.includes('anti fraud')) {
+    return makeTheme('orange', {
+      brandKind: 'quickheal',
+      brandName: 'Quick Heal',
+      platformBadge: 'Mobile',
+      deviceLine: `${userUnitText} • ${yearShort}`,
+      titleLine1: 'Quick Heal',
+      titleLine2: 'Anti Fraud',
+      titleLine3: 'Mobile Shield',
+      accentHex: '#c2410c',
+      secondaryHex: '#f97316',
+      deepHex: '#1e1b4b',
+      platformHex: '#c2410c',
+      spineTitle: 'QH',
+      spineAccent: 'Anti Fraud',
+      spineYear: yearShort,
+      apps: AV_APPS('#fb923c', '#7c2d12'),
+      heroKind: 'af',
+      footerLeftIcon: 'shield',
+      footerLeftLine1: yearFull,
+      footerLeftLine2: 'scam protection',
+      footerRightIcon: 'laptop',
+      footerRightLine1: userUnitText,
+      footerRightLine2: 'Android / Mobile',
+    });
+  }
+
+  if (n.includes('quick heal')) {
+    const isTotal = n.includes('total');
+    const isServer = n.includes('server');
+    const isMobile = n.includes('mobile');
+    const isPro = n.includes('pro') && !n.includes('protection');
+    const editionLine = isMobile
+      ? 'Mobile Security'
+      : isServer
+        ? 'Server Edition'
+        : isTotal
+          ? (isRenewal ? 'TS Renewal' : 'Total Security')
+          : isPro
+            ? (isRenewal ? 'Pro Renewal' : 'AntiVirus Pro')
+            : (isRenewal ? 'IS Renewal' : 'Internet Sec.');
+    const surfaceKey: CardSurfaceKey = isTotal ? 'green' : isServer ? 'indigo' : isMobile ? 'teal' : isPro ? 'orange' : 'red';
+    const accent = isTotal ? '#15803d' : isServer ? '#3730a3' : isMobile ? '#0f766e' : isPro ? '#ea580c' : '#e11d48';
+    const deep = isTotal ? '#14532d' : isServer ? '#1e1b4b' : isMobile ? '#115e59' : isPro ? '#9a3412' : '#9f1239';
+    return makeTheme(surfaceKey, {
+      brandKind: 'quickheal',
+      brandName: 'Quick Heal',
+      platformBadge: isServer ? 'Server' : isMobile ? 'Mobile' : isRenewal ? 'Renewal' : 'Windows',
+      deviceLine: `${userUnitText} • ${yearShort}`,
+      titleLine1: 'Quick Heal',
+      titleLine2: editionLine,
+      titleLine3: `${userNum}U • ${yearShort}`,
+      accentHex: accent,
+      secondaryHex: '#fb923c',
+      deepHex: deep,
+      platformHex: accent,
+      spineTitle: 'Quick Heal',
+      spineAccent: editionLine,
+      spineYear: `${userNum}U ${yearShort}`,
+      apps: AV_APPS('#fb923c', accent),
+      heroKind: 'qh',
+      footerLeftIcon: isRenewal ? 'clock' : 'shield',
+      footerLeftLine1: yearFull,
+      footerLeftLine2: isRenewal ? 'renewal key' : 'security key',
+      footerRightIcon: isServer ? 'server' : 'laptop',
+      footerRightLine1: `For ${userUnitText}`,
+      footerRightLine2: isServer ? 'Windows Server' : isMobile ? 'Android Mobile' : 'Windows PC',
+    });
+  }
+
+  // =========================================================================
+  // 8. NET PROTECTOR (NPAV)
+  // =========================================================================
+  if (n.includes('net protector') || n.startsWith('np ')) {
+    const isZ = n.includes('z-security');
+    const isPro = n.includes('pro');
+    return makeTheme('sky', {
+      brandKind: 'netprotector',
+      brandName: 'Net Protector',
+      platformBadge: 'Windows',
+      deviceLine: `${userUnitText} • ${yearShort}`,
+      titleLine1: 'NPAV',
+      titleLine2: isZ ? 'Z-Security' : isPro ? 'AntiVirus Pro' : 'Total Security',
+      titleLine3: `${userNum}U • ${yearShort}`,
+      accentHex: '#0284c7',
+      secondaryHex: '#38bdf8',
+      deepHex: '#0c4a6e',
+      platformHex: '#0369a1',
+      spineTitle: 'NPAV',
+      spineAccent: isZ ? 'Z-Sec' : isPro ? 'Pro' : 'Total',
+      spineYear: `${userNum}U ${yearShort}`,
+      apps: AV_APPS('#38bdf8', '#0369a1'),
+      heroKind: 'np',
+      footerLeftIcon: 'shield',
+      footerLeftLine1: yearFull,
+      footerLeftLine2: 'protection',
+      footerRightIcon: 'laptop',
+      footerRightLine1: `For ${userUnitText}`,
+      footerRightLine2: 'Windows PC',
+    });
+  }
+
+  // =========================================================================
+  // 9. K7 KEYS (Premium / IS / Total Security)
+  // =========================================================================
+  if (n.includes('k7')) {
+    const ed = n.includes('premium') ? 'Premium' : n.includes('internet') ? 'Internet Sec.' : 'Total Security';
+    return makeTheme('red', {
+      brandKind: 'k7',
+      brandName: 'K7 Security',
+      platformBadge: 'Windows',
+      deviceLine: `${userUnitText} • ${yearShort}`,
+      titleLine1: 'K7',
+      titleLine2: ed,
+      titleLine3: `${userNum}U • ${yearShort}`,
+      accentHex: '#dc2626',
+      secondaryHex: '#f87171',
+      deepHex: '#991b1b',
+      platformHex: '#dc2626',
+      spineTitle: 'K7',
+      spineAccent: ed,
+      spineYear: `${userNum}U ${yearShort}`,
+      apps: AV_APPS('#f87171', '#b91c1c'),
+      heroKind: 'k7',
+      footerLeftIcon: 'clock',
+      footerLeftLine1: yearFull,
+      footerLeftLine2: 'protection',
+      footerRightIcon: 'laptop',
+      footerRightLine1: `For ${userUnitText}`,
+      footerRightLine2: 'Windows PC Pack',
+    });
+  }
+
+  // =========================================================================
+  // 10. GUARDIAN (Net Secure / IS / Total Security)
+  // =========================================================================
+  if (n.includes('guardian')) {
+    const ed = n.includes('net secure') ? 'Net Secure' : n.includes('total') ? 'Total Security' : 'Internet Sec.';
+    return makeTheme(n.includes('total') ? 'amber' : 'blue', {
+      brandKind: 'guardian',
+      brandName: 'Guardian',
+      platformBadge: 'Windows',
+      deviceLine: `${userUnitText} • ${yearShort}`,
+      titleLine1: 'Guardian',
+      titleLine2: ed,
+      titleLine3: yearFull,
+      accentHex: n.includes('total') ? '#d97706' : '#1d4ed8',
+      secondaryHex: '#f59e0b',
+      deepHex: n.includes('total') ? '#92400e' : '#1e3a8a',
+      platformHex: n.includes('total') ? '#d97706' : '#1d4ed8',
+      spineTitle: 'Guardian',
+      spineAccent: ed,
+      spineYear: `${userNum}U ${yearShort}`,
+      apps: AV_APPS('#f59e0b', '#1d4ed8'),
+      heroKind: 'guardian',
+      footerLeftIcon: 'clock',
+      footerLeftLine1: yearFull,
+      footerLeftLine2: 'validity',
+      footerRightIcon: 'laptop',
+      footerRightLine1: `For ${userUnitText}`,
+      footerRightLine2: 'Windows PC',
+    });
+  }
+
+  // =========================================================================
+  // 11. KASPERSKY (AV / Standard / IS / Plus / TS / Premium)
+  // =========================================================================
+  if (n.includes('kaspersky')) {
+    const ed = n.includes('premium')
+      ? 'Premium'
+      : n.includes('total')
+        ? 'Total Security'
+        : n.includes('plus')
+          ? 'Plus'
+          : n.includes('internet')
+            ? 'Internet Sec.'
+            : n.includes('standard')
+              ? 'Standard'
+              : 'Antivirus';
+    return makeTheme('teal', {
+      brandKind: 'kaspersky',
+      brandName: 'Kaspersky',
+      platformBadge: 'Windows',
+      deviceLine: `${userUnitText} • ${yearShort}`,
+      titleLine1: 'Kaspersky',
+      titleLine2: ed,
+      titleLine3: `${userNum}D • ${yearShort}`,
+      accentHex: '#009688',
+      secondaryHex: '#10b981',
+      deepHex: '#064e3b',
+      platformHex: '#00796b',
+      spineTitle: 'Kaspersky',
+      spineAccent: ed,
+      spineYear: `${userNum}U ${yearShort}`,
+      apps: AV_APPS('#10b981', '#047857'),
+      heroKind: 'kaspersky',
+      footerLeftIcon: 'shield',
+      footerLeftLine1: yearFull,
+      footerLeftLine2: 'cyber shield',
+      footerRightIcon: 'laptop',
+      footerRightLine1: `For ${userUnitText}`,
+      footerRightLine2: 'Instant Key',
+    });
+  }
+
+  // =========================================================================
+  // 12. ESET (NOD32 / Internet Security)
+  // =========================================================================
+  if (n.includes('eset')) {
+    const isIS = n.includes('internet');
+    return makeTheme('sky', {
+      brandKind: 'eset',
+      brandName: 'ESET',
+      platformBadge: 'Windows',
+      deviceLine: `${userUnitText} • ${yearShort}`,
+      titleLine1: 'ESET',
+      titleLine2: isIS ? 'Internet Sec.' : 'NOD32 AV',
+      titleLine3: yearFull,
+      accentHex: '#0891b2',
+      secondaryHex: '#22d3ee',
+      deepHex: '#164e63',
+      platformHex: '#0e7490',
+      spineTitle: 'ESET',
+      spineAccent: isIS ? 'IS' : 'NOD32',
+      spineYear: yearShort,
+      apps: AV_APPS('#22d3ee', '#0e7490'),
+      heroKind: 'eset',
+      footerLeftIcon: 'shield',
+      footerLeftLine1: yearFull,
+      footerLeftLine2: 'lightweight AV',
+      footerRightIcon: 'laptop',
+      footerRightLine1: `For ${userUnitText}`,
+      footerRightLine2: 'Windows PC',
+    });
+  }
+
+  // =========================================================================
+  // 13. MCAFEE (Internet Security / Total Protection)
+  // =========================================================================
+  if (n.includes('mcafee')) {
+    const isTP = n.includes('total');
+    return makeTheme('red', {
+      brandKind: 'mcafee',
+      brandName: 'McAfee',
+      platformBadge: 'Windows',
+      deviceLine: `${userUnitText} • ${yearShort}`,
+      titleLine1: 'McAfee',
+      titleLine2: isTP ? 'Total Protect' : 'Internet Sec.',
+      titleLine3: yearFull,
+      accentHex: '#c01818',
+      secondaryHex: '#ef4444',
+      deepHex: '#7f1d1d',
+      platformHex: '#b91c1c',
+      spineTitle: 'McAfee',
+      spineAccent: isTP ? 'Total' : 'IS',
+      spineYear: yearShort,
+      apps: AV_APPS('#ef4444', '#b91c1c'),
+      heroKind: 'mcafee',
+      footerLeftIcon: 'shield',
+      footerLeftLine1: yearFull,
+      footerLeftLine2: 'protection',
+      footerRightIcon: 'laptop',
+      footerRightLine1: `For ${userUnitText}`,
+      footerRightLine2: 'Windows PC',
+    });
+  }
+
+  // =========================================================================
+  // 10. BUSINESS / UTILITY SOFTWARE (3 editions)
+  // =========================================================================
+  if (n.includes('renewal')) {
+    return makeTheme('teal', {
+      brandKind: 'veera',
+      brandName: 'Veera Soft',
+      platformBadge: 'Business',
+      deviceLine: '1 User • 1Y',
+      titleLine1: 'Renewal',
+      titleLine2: 'Manager',
+      titleLine3: '1 User',
+      accentHex: '#0d9488',
+      secondaryHex: '#2dd4bf',
+      deepHex: '#115e59',
+      platformHex: '#0d9488',
+      spineTitle: 'Renewal',
+      spineAccent: 'Manager',
+      spineYear: '1U 1Y',
+      apps: [
+        { code: 'AL', label: 'Alerts', bg: '#0d9488', accent: '#5eead4' },
+        { code: 'CL', label: 'Clients', bg: '#0f766e', accent: '#2dd4bf' },
+        { code: 'WA', label: 'Reminders', bg: '#15803d', accent: '#4ade80' },
+        { code: 'RP', label: 'Reports', bg: '#0369a1', accent: '#38bdf8' },
+      ],
+      heroKind: 'renewal',
+      footerLeftIcon: 'clock',
+      footerLeftLine1: '1 Year',
+      footerLeftLine2: 'license',
+      footerRightIcon: 'laptop',
+      footerRightLine1: 'For 1 User',
+      footerRightLine2: 'Windows Desktop',
+    });
+  }
+
+  if (n.includes('replacement')) {
+    return makeTheme('indigo', {
+      brandKind: 'veera',
+      brandName: 'Veera Soft',
+      platformBadge: 'Business',
+      deviceLine: '1 User • 1Y',
+      titleLine1: 'Replacement',
+      titleLine2: 'Module',
+      titleLine3: '1 User',
+      accentHex: '#4f46e5',
+      secondaryHex: '#818cf8',
+      deepHex: '#312e81',
+      platformHex: '#4f46e5',
+      spineTitle: 'Replacement',
+      spineAccent: 'Module',
+      spineYear: '1U 1Y',
+      apps: [
+        { code: 'SN', label: 'Serial Log', bg: '#4f46e5', accent: '#a5b4fc' },
+        { code: 'RM', label: 'RMA Track', bg: '#4338ca', accent: '#818cf8' },
+        { code: 'WR', label: 'Warranty', bg: '#0369a1', accent: '#38bdf8' },
+        { code: 'PR', label: 'Slip Print', bg: '#0f766e', accent: '#2dd4bf' },
+      ],
+      heroKind: 'rma',
+      footerLeftIcon: 'clock',
+      footerLeftLine1: '1 Year',
+      footerLeftLine2: 'license',
+      footerRightIcon: 'laptop',
+      footerRightLine1: 'For 1 User',
+      footerRightLine2: 'Windows Desktop',
+    });
+  }
+
+  // Smart Quotation / fallback
+  return makeTheme('blue', {
+    brandKind: 'veera',
+    brandName: 'Veera Soft',
+    platformBadge: 'Business',
+    deviceLine: '1 User • 1Y',
+    titleLine1: 'Smart',
+    titleLine2: 'Quotation',
+    titleLine3: '1 User',
+    accentHex: '#2563eb',
+    secondaryHex: '#38bdf8',
+    deepHex: '#1e3a8a',
+    platformHex: '#2563eb',
+    spineTitle: 'Smart',
+    spineAccent: 'Quotation',
+    spineYear: '1U 1Y',
+    apps: [
+      { code: 'QT', label: 'Quotes', bg: '#2563eb', accent: '#93c5fd' },
+      { code: 'GS', label: 'GST Ready', bg: '#0d9488', accent: '#5eead4' },
+      { code: 'PD', label: 'PDF Share', bg: '#dc2626', accent: '#fca5a5' },
+      { code: 'WA', label: 'WhatsApp', bg: '#16a34a', accent: '#86efac' },
+    ],
+    heroKind: 'quote',
+    footerLeftIcon: 'clock',
+    footerLeftLine1: '1 Year',
+    footerLeftLine2: 'license',
+    footerRightIcon: 'laptop',
+    footerRightLine1: 'For 1 User',
+    footerRightLine2: 'Windows Desktop',
+  });
+}
+
+/** Tiny brand mark for top-left header and top of the left spine */
+function BrandMark({ kind, size = 'md' }: { kind: SoftwareCardTheme['brandKind']; size?: 'sm' | 'md' }) {
+  const px = size === 'sm' ? 10 : 14;
+  if (kind === 'microsoft') {
+    return (
+      <svg width={px} height={px} viewBox="0 0 24 24" className="shrink-0">
+        <rect x="1" y="1" width="10" height="10" fill="#f25022" />
+        <rect x="13" y="1" width="10" height="10" fill="#7fba00" />
+        <rect x="1" y="13" width="10" height="10" fill="#00a4ef" />
+        <rect x="13" y="13" width="10" height="10" fill="#ffb900" />
+      </svg>
+    );
+  }
+  if (kind === 'quickheal') {
+    return (
+      <svg width={px} height={px} viewBox="0 0 24 24" className="shrink-0">
+        <path d="M12 2L4 5v6c0 5.1 3.4 9.7 8 11 4.6-1.3 8-5.9 8-11V5l-8-3z" fill="#ea580c" />
+        <path d="M10.8 14.8l-2.5-2.5 1.2-1.2 1.3 1.3 3.7-3.7 1.2 1.2-4.9 4.9z" fill="#fff" />
+      </svg>
+    );
+  }
+  if (kind === 'k7') {
+    return (
+      <svg width={px} height={px} viewBox="0 0 24 24" className="shrink-0">
+        <rect x="2" y="2" width="20" height="20" rx="4" fill="#dc2626" />
+        <text x="12" y="16" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="900" fontFamily="sans-serif">K7</text>
+      </svg>
+    );
+  }
+  if (kind === 'guardian') {
+    return (
+      <svg width={px} height={px} viewBox="0 0 24 24" className="shrink-0">
+        <path d="M12 2L4 5v6c0 5.1 3.4 9.7 8 11 4.6-1.3 8-5.9 8-11V5l-8-3z" fill="#1d4ed8" />
+        <circle cx="12" cy="12" r="4" fill="#f59e0b" />
+      </svg>
+    );
+  }
+  if (kind === 'netprotector') {
+    return (
+      <svg width={px} height={px} viewBox="0 0 24 24" className="shrink-0">
+        <rect x="2" y="2" width="20" height="20" rx="5" fill="#0284c7" />
+        <text x="12" y="15.5" textAnchor="middle" fill="#fff" fontSize="8.5" fontWeight="900" fontFamily="sans-serif">NP</text>
+      </svg>
+    );
+  }
+  if (kind === 'kaspersky') {
+    return (
+      <svg width={px} height={px} viewBox="0 0 24 24" className="shrink-0">
+        <path d="M12 2L4 6.5v11L12 22l8-4.5v-11L12 2z" fill="#009688" />
+        <text x="12" y="15.5" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="900" fontFamily="sans-serif">k</text>
+      </svg>
+    );
+  }
+  if (kind === 'eset') {
+    return (
+      <svg width={px} height={px} viewBox="0 0 24 24" className="shrink-0">
+        <rect x="2" y="2" width="20" height="20" rx="5" fill="#0891b2" />
+        <text x="12" y="15.5" textAnchor="middle" fill="#fff" fontSize="8.5" fontWeight="900" fontFamily="sans-serif">ES</text>
+      </svg>
+    );
+  }
+  if (kind === 'mcafee') {
+    return (
+      <svg width={px} height={px} viewBox="0 0 24 24" className="shrink-0">
+        <path d="M4 3l8 4 8-4v13l-8 5-8-5V3z" fill="#c01818" />
+        <text x="12" y="15" textAnchor="middle" fill="#fff" fontSize="9.5" fontWeight="900" fontFamily="sans-serif">M</text>
+      </svg>
+    );
+  }
   return (
-    <span
-      className="w-[12px] h-[12px] rounded-full flex items-center justify-center shrink-0 shadow-xs"
-      style={{ background: bg }}
-    >
-      {type === 'mail' && <Mail className={cls} />}
-      {type === 'infinity' && <InfinityIcon className={cls} />}
-      {type === 'shield' && <ShieldCheck className={cls} />}
-      {type === 'zap' && <Zap className={cls} />}
-    </span>
+    <svg width={px} height={px} viewBox="0 0 24 24" className="shrink-0">
+      <rect x="2" y="2" width="20" height="20" rx="5" fill="#2563eb" />
+      <text x="12" y="16" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="900" fontFamily="sans-serif">V</text>
+    </svg>
+  );
+}
+
+/** Crisp mini app tile icon matching Word/Excel/PowerPoint/Outlook/OneNote style */
+function MiniAppIcon({ app }: { app: BoxAppItem }) {
+  return (
+    <div className="flex items-center gap-[5px] min-w-0">
+      <span
+        className="relative w-[14px] h-[14px] rounded-[3px] flex items-center justify-center shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.2)] overflow-hidden"
+        style={{ background: app.bg }}
+      >
+        <span
+          className="absolute right-0 top-0 bottom-0 w-[45%] opacity-55"
+          style={{ background: app.accent || 'rgba(255,255,255,0.35)' }}
+        />
+        <span className="relative z-10 text-[6px] font-black text-white leading-none tracking-tight">
+          {app.code}
+        </span>
+      </span>
+      <span className="text-[7px] font-semibold text-[#262626] truncate leading-none">
+        {app.label}
+      </span>
+    </div>
   );
 }
 
 /**
- * Crisp 3D stacked software emblem modeled after the glossy green "P" tile stack
- * in the attached Project 2024 reference box.
+ * Large vibrant 3D hero emblem on the bottom-right of each white retail box,
+ * modeled after the iconic 3D orange-magenta Office ribbon in the reference image.
  */
-function BrandStackedEmblem({
+function HeroBrandEmblem({
   kind,
-  primary,
+  accent,
   secondary,
   deep,
 }: {
-  kind: SoftwareCardTheme['iconKind'];
-  primary: string;
+  kind: SoftwareCardTheme['heroKind'];
+  accent: string;
   secondary: string;
   deep: string;
 }) {
-  const gradMain = `linear-gradient(145deg, ${secondary} 0%, ${primary} 55%, ${deep} 100%)`;
-  const gradBack = `linear-gradient(145deg, ${primary} 0%, ${deep} 100%)`;
-
-  // Stacked geometric tile icons (Project P, Visio V, Office O, VS, QH, K7, G, Mac, Utility)
-  const letterMap: Partial<Record<SoftwareCardTheme['iconKind'], string>> = {
-    project: 'P',
-    visio: 'V',
-    office: 'O',
-    vs: 'VS',
-    qh: 'QH',
-    k7: 'K7',
-    guardian: 'G',
-    mac: 'Mac',
-    renewal: 'RM',
-    rma: 'R',
-    quote: 'SQ',
-  };
-
-  if (kind === 'windows') {
+  if (kind === 'office') {
     return (
-      <div className="relative w-[56px] h-[48px] flex items-center justify-center drop-shadow-[0_6px_10px_rgba(0,0,0,0.22)]">
-        <div
-          className="absolute right-0.5 top-0 w-[34px] h-[42px] rounded-[6px] opacity-40"
-          style={{ background: gradBack }}
-        />
-        <div
-          className="relative grid grid-cols-2 gap-[3px] w-[42px] h-[42px] p-[5px] rounded-[7px] shadow-md"
-          style={{
-            background: gradMain,
-            transform: 'perspective(160px) rotateY(10deg)',
-          }}
-        >
-          <span className="bg-white/95 rounded-[1.5px]" />
-          <span className="bg-white/95 rounded-[1.5px]" />
-          <span className="bg-white/95 rounded-[1.5px]" />
-          <span className="bg-white/95 rounded-[1.5px]" />
-        </div>
-      </div>
+      <svg viewBox="0 0 120 120" className="w-[74px] h-[74px] sm:w-[82px] sm:h-[82px] drop-shadow-[0_8px_12px_rgba(234,88,12,0.28)]">
+        <defs>
+          <linearGradient id="offRight" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#ff5f1f" />
+            <stop offset="55%" stopColor="#ff3b00" />
+            <stop offset="100%" stopColor="#d91e36" />
+          </linearGradient>
+          <linearGradient id="offLeft" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#c81e6a" />
+            <stop offset="50%" stopColor="#e81d62" />
+            <stop offset="100%" stopColor="#ff4d2e" />
+          </linearGradient>
+          <linearGradient id="offTop" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#dc2626" />
+            <stop offset="100%" stopColor="#ff7a00" />
+          </linearGradient>
+        </defs>
+        {/* Top angled bar */}
+        <path d="M18 33 L76 11 L98 21 L42 44 Z" fill="url(#offTop)" />
+        {/* Left vertical leg */}
+        <path d="M18 33 L36 39 L36 82 L18 75 Z" fill="url(#offLeft)" />
+        {/* Bottom sweeping lip */}
+        <path d="M18 89 L76 109 L98 99 L42 80 Z" fill="#dc2626" />
+        {/* Front tall right ribbon */}
+        <path d="M74 11 L102 22 C106 24 108 28 108 32 L108 88 C108 93 105 97 100 99 L74 109 L74 22 Z" fill="url(#offRight)" />
+        {/* Inner dark shadow fold */}
+        <path d="M74 22 L74 96 L42 84 L42 35 Z" fill="#ffffff" opacity="0.06" />
+        {/* Bright glossy left highlight on right pillar */}
+        <path d="M74 11 L82 14 L82 106 L74 109 Z" fill="#fff" opacity="0.18" />
+      </svg>
     );
   }
 
   if (kind === 'm365') {
     return (
-      <div className="relative w-[56px] h-[48px] flex items-center justify-center drop-shadow-[0_6px_10px_rgba(0,0,0,0.22)]">
-        <div
-          className="w-[44px] h-[44px] rounded-2xl flex items-center justify-center shadow-md"
-          style={{ background: gradMain }}
-        >
-          <div className="w-[28px] h-[28px] rounded-full border-[5px] border-white/95 flex items-center justify-center shadow-inner">
-            <span className="text-[7px] font-black text-white leading-none">365</span>
-          </div>
-        </div>
-      </div>
+      <svg viewBox="0 0 120 120" className="w-[74px] h-[74px] sm:w-[82px] sm:h-[82px] drop-shadow-[0_8px_12px_rgba(92,45,145,0.28)]">
+        <defs>
+          <linearGradient id="m365a" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#6b5ce7" />
+            <stop offset="100%" stopColor="#2563eb" />
+          </linearGradient>
+          <linearGradient id="m365b" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#06b6d4" />
+            <stop offset="100%" stopColor="#3b82f6" />
+          </linearGradient>
+          <linearGradient id="m365c" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ec4899" />
+            <stop offset="100%" stopColor="#7c3aed" />
+          </linearGradient>
+        </defs>
+        <path d="M60 12 C86 12 106 30 106 58 L78 58 C78 46 70 38 60 38 C49 38 40 46 40 58 C40 68 47 75 56 77 L56 105 C30 102 14 82 14 58 C14 31 35 12 60 12 Z" fill="url(#m365a)" />
+        <path d="M106 58 C106 86 85 106 56 106 L56 78 C69 78 78 70 78 58 Z" fill="url(#m365b)" />
+        <path d="M60 12 C42 12 28 21 20 35 L45 45 C49 40 54 38 60 38 Z" fill="url(#m365c)" opacity="0.92" />
+      </svg>
     );
   }
 
-  if (kind === 'server') {
+  if (kind === 'win11' || kind === 'server25') {
     return (
-      <div className="relative w-[56px] h-[48px] flex items-center justify-center drop-shadow-[0_6px_10px_rgba(0,0,0,0.22)]">
-        <div
-          className="w-[44px] h-[42px] rounded-[7px] p-[6px] flex flex-col justify-between shadow-md"
-          style={{
-            background: gradMain,
-            transform: 'perspective(160px) rotateY(10deg)',
-          }}
-        >
-          {[0, 1, 2].map((idx) => (
-            <div
-              key={idx}
-              className="h-[7px] rounded-[2px] bg-white/95 flex items-center justify-between px-1"
-            >
-              <span className="w-[14px] h-[2px] rounded-full bg-slate-400/70" />
-              <span
-                className="w-[4px] h-[4px] rounded-full"
-                style={{ background: idx === 0 ? '#22c55e' : secondary }}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
+      <svg viewBox="0 0 120 120" className="w-[70px] h-[70px] sm:w-[78px] sm:h-[78px] drop-shadow-[0_8px_12px_rgba(0,103,184,0.28)]">
+        <defs>
+          <linearGradient id="win11g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={secondary} />
+            <stop offset="100%" stopColor={accent} />
+          </linearGradient>
+        </defs>
+        <rect x="14" y="14" width="43" height="43" rx="3" fill="url(#win11g)" />
+        <rect x="63" y="14" width="43" height="43" rx="3" fill={accent} />
+        <rect x="14" y="63" width="43" height="43" rx="3" fill={accent} />
+        <rect x="63" y="63" width="43" height="43" rx="3" fill={deep} />
+      </svg>
     );
   }
 
-  const label = letterMap[kind] || 'P';
-  const fontSize = label.length >= 3 ? 'text-[12px]' : label.length === 2 ? 'text-[15px]' : 'text-[22px]';
+  if (kind === 'win10' || kind === 'server22') {
+    return (
+      <svg viewBox="0 0 120 120" className="w-[70px] h-[70px] sm:w-[78px] sm:h-[78px] drop-shadow-[0_8px_12px_rgba(2,132,199,0.28)]">
+        <defs>
+          <linearGradient id="win10g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={secondary} />
+            <stop offset="100%" stopColor={accent} />
+          </linearGradient>
+        </defs>
+        <path d="M16 29 L55 23 L55 57 L16 57 Z" fill="url(#win10g)" />
+        <path d="M61 22 L106 15 L106 57 L61 57 Z" fill={accent} />
+        <path d="M16 63 L55 63 L55 97 L16 91 Z" fill={accent} />
+        <path d="M61 63 L106 63 L106 105 L61 98 Z" fill={deep} />
+      </svg>
+    );
+  }
 
+  if (kind === 'project' || kind === 'visio') {
+    const letter = kind === 'project' ? 'P' : 'V';
+    return (
+      <svg viewBox="0 0 120 120" className="w-[72px] h-[72px] sm:w-[80px] sm:h-[80px] drop-shadow-[0_8px_12px_rgba(15,23,42,0.24)]">
+        <rect x="46" y="16" width="58" height="32" rx="6" fill={secondary} opacity="0.92" />
+        <rect x="42" y="46" width="62" height="30" rx="6" fill={accent} />
+        <rect x="34" y="72" width="58" height="32" rx="6" fill={deep} />
+        <rect x="14" y="34" width="56" height="56" rx="10" fill={accent} stroke="#fff" strokeWidth="2.5" />
+        <text x="42" y="74" textAnchor="middle" fill="#fff" fontSize="34" fontWeight="900" fontFamily="sans-serif">
+          {letter}
+        </text>
+      </svg>
+    );
+  }
+
+  if (kind === 'vs') {
+    return (
+      <svg viewBox="0 0 120 120" className="w-[72px] h-[72px] sm:w-[80px] sm:h-[80px] drop-shadow-[0_8px_12px_rgba(104,33,122,0.28)]">
+        <path d="M88 16 L106 24 L106 96 L88 104 L42 66 L22 82 L14 77 L14 43 L22 38 L42 54 Z" fill={accent} />
+        <path d="M88 16 L88 104 L42 60 Z" fill={deep} opacity="0.55" />
+        <path d="M88 38 L88 82 L58 60 Z" fill="#f8fafc" />
+      </svg>
+    );
+  }
+
+  if (kind === 'qh' || kind === 'k7' || kind === 'guardian' || kind === 'np' || kind === 'kaspersky' || kind === 'eset' || kind === 'mcafee' || kind === 'af' || kind === 'combo') {
+    const labelMap: Record<string, string> = {
+      qh: 'QH',
+      k7: 'K7',
+      guardian: 'G',
+      np: 'NP',
+      kaspersky: 'K',
+      eset: 'ESET',
+      mcafee: 'M',
+      af: 'AF',
+      combo: '+',
+    };
+    const label = labelMap[kind] || 'V';
+    return (
+      <svg viewBox="0 0 120 120" className="w-[72px] h-[72px] sm:w-[80px] sm:h-[80px] drop-shadow-[0_8px_14px_rgba(15,23,42,0.24)]">
+        <defs>
+          <linearGradient id={`sh_${kind}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={secondary} />
+            <stop offset="55%" stopColor={accent} />
+            <stop offset="100%" stopColor={deep} />
+          </linearGradient>
+        </defs>
+        <path
+          d="M60 10 L102 26 L102 58 C102 82 84 102 60 112 C36 102 18 82 18 58 L18 26 Z"
+          fill={`url(#sh_${kind})`}
+          stroke="#ffffff"
+          strokeWidth="3"
+        />
+        <path
+          d="M60 18 L92 31 L92 56 C92 75 78 92 60 101 L60 18 Z"
+          fill="#ffffff"
+          opacity="0.14"
+        />
+        <text
+          x="60"
+          y="70"
+          textAnchor="middle"
+          fill="#ffffff"
+          fontSize={label.length === 1 ? '42' : '30'}
+          fontWeight="900"
+          fontFamily="sans-serif"
+          letterSpacing="-1"
+        >
+          {label}
+        </text>
+      </svg>
+    );
+  }
+
+  // Business Utility Software 3D glossy emblem
+  const badgeText = kind === 'renewal' ? 'RM' : kind === 'rma' ? 'RMA' : 'SQ';
   return (
-    <div className="relative w-[62px] h-[52px] select-none drop-shadow-[0_6px_10px_rgba(0,0,0,0.24)]">
-      {/* Rear layered glossy tiles matching Project 2024 box emblem */}
-      <div
-        className="absolute right-[2px] top-[2px] w-[30px] h-[16px] rounded-[4px] shadow-xs opacity-90"
-        style={{ background: `linear-gradient(135deg, ${secondary}, ${primary})` }}
-      />
-      <div
-        className="absolute right-[1px] top-[18px] w-[32px] h-[14px] rounded-[4px] shadow-xs"
-        style={{ background: `linear-gradient(135deg, ${primary}, ${deep})` }}
-      />
-      <div
-        className="absolute right-[0px] bottom-[3px] w-[38px] h-[15px] rounded-[4px] shadow-sm"
-        style={{ background: `linear-gradient(135deg, ${secondary}, ${primary})` }}
-      />
-      {/* Front primary letter tile */}
-      <div
-        className={`absolute left-[2px] top-[9px] w-[36px] h-[36px] rounded-[7px] flex items-center justify-center font-black text-white tracking-tighter border border-white/30 shadow-[0_6px_14px_rgba(0,0,0,0.28)] ${fontSize}`}
-        style={{ background: gradMain }}
+    <svg viewBox="0 0 120 120" className="w-[72px] h-[72px] sm:w-[80px] sm:h-[80px] drop-shadow-[0_8px_12px_rgba(15,23,42,0.22)]">
+      <defs>
+        <linearGradient id={`ut_${kind}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={secondary} />
+          <stop offset="100%" stopColor={deep} />
+        </linearGradient>
+      </defs>
+      <rect x="20" y="18" width="80" height="84" rx="18" fill={`url(#ut_${kind})`} stroke="#ffffff" strokeWidth="2.5" />
+      <rect x="28" y="26" width="64" height="32" rx="10" fill="#ffffff" opacity="0.16" />
+      <text
+        x="60"
+        y="71"
+        textAnchor="middle"
+        fill="#ffffff"
+        fontSize={badgeText.length === 3 ? '24' : '32'}
+        fontWeight="900"
+        fontFamily="sans-serif"
       >
-        <span className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-t-[6px] bg-gradient-to-b from-white/35 to-transparent" />
-        <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)]">{label}</span>
-      </div>
-    </div>
+        {badgeText}
+      </text>
+    </svg>
   );
 }
 
-interface PalettePreset {
-  primaryHex: string;
-  secondaryHex: string;
-  deepHex: string;
-  darkSpineHex: string;
-  accentBrightHex: string;
-  cardBgClass: string;
-  cardBorderClass: string;
-  namePatchClass: string;
-  nameTextClass: string;
-  hoverShadowClass: string;
-  boxShadowColor: string;
-  stageBgClass: string;
-}
-
-const PALETTES: Record<string, PalettePreset> = {
-  green: {
-    primaryHex: '#15803d',
-    secondaryHex: '#4ade80',
-    deepHex: '#064e3b',
-    darkSpineHex: '#071c12',
-    accentBrightHex: '#4ade80',
-    cardBgClass: 'bg-gradient-to-b from-emerald-50 via-[#f2fcf5] to-lime-50/70',
-    cardBorderClass: 'border-emerald-200/90 hover:border-emerald-400',
-    namePatchClass: 'bg-gradient-to-r from-emerald-100 via-lime-50 to-emerald-100 border-emerald-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(21,128,61,0.12)]',
-    nameTextClass: 'text-emerald-950 group-hover:text-emerald-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(21,128,61,0.28)]',
-    boxShadowColor: 'rgba(6,78,59,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-emerald-50/60 via-white to-emerald-100/45',
-  },
-  emerald: {
-    primaryHex: '#16a34a',
-    secondaryHex: '#22c55e',
-    deepHex: '#14532d',
-    darkSpineHex: '#061a10',
-    accentBrightHex: '#86efac',
-    cardBgClass: 'bg-gradient-to-b from-green-50 via-[#f4fdf6] to-emerald-50/80',
-    cardBorderClass: 'border-green-200/90 hover:border-green-400',
-    namePatchClass: 'bg-gradient-to-r from-green-100 via-emerald-50 to-green-100 border-green-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(22,163,74,0.12)]',
-    nameTextClass: 'text-green-950 group-hover:text-green-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(22,163,74,0.28)]',
-    boxShadowColor: 'rgba(20,83,45,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-green-50/60 via-white to-green-100/45',
-  },
-  orange: {
-    primaryHex: '#ea580c',
-    secondaryHex: '#fb923c',
-    deepHex: '#9a3412',
-    darkSpineHex: '#1f0e06',
-    accentBrightHex: '#fdba74',
-    cardBgClass: 'bg-gradient-to-b from-orange-50 via-[#fff7ef] to-amber-50/80',
-    cardBorderClass: 'border-orange-200/90 hover:border-orange-400',
-    namePatchClass: 'bg-gradient-to-r from-orange-100 via-amber-50 to-orange-100 border-orange-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(234,88,12,0.12)]',
-    nameTextClass: 'text-orange-950 group-hover:text-orange-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(234,88,12,0.28)]',
-    boxShadowColor: 'rgba(154,52,18,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-orange-50/60 via-white to-amber-100/45',
-  },
-  amber: {
-    primaryHex: '#d97706',
-    secondaryHex: '#fbbf24',
-    deepHex: '#92400e',
-    darkSpineHex: '#1f1306',
-    accentBrightHex: '#fcd34d',
-    cardBgClass: 'bg-gradient-to-b from-amber-50 via-[#fffbeb] to-orange-50/70',
-    cardBorderClass: 'border-amber-200/90 hover:border-amber-400',
-    namePatchClass: 'bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 border-amber-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(217,119,6,0.12)]',
-    nameTextClass: 'text-amber-950 group-hover:text-amber-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(217,119,6,0.26)]',
-    boxShadowColor: 'rgba(146,64,14,0.38)',
-    stageBgClass: 'bg-gradient-to-b from-amber-50/60 via-white to-amber-100/40',
-  },
-  red: {
-    primaryHex: '#dc2626',
-    secondaryHex: '#f87171',
-    deepHex: '#991b1b',
-    darkSpineHex: '#1f0808',
-    accentBrightHex: '#fca5a5',
-    cardBgClass: 'bg-gradient-to-b from-red-50 via-[#fff5f5] to-orange-50/70',
-    cardBorderClass: 'border-red-200/90 hover:border-red-400',
-    namePatchClass: 'bg-gradient-to-r from-red-100 via-rose-50 to-red-100 border-red-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(220,38,38,0.12)]',
-    nameTextClass: 'text-red-950 group-hover:text-red-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(220,38,38,0.26)]',
-    boxShadowColor: 'rgba(153,27,27,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-red-50/55 via-white to-rose-100/40',
-  },
-  crimson: {
-    primaryHex: '#be123c',
-    secondaryHex: '#fb7185',
-    deepHex: '#881337',
-    darkSpineHex: '#1a0714',
-    accentBrightHex: '#fda4af',
-    cardBgClass: 'bg-gradient-to-b from-rose-50 via-[#fff1f4] to-indigo-50/70',
-    cardBorderClass: 'border-rose-200/90 hover:border-rose-400',
-    namePatchClass: 'bg-gradient-to-r from-rose-100 via-pink-50 to-rose-100 border-rose-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(190,18,60,0.12)]',
-    nameTextClass: 'text-rose-950 group-hover:text-rose-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(190,18,60,0.26)]',
-    boxShadowColor: 'rgba(136,19,55,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-rose-50/55 via-white to-pink-100/40',
-  },
-  blue: {
-    primaryHex: '#1d4ed8',
-    secondaryHex: '#60a5fa',
-    deepHex: '#1e3a8a',
-    darkSpineHex: '#07122b',
-    accentBrightHex: '#60a5fa',
-    cardBgClass: 'bg-gradient-to-b from-blue-50 via-[#f2f7ff] to-sky-50/80',
-    cardBorderClass: 'border-blue-200/90 hover:border-blue-400',
-    namePatchClass: 'bg-gradient-to-r from-blue-100 via-sky-50 to-blue-100 border-blue-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(29,78,216,0.12)]',
-    nameTextClass: 'text-blue-950 group-hover:text-blue-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(29,78,216,0.28)]',
-    boxShadowColor: 'rgba(30,58,138,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-blue-50/60 via-white to-sky-100/45',
-  },
-  sky: {
-    primaryHex: '#0284c7',
-    secondaryHex: '#38bdf8',
-    deepHex: '#075985',
-    darkSpineHex: '#061726',
-    accentBrightHex: '#38bdf8',
-    cardBgClass: 'bg-gradient-to-b from-sky-50 via-[#f0f9ff] to-cyan-50/80',
-    cardBorderClass: 'border-sky-200/90 hover:border-sky-400',
-    namePatchClass: 'bg-gradient-to-r from-sky-100 via-cyan-50 to-sky-100 border-sky-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(2,132,199,0.12)]',
-    nameTextClass: 'text-sky-950 group-hover:text-sky-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(2,132,199,0.28)]',
-    boxShadowColor: 'rgba(7,89,133,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-sky-50/60 via-white to-cyan-100/45',
-  },
-  indigo: {
-    primaryHex: '#4338ca',
-    secondaryHex: '#818cf8',
-    deepHex: '#312e81',
-    darkSpineHex: '#0d0c26',
-    accentBrightHex: '#a5b4fc',
-    cardBgClass: 'bg-gradient-to-b from-indigo-50 via-[#f4f5ff] to-blue-50/80',
-    cardBorderClass: 'border-indigo-200/90 hover:border-indigo-400',
-    namePatchClass: 'bg-gradient-to-r from-indigo-100 via-violet-50 to-indigo-100 border-indigo-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(67,56,202,0.12)]',
-    nameTextClass: 'text-indigo-950 group-hover:text-indigo-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(67,56,202,0.28)]',
-    boxShadowColor: 'rgba(49,46,129,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-indigo-50/60 via-white to-blue-100/45',
-  },
-  purple: {
-    primaryHex: '#6d28d9',
-    secondaryHex: '#c084fc',
-    deepHex: '#4c1d95',
-    darkSpineHex: '#170a2b',
-    accentBrightHex: '#d8b4fe',
-    cardBgClass: 'bg-gradient-to-b from-purple-50 via-[#f9f5ff] to-fuchsia-50/75',
-    cardBorderClass: 'border-purple-200/90 hover:border-purple-400',
-    namePatchClass: 'bg-gradient-to-r from-purple-100 via-fuchsia-50 to-purple-100 border-purple-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(109,40,217,0.12)]',
-    nameTextClass: 'text-purple-950 group-hover:text-purple-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(109,40,217,0.28)]',
-    boxShadowColor: 'rgba(76,29,149,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-purple-50/60 via-white to-fuchsia-100/40',
-  },
-  magenta: {
-    primaryHex: '#be185d',
-    secondaryHex: '#f472b6',
-    deepHex: '#701a75',
-    darkSpineHex: '#21071b',
-    accentBrightHex: '#f9a8d4',
-    cardBgClass: 'bg-gradient-to-b from-pink-50 via-[#fdf2f8] to-purple-50/75',
-    cardBorderClass: 'border-pink-200/90 hover:border-pink-400',
-    namePatchClass: 'bg-gradient-to-r from-pink-100 via-rose-50 to-pink-100 border-pink-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(190,24,93,0.12)]',
-    nameTextClass: 'text-pink-950 group-hover:text-pink-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(190,24,93,0.28)]',
-    boxShadowColor: 'rgba(112,26,117,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-pink-50/60 via-white to-purple-100/40',
-  },
-  teal: {
-    primaryHex: '#0f766e',
-    secondaryHex: '#2dd4bf',
-    deepHex: '#115e59',
-    darkSpineHex: '#061c1b',
-    accentBrightHex: '#5eead4',
-    cardBgClass: 'bg-gradient-to-b from-teal-50 via-[#f0fdfa] to-cyan-50/75',
-    cardBorderClass: 'border-teal-200/90 hover:border-teal-400',
-    namePatchClass: 'bg-gradient-to-r from-teal-100 via-cyan-50 to-teal-100 border-teal-300/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_3px_10px_rgba(15,118,110,0.12)]',
-    nameTextClass: 'text-teal-950 group-hover:text-teal-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(15,118,110,0.28)]',
-    boxShadowColor: 'rgba(17,94,89,0.40)',
-    stageBgClass: 'bg-gradient-to-b from-teal-50/60 via-white to-cyan-100/45',
-  },
-  slate: {
-    primaryHex: '#334155',
-    secondaryHex: '#94a3b8',
-    deepHex: '#0f172a',
-    darkSpineHex: '#090e1a',
-    accentBrightHex: '#cbd5e1',
-    cardBgClass: 'bg-gradient-to-b from-slate-100 via-[#f8fafc] to-blue-50/60',
-    cardBorderClass: 'border-slate-300/90 hover:border-slate-400',
-    namePatchClass: 'bg-gradient-to-r from-slate-100 via-white to-slate-100 border-slate-300/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_3px_10px_rgba(15,23,42,0.10)]',
-    nameTextClass: 'text-slate-900 group-hover:text-blue-700',
-    hoverShadowClass: 'hover:shadow-[0_24px_48px_-12px_rgba(15,23,42,0.24)]',
-    boxShadowColor: 'rgba(15,23,42,0.38)',
-    stageBgClass: 'bg-gradient-to-b from-slate-100/60 via-white to-slate-200/45',
-  },
-};
-
-function makeBox(
-  paletteKey: keyof typeof PALETTES,
-  config: Omit<SoftwareCardTheme, keyof PalettePreset>
-): SoftwareCardTheme {
-  return {
-    ...PALETTES[paletteKey],
-    ...config,
-  };
-}
-
-export function getSoftwareCardTheme(product: Product): SoftwareCardTheme {
-  const n = (product.name || '').toLowerCase();
-
-  // 1. QUICK HEAL (5 distinct editions)
-  if (n.includes('quick heal')) {
-    if (n.includes('total security')) {
-      return makeBox('green', {
-        titleLine1: 'Quick Heal',
-        titleLine2: 'Total',
-        pillText: 'Total Security Suite',
-        validityText: 'Genuine License',
-        tagline: 'Scan. Shield. Bank Safely.',
-        topCornerBadge: 'COMPLETE SECURITY',
-        spineName: 'Quick Heal',
-        spineVersion: 'Total',
-        spinePill: 'TOTAL SECURITY KEY',
-        spineValidity: 'GENUINE LICENSE',
-        spineBottomUnit: '1 PC',
-        spineBottomSub: 'SECURITY',
-        features: [
-          { label: 'Anti-Ransomware', sub: 'Real-time file shield', icon: 'shield' },
-          { label: 'Safe Banking', sub: 'Protected transactions', icon: 'zap' },
-          { label: 'Instant Key', sub: 'Via email delivery', icon: 'mail' },
-          { label: 'Light & Fast', sub: 'Zero PC slowdown', icon: 'infinity' },
-        ],
-        included: [
-          'Quick Heal Total Security',
-          'Genuine Product Key',
-          'Web & Privacy Guard',
-          'Instant Digital Delivery',
-        ],
-        slogan: 'STAY PROTECTED • BANK SAFE • BROWSE FREE',
-        iconKind: 'qh',
-      });
-    }
-    if (n.includes('pro') && n.includes('3 years')) {
-      return makeBox('orange', {
-        titleLine1: 'Quick Heal',
-        titleLine2: 'Pro 3Y',
-        pillText: '1 User • 3 Years Key',
-        validityText: '3 Years Validity',
-        tagline: 'Defend. Speed Up. Stay Safe.',
-        topCornerBadge: '3 YEARS PACK',
-        spineName: 'Quick Heal',
-        spineVersion: 'Pro 3Y',
-        spinePill: '1 USER • 3 YEARS',
-        spineValidity: '3 YEARS VALIDITY',
-        spineBottomUnit: '1 PC',
-        spineBottomSub: '3 YEARS',
-        features: [
-          { label: '3-Year Shield', sub: '36 months coverage', icon: 'infinity' },
-          { label: 'Malware Block', sub: 'Live threat defense', icon: 'shield' },
-          { label: 'Fast Setup', sub: 'Instant key email', icon: 'mail' },
-          { label: 'Web Security', sub: 'Phishing protection', icon: 'zap' },
-        ],
-        included: [
-          'Quick Heal Antivirus Pro',
-          '1 User • 3 Years Validity',
-          'Official Digital License',
-          'Instant Email Delivery',
-        ],
-        slogan: '3 YEARS SHIELD • ZERO WORRIES • GENUINE KEY',
-        iconKind: 'qh',
-      });
-    }
-    const is3U = n.includes('3 users');
-    const is2U = n.includes('2 users');
-    const users = is3U ? '3 Users' : is2U ? '2 Users' : '1 User';
-    const shortU = is3U ? '3 PCs' : is2U ? '2 PCs' : '1 PC';
-    return makeBox(is3U ? 'red' : is2U ? 'amber' : 'orange', {
-      titleLine1: 'Quick Heal',
-      titleLine2: is3U ? 'IS 3U' : is2U ? 'IS 2U' : 'IS 1U',
-      pillText: `${users} • 1 Year Key`,
-      validityText: '1 Year Validity',
-      tagline: 'Browse. Shop. Bank with Ease.',
-      topCornerBadge: `${shortU.toUpperCase()} • 1 YEAR`,
-      spineName: 'Quick Heal',
-      spineVersion: is3U ? 'IS 3U' : is2U ? 'IS 2U' : 'IS 1U',
-      spinePill: `${users.toUpperCase()} • 1 YEAR`,
-      spineValidity: '1 YEAR VALIDITY',
-      spineBottomUnit: shortU.toUpperCase(),
-      spineBottomSub: '1 YEAR',
-      features: [
-        { label: `${users} Pack`, sub: `Covers ${shortU} safely`, icon: 'shield' },
-        { label: 'Safe Banking', sub: 'Secure online pay', icon: 'zap' },
-        { label: '1 Year Plan', sub: 'Auto threat updates', icon: 'infinity' },
-        { label: 'Quick Email', sub: 'Instant key delivery', icon: 'mail' },
-      ],
-      included: [
-        'Quick Heal Internet Sec.',
-        `${users} • 1 Year Key`,
-        'Browsing & Email Guard',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'SAFE BROWSING • SMART SECURITY • FAST PC',
-      iconKind: 'qh',
-    });
-  }
-
-  // 2. K7 TOTAL SECURITY
-  if (n.includes('k7')) {
-    return makeBox('crimson', {
-      titleLine1: 'K7 Total',
-      titleLine2: '10U • 3Y',
-      pillText: '10 Users • 3 Years Key',
-      validityText: '3 Years Validity',
-      tagline: 'Heavy Defense. Zero Slowdown.',
-      topCornerBadge: '10 PCS • 3 YEARS',
-      spineName: 'K7 Total',
-      spineVersion: '10U 3Y',
-      spinePill: '10 USERS • 3 YEARS',
-      spineValidity: '3 YEARS VALIDITY',
-      spineBottomUnit: '10 PCs',
-      spineBottomSub: '3 YEARS',
-      features: [
-        { label: '10 Devices', sub: 'Office & family pack', icon: 'shield' },
-        { label: '3 Years Plan', sub: '36 months validity', icon: 'infinity' },
-        { label: 'Fast Scanner', sub: 'Ultra-light engine', icon: 'zap' },
-        { label: 'Email Key', sub: 'Instant license code', icon: 'mail' },
-      ],
-      included: [
-        'K7 Total Security Full',
-        '10 Users • 3 Years Key',
-        'USB & Ransomware Guard',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'PROTECT 10 PCS • 3 YEARS • TOTAL DEFENSE',
-      iconKind: 'k7',
-    });
-  }
-
-  // 3. GUARDIAN (2 editions)
-  if (n.includes('guardian')) {
-    const isNet = n.includes('net secure');
-    return makeBox(isNet ? 'teal' : 'sky', {
-      titleLine1: 'Guardian',
-      titleLine2: isNet ? 'Net Sec' : 'IS 1Y',
-      pillText: '1 User • 1 Year Key',
-      validityText: '1 Year Validity',
-      tagline: 'Detect. Block. Browse Clean.',
-      topCornerBadge: '1 USER • 1 YEAR',
-      spineName: 'Guardian',
-      spineVersion: isNet ? 'NetSec' : 'IS 1Y',
-      spinePill: '1 USER • 1 YEAR KEY',
-      spineValidity: '1 YEAR VALIDITY',
-      spineBottomUnit: '1 PC',
-      spineBottomSub: '1 YEAR',
-      features: [
-        { label: 'Live Shield', sub: 'Virus & spyware block', icon: 'shield' },
-        { label: '1 Year Valid', sub: 'Daily definition sync', icon: 'infinity' },
-        { label: 'Instant Key', sub: 'Fast email delivery', icon: 'mail' },
-        { label: 'Quick Setup', sub: 'Easy 2-min install', icon: 'zap' },
-      ],
-      included: [
-        isNet ? 'Guardian Net Secure' : 'Guardian Internet Sec.',
-        '1 User • 1 Year License',
-        'Safe Web & Email Shield',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'CLEAN PC • SMART SHIELD • TRUSTED PROTECTION',
-      iconKind: 'guardian',
-    });
-  }
-
-  // 4. WINDOWS SERVER (check BEFORE generic 'windows')
-  if (n.includes('server')) {
-    const is2025 = n.includes('2025');
-    return makeBox(is2025 ? 'indigo' : 'teal', {
-      titleLine1: 'Server',
-      titleLine2: is2025 ? '2025' : '2022',
-      pillText: 'Standard Lifetime Key',
-      validityText: 'Lifetime Validity',
-      tagline: 'Scale. Secure. Run Enterprise.',
-      topCornerBadge: 'STANDARD EDITION',
-      spineName: 'Win Server',
-      spineVersion: is2025 ? '2025' : '2022',
-      spinePill: 'STANDARD LIFETIME KEY',
-      spineValidity: 'LIFETIME VALIDITY',
-      spineBottomUnit: 'SRV',
-      spineBottomSub: 'STANDARD',
-      features: [
-        { label: 'Standard OS', sub: 'Commercial grade key', icon: 'shield' },
-        { label: 'Lifetime Use', sub: 'No annual renewal', icon: 'infinity' },
-        { label: 'Email Delivery', sub: 'Key sent instantly', icon: 'mail' },
-        { label: 'Ready Setup', sub: 'Clean ISO activation', icon: 'zap' },
-      ],
-      included: [
-        `Windows Server ${is2025 ? '2025' : '2022'} Std`,
-        'Genuine Product Key',
-        'Lifetime Validity',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'ENTERPRISE POWER • ALWAYS ON • FULL CONTROL',
-      iconKind: 'server',
-    });
-  }
-
-  // 5. MICROSOFT PROJECT (2019 & 2021 — matches the attached green reference box!)
-  if (n.includes('project')) {
-    const year = n.includes('2021') ? '2021' : '2019';
-    return makeBox(year === '2021' ? 'emerald' : 'green', {
-      titleLine1: 'Project',
-      titleLine2: year,
-      pillText: 'Professional License Key',
-      validityText: 'Lifetime Validity',
-      tagline: 'Plan. Manage. Deliver with Ease.',
-      topCornerBadge: 'PRO LICENSE KEY',
-      spineName: 'Project',
-      spineVersion: year,
-      spinePill: 'PROFESSIONAL KEY',
-      spineValidity: 'LIFETIME VALIDITY',
-      spineBottomUnit: '1 PC',
-      spineBottomSub: 'ACTIVATION',
-      features: [
-        { label: 'Pro Edition', sub: 'Full Gantt & timelines', icon: 'zap' },
-        { label: 'Lifetime Valid', sub: 'Use forever, no expiry', icon: 'infinity' },
-        { label: '1-Time Active', sub: 'Genuine license key', icon: 'shield' },
-        { label: 'Fast Setup', sub: 'Step-by-step guide', icon: 'mail' },
-      ],
-      included: [
-        `Project ${year} Full Version`,
-        'Professional License Key',
-        'Lifetime Validity',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'UNLOCK PRODUCTIVITY • PLAN SMART • DELIVER SUCCESS',
-      iconKind: 'project',
-    });
-  }
-
-  // 6. MICROSOFT VISIO (2019 & 2021)
-  if (n.includes('visio')) {
-    const year = n.includes('2021') ? '2021' : '2019';
-    return makeBox(year === '2021' ? 'blue' : 'sky', {
-      titleLine1: 'Visio',
-      titleLine2: year,
-      pillText: 'Professional License Key',
-      validityText: 'Lifetime Validity',
-      tagline: 'Design. Diagram. Simplify Flow.',
-      topCornerBadge: 'PRO DIAGRAMMING',
-      spineName: 'Visio',
-      spineVersion: year,
-      spinePill: 'PROFESSIONAL KEY',
-      spineValidity: 'LIFETIME VALIDITY',
-      spineBottomUnit: '1 PC',
-      spineBottomSub: 'ACTIVATION',
-      features: [
-        { label: 'Pro Templates', sub: 'Flowcharts & CAD maps', icon: 'zap' },
-        { label: 'Lifetime Valid', sub: 'One-time purchase', icon: 'infinity' },
-        { label: 'Genuine Key', sub: 'Verified activation', icon: 'shield' },
-        { label: 'Email Delivery', sub: 'Instant key dispatch', icon: 'mail' },
-      ],
-      included: [
-        `Visio Pro ${year} Full`,
-        'Genuine License Key',
-        'Lifetime Validity',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'VISUALIZE IDEAS • DIAGRAM FAST • BUILD SMARTER',
-      iconKind: 'visio',
-    });
-  }
-
-  // 7. VISUAL STUDIO 2019 PRO
-  if (n.includes('visual studio')) {
-    return makeBox('purple', {
-      titleLine1: 'Visual Studio',
-      titleLine2: '2019',
-      pillText: 'Professional IDE Key',
-      validityText: 'Lifetime Validity',
-      tagline: 'Code. Debug. Ship Faster.',
-      topCornerBadge: 'DEVELOPER PRO',
-      spineName: 'Vis. Studio',
-      spineVersion: '2019',
-      spinePill: 'PRO DEVELOPER KEY',
-      spineValidity: 'LIFETIME VALIDITY',
-      spineBottomUnit: '1 PC',
-      spineBottomSub: 'PRO IDE',
-      features: [
-        { label: 'Pro IDE Suite', sub: '.NET, C++ & Web apps', icon: 'zap' },
-        { label: 'Lifetime Valid', sub: 'No monthly billing', icon: 'infinity' },
-        { label: 'Genuine Key', sub: 'Official activation', icon: 'shield' },
-        { label: 'Instant Mail', sub: 'Delivered in minutes', icon: 'mail' },
-      ],
-      included: [
-        'Visual Studio 2019 Pro',
-        'Genuine Developer Key',
-        'Lifetime Validity',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'CODE SMARTER • DEBUG FASTER • SHIP WITH POWER',
-      iconKind: 'vs',
-    });
-  }
-
-  // 8. OFFICE & MICROSOFT 365 (7 distinct editions — checked BEFORE generic 'windows')
-  if (n.includes('office') || n.includes('365')) {
-    if (n.includes('365')) {
-      return makeBox('purple', {
-        titleLine1: 'Office',
-        titleLine2: '365',
-        pillText: '5 Devices • 1 Year Plan',
-        validityText: '1 Year Validity',
-        tagline: 'Win. Mac. Android. iPad.',
-        topCornerBadge: '5 DEVICES • 1 YEAR',
-        spineName: 'Office',
-        spineVersion: '365',
-        spinePill: '5 DEVICES • 1 YEAR',
-        spineValidity: 'MULTI-PLATFORM',
-        spineBottomUnit: '5 DEV',
-        spineBottomSub: '1 YEAR',
-        features: [
-          { label: '5 Devices', sub: 'PC, Mac & Mobile apps', icon: 'zap' },
-          { label: '1 Year Cloud', sub: 'Updates & full suite', icon: 'infinity' },
-          { label: 'Genuine Plan', sub: 'Secure account setup', icon: 'shield' },
-          { label: 'Email Invite', sub: 'Fast digital setup', icon: 'mail' },
-        ],
-        included: [
-          'Office 365 Full Apps',
-          '5 Devices • 1 Year',
-          'Win / Mac / iPad / Phone',
-          'Instant Digital Delivery',
-        ],
-        slogan: 'WORK ANYWHERE • SYNC FAST • ALL DEVICES',
-        iconKind: 'm365',
-      });
-    }
-    if (n.includes('mac') && !n.includes('2024')) {
-      return makeBox('slate', {
-        titleLine1: 'Office Mac',
-        titleLine2: '2021',
-        pillText: 'Mac Email Bind Key',
-        validityText: 'Lifetime Validity',
-        tagline: 'Home & Business for macOS.',
-        topCornerBadge: 'MAC BIND KEY',
-        spineName: 'Office Mac',
-        spineVersion: '2021',
-        spinePill: 'MAC EMAIL BIND KEY',
-        spineValidity: 'LIFETIME VALIDITY',
-        spineBottomUnit: '1 MAC',
-        spineBottomSub: 'LIFETIME',
-        features: [
-          { label: 'Email Bind', sub: 'Linked to MS account', icon: 'mail' },
-          { label: 'Lifetime Valid', sub: 'One-time macOS key', icon: 'infinity' },
-          { label: 'Native macOS', sub: 'Intel & Apple Silicon', icon: 'shield' },
-          { label: 'Easy Install', sub: 'Official setup guide', icon: 'zap' },
-        ],
-        included: [
-          'Office 2021 H&B (Mac)',
-          'Email Bind License Key',
-          'Lifetime Validity',
-          'Instant Digital Delivery',
-        ],
-        slogan: 'BUILT FOR MAC • BIND FOREVER • WORK PRO',
-        iconKind: 'mac',
-      });
-    }
-    if (n.includes('2024')) {
-      return makeBox('magenta', {
-        titleLine1: 'Office',
-        titleLine2: '2024',
-        pillText: 'Home & Business Key',
-        validityText: 'Win / Mac Lifetime',
-        tagline: 'Create. Present. Excel Daily.',
-        topCornerBadge: '2024 EDITION',
-        spineName: 'Office',
-        spineVersion: '2024',
-        spinePill: 'HOME & BUSINESS 2024',
-        spineValidity: 'LIFETIME VALIDITY',
-        spineBottomUnit: '1 DEV',
-        spineBottomSub: 'WIN / MAC',
-        features: [
-          { label: '2024 Suite', sub: 'Word, Excel, Outlook', icon: 'zap' },
-          { label: 'Lifetime Valid', sub: 'No recurring fee', icon: 'infinity' },
-          { label: 'Win & Mac', sub: '1 device full license', icon: 'shield' },
-          { label: 'Email Key', sub: 'Instant key delivery', icon: 'mail' },
-        ],
-        included: [
-          'Office H&B 2024 Full',
-          '1 Device Win/Mac Key',
-          'Lifetime Validity',
-          'Instant Digital Delivery',
-        ],
-        slogan: 'NEXT-GEN OFFICE • FAST WORK • LIFETIME POWER',
-        iconKind: 'office',
-      });
-    }
-    if (n.includes('2021') && n.includes('bind')) {
-      return makeBox('magenta', {
-        titleLine1: 'Office',
-        titleLine2: '2021',
-        pillText: 'Email Bind License Key',
-        validityText: 'Lifetime Validity',
-        tagline: 'Pro Plus • Reinstall Anytime.',
-        topCornerBadge: 'EMAIL BIND KEY',
-        spineName: 'Office',
-        spineVersion: '2021',
-        spinePill: 'EMAIL BIND LICENSE',
-        spineValidity: 'LIFETIME VALIDITY',
-        spineBottomUnit: '1 PC',
-        spineBottomSub: 'BIND KEY',
-        features: [
-          { label: 'Email Bind', sub: 'Secure MS account key', icon: 'mail' },
-          { label: 'Lifetime Valid', sub: 'Use forever, no expiry', icon: 'infinity' },
-          { label: 'Pro Plus Full', sub: 'Word, Excel, PPT, etc.', icon: 'shield' },
-          { label: 'Easy Setup', sub: 'Instant instructions', icon: 'zap' },
-        ],
-        included: [
-          'Office 2021 Pro Plus',
-          'Email Bind License Key',
-          'Lifetime Validity',
-          'Instant Digital Delivery',
-        ],
-        slogan: 'BIND ONCE • USE FOREVER • FULL PRO PLUS',
-        iconKind: 'office',
-      });
-    }
-    if (n.includes('2021') && n.includes('phone')) {
-      return makeBox('amber', {
-        titleLine1: 'Office',
-        titleLine2: '2021',
-        pillText: 'Phone Activation Key',
-        validityText: 'Lifetime Validity',
-        tagline: 'Pro Plus • Genuine 1 PC Key.',
-        topCornerBadge: 'PHONE ACTIVATION',
-        spineName: 'Office',
-        spineVersion: '2021',
-        spinePill: 'PHONE ACTIVATION KEY',
-        spineValidity: 'LIFETIME VALIDITY',
-        spineBottomUnit: '1 PC',
-        spineBottomSub: 'PHONE KEY',
-        features: [
-          { label: 'Phone Active', sub: 'Guided confirmation ID', icon: 'shield' },
-          { label: 'Lifetime Valid', sub: 'One-time purchase', icon: 'infinity' },
-          { label: 'Full Pro Plus', sub: 'All core Office apps', icon: 'zap' },
-          { label: 'Email Dispatch', sub: 'Instant key delivery', icon: 'mail' },
-        ],
-        included: [
-          'Office 2021 Pro Plus',
-          'Phone Activation Key',
-          'Lifetime Validity',
-          'Instant Digital Delivery',
-        ],
-        slogan: 'COMPLETE SUITE • ONE-TIME PAY • LIFETIME USE',
-        iconKind: 'office',
-      });
-    }
-    const is2021 = n.includes('2021');
-    return makeBox(is2021 ? 'red' : 'orange', {
-      titleLine1: 'Office',
-      titleLine2: is2021 ? '2021' : '2019',
-      pillText: 'Online Activation Key',
-      validityText: 'Lifetime Validity',
-      tagline: 'Pro Plus • Word, Excel, PPT.',
-      topCornerBadge: 'ONLINE ACTIVATION',
-      spineName: 'Office',
-      spineVersion: is2021 ? '2021' : '2019',
-      spinePill: 'ONLINE ACTIVATION KEY',
-      spineValidity: 'LIFETIME VALIDITY',
-      spineBottomUnit: '1 PC',
-      spineBottomSub: 'ONLINE KEY',
-      features: [
-        { label: 'Online Active', sub: 'Direct key activation', icon: 'zap' },
-        { label: 'Lifetime Valid', sub: 'No monthly renewals', icon: 'infinity' },
-        { label: 'Pro Plus Full', sub: 'Complete Office pack', icon: 'shield' },
-        { label: 'Instant Email', sub: 'Key sent right away', icon: 'mail' },
-      ],
-      included: [
-        `Office ${is2021 ? '2021' : '2019'} Pro Plus`,
-        'Online Activation Key',
-        'Lifetime Validity',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'CREATE FAST • WORK SMARTER • PRO PRODUCTIVITY',
-      iconKind: 'office',
-    });
-  }
-
-  // 9. WINDOWS 10 & 11 (4 distinct editions)
-  if (n.includes('windows')) {
-    const is11 = n.includes('11');
-    const isEnt = n.includes('enterprise');
-    const ver = is11 ? '11' : '10';
-    const editionShort = isEnt ? 'Ent' : 'Pro';
-    const editionFull = isEnt ? 'Enterprise OS Key' : 'Retail License Key';
-    const palette: keyof typeof PALETTES = is11
-      ? isEnt
-        ? 'indigo'
-        : 'blue'
-      : isEnt
-      ? 'teal'
-      : 'sky';
-
-    return makeBox(palette, {
-      titleLine1: 'Windows',
-      titleLine2: `${ver} ${editionShort}`,
-      pillText: editionFull,
-      validityText: 'Lifetime Validity',
-      tagline: is11 ? 'Fast. Modern. Ultra-Secure.' : 'Stable. Trusted. Work-Ready.',
-      topCornerBadge: `${isEnt ? 'ENTERPRISE' : 'RETAIL'} KEY`,
-      spineName: 'Windows',
-      spineVersion: `${ver} ${editionShort}`,
-      spinePill: editionFull.toUpperCase(),
-      spineValidity: 'LIFETIME VALIDITY',
-      spineBottomUnit: '1 PC',
-      spineBottomSub: '64-BIT OS',
-      features: [
-        { label: isEnt ? 'Enterprise OS' : 'Pro Features', sub: isEnt ? 'Fleet & policy ready' : 'BitLocker & Remote PC', icon: 'shield' },
-        { label: 'Lifetime Valid', sub: 'No expiry, 1-time pay', icon: 'infinity' },
-        { label: 'Online Active', sub: 'Official MS updates', icon: 'zap' },
-        { label: 'Email Delivery', sub: 'Key sent instantly', icon: 'mail' },
-      ],
-      included: [
-        `Windows ${ver} ${isEnt ? 'Enterprise' : 'Pro'}`,
-        editionFull,
-        'Lifetime Validity',
-        'Instant Digital Delivery',
-      ],
-      slogan: `GENUINE WINDOWS ${ver} • SECURE OS • FULL SPEED`,
-      iconKind: 'windows',
-    });
-  }
-
-  // 10. BUSINESS / UTILITY SOFTWARE (3 distinct editions)
-  if (n.includes('renewal')) {
-    return makeBox('teal', {
-      titleLine1: 'Renewal',
-      titleLine2: 'Manager',
-      pillText: '1 User • 1 Year License',
-      validityText: '1 Year Validity',
-      tagline: 'Track. Alert. Renew on Time.',
-      topCornerBadge: 'BUSINESS UTILITY',
-      spineName: 'Renewal',
-      spineVersion: 'Mgr',
-      spinePill: '1 USER • 1 YEAR PLAN',
-      spineValidity: '1 YEAR VALIDITY',
-      spineBottomUnit: '1 USER',
-      spineBottomSub: '1 YEAR',
-      features: [
-        { label: 'Auto Alerts', sub: 'Never miss renewals', icon: 'zap' },
-        { label: '1 Year Plan', sub: 'Full updates included', icon: 'infinity' },
-        { label: 'Client Tracker', sub: 'AMC & license logs', icon: 'shield' },
-        { label: 'Email Setup', sub: 'Instant activation', icon: 'mail' },
-      ],
-      included: [
-        'Renewal Manager Tool',
-        '1 User • 1 Year Plan',
-        'Reminder Dashboard',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'TRACK SMART • RENEW FAST • ZERO MISSED DEALS',
-      iconKind: 'renewal',
-    });
-  }
-  if (n.includes('replacement')) {
-    return makeBox('indigo', {
-      titleLine1: 'Replace',
-      titleLine2: 'Module',
-      pillText: 'RMA & Warranty Tracker',
-      validityText: '1 Year Validity',
-      tagline: 'Log. Track. Resolve Claims.',
-      topCornerBadge: 'RMA SOFTWARE',
-      spineName: 'Replace',
-      spineVersion: 'RMA',
-      spinePill: '1 USER • 1 YEAR PLAN',
-      spineValidity: '1 YEAR VALIDITY',
-      spineBottomUnit: '1 USER',
-      spineBottomSub: '1 YEAR',
-      features: [
-        { label: 'RMA Tracking', sub: 'Serial & vendor logs', icon: 'shield' },
-        { label: '1 Year Plan', sub: 'Support & updates', icon: 'infinity' },
-        { label: 'Fast Slips', sub: 'Print customer receipts', icon: 'zap' },
-        { label: 'Instant Key', sub: 'Delivered via email', icon: 'mail' },
-      ],
-      included: [
-        'Replacement Module',
-        '1 User • 1 Year Plan',
-        'Warranty Claim Logs',
-        'Instant Digital Delivery',
-      ],
-      slogan: 'MANAGE RMA • SAVE TIME • DELIGHT CUSTOMERS',
-      iconKind: 'rma',
-    });
-  }
-
-  // Smart Quotation / default business tool
-  return makeBox('amber', {
-    titleLine1: 'Smart',
-    titleLine2: 'Quote',
-    pillText: 'GST Quotation Builder',
-    validityText: '1 Year Validity',
-    tagline: 'Quote. Bill. Close Faster.',
-    topCornerBadge: 'GST UTILITY',
-    spineName: 'Smart',
-    spineVersion: 'Quote',
-    spinePill: '1 USER • 1 YEAR PLAN',
-    spineValidity: '1 YEAR VALIDITY',
-    spineBottomUnit: '1 USER',
-    spineBottomSub: '1 YEAR',
-    features: [
-      { label: 'GST Quotes', sub: 'PDF ready estimates', icon: 'zap' },
-      { label: '1 Year Plan', sub: 'Updates & support', icon: 'infinity' },
-      { label: 'Client Book', sub: 'Quick rate catalog', icon: 'shield' },
-      { label: 'Email Setup', sub: 'Instant key delivery', icon: 'mail' },
-    ],
-    included: [
-      'Smart Quotation Tool',
-      '1 User • 1 Year Plan',
-      'Branded PDF Export',
-      'Instant Digital Delivery',
-    ],
-    slogan: 'QUOTE FAST • BILL SMART • GROW BUSINESS',
-    iconKind: 'quote',
-  });
-}
-
 /**
- * Standing 3D Physical Retail Software Box modeled precisely on the
- * attached Project 2024 Email Bind reference image:
- * - Deep dark angled left spine with vertical colored name/version, pill, infinity mark & bottom chip
- * - Crisp white front face with curved brand-color swooshes top-right & bottom
- * - Large black software title + brand-colored version/year
- * - Glossy pill badge, divider validity, short tagline & 3D stacked software icon emblem
- * - Right-column floating white KEY FEATURES card + dark WHAT'S INCLUDED card
- * - Dark 4-item bottom trust bar + colored slogan strip
- * - Realistic 3D perspective angle, glossy bevel edge & soft floor contact shadow
+ * Clean, authentic 3D retail software packing box modeled closely after the linked
+ * Microsoft Office Home & Business 2024 retail box reference.
  */
 export const SoftwareCoverVisual: React.FC<{ product: Product }> = ({ product }) => {
   const t = getSoftwareCardTheme(product);
 
-  const primaryGrad = `linear-gradient(135deg, ${t.primaryHex} 0%, ${t.secondaryHex} 100%)`;
-  const pillGrad = `linear-gradient(90deg, ${t.deepHex} 0%, ${t.primaryHex} 60%, ${t.secondaryHex} 100%)`;
-  const topEdgeGrad = `linear-gradient(90deg, ${t.darkSpineHex} 0%, ${t.primaryHex} 45%, ${t.secondaryHex} 100%)`;
-  const spineBg = `linear-gradient(180deg, #0b1220 0%, ${t.darkSpineHex} 55%, ${t.deepHex} 100%)`;
-
   return (
     <div
       className={`relative w-full h-full overflow-hidden flex items-center justify-center ${t.stageBgClass}`}
-      style={{ perspective: '980px' }}
+      style={{ perspective: '1050px' }}
     >
-      {/* Subtle studio radial glow behind the box */}
+      {/* Clean studio floor contact shadow beneath the upright box */}
       <div
-        className="pointer-events-none absolute inset-x-4 top-5 bottom-8 rounded-full blur-2xl opacity-55 transition-opacity duration-300 group-hover:opacity-80"
-        style={{ background: `radial-gradient(circle, ${t.boxShadowColor} 0%, transparent 72%)` }}
-      />
-
-      {/* Realistic elliptical floor contact shadow */}
-      <div
-        className="pointer-events-none absolute bottom-[14px] left-1/2 -translate-x-1/2 w-[198px] h-[18px] rounded-full blur-[9px] transition-transform duration-300 group-hover:scale-105"
+        className="pointer-events-none absolute bottom-[14px] left-1/2 -translate-x-1/2 w-[198px] h-[16px] rounded-full blur-[10px] opacity-65 transition-transform duration-300 group-hover:scale-105"
         style={{ background: t.boxShadowColor }}
       />
 
-      {/* 3D Standing Retail Box Wrapper */}
-      <div className="relative z-10 flex items-stretch transition-transform duration-300 ease-out [transform:rotateY(10deg)_rotateX(1deg)] group-hover:[transform:rotateY(4deg)_rotateX(0deg)_translateY(-5px)_scale(1.03)]">
-        {/* Thin glossy top edge */}
+      {/* Upright 3D Retail Packing Box */}
+      <div className="relative z-10 flex items-stretch transition-transform duration-300 ease-out [transform:rotateY(10deg)_rotateX(1deg)] group-hover:[transform:rotateY(3deg)_rotateX(0deg)_translateY(-5px)_scale(1.03)]">
+        {/* LEFT LIGHT-GRAY ANGLED SPINE (with dark charcoal top & bottom caps) */}
         <div
-          className="absolute -top-[5px] left-[19px] right-[1px] h-[6px] origin-bottom [transform:skewX(-68deg)] rounded-tl-[2px] opacity-90"
-          style={{ background: topEdgeGrad }}
-        />
-
-        {/* Deep Dark Angled Left 3D Spine */}
-        <div
-          className="relative w-[28px] shrink-0 h-[252px] sm:h-[268px] origin-right [transform:skewY(-9deg)] rounded-l-[3px] border-r border-white/15 flex flex-col items-center justify-between py-2.5 overflow-hidden shadow-[inset_4px_0_10px_rgba(0,0,0,0.45)]"
-          style={{ background: spineBg }}
-        >
-          {/* Spine subtle sheen */}
-          <span className="pointer-events-none absolute inset-y-0 left-0 w-[5px] bg-gradient-to-r from-white/15 to-transparent" />
-
-          {/* Vertical Software Name + Colored Version/Year */}
-          <div className="flex-1 flex items-center justify-center w-full overflow-hidden">
-            <div className="[writing-mode:vertical-rl] rotate-180 flex items-center gap-1 whitespace-nowrap">
-              <span className="text-[11px] font-black tracking-tight text-white">
-                {t.spineName}
-              </span>
-              <span
-                className="text-[11px] font-black tracking-tight"
-                style={{ color: t.accentBrightHex }}
-              >
-                {t.spineVersion}
-              </span>
-            </div>
-          </div>
-
-          {/* Vertical Spine Pill */}
-          <div
-            className="px-[2.5px] py-1.5 rounded-full border border-white/25 my-1"
-            style={{ background: `${t.primaryHex}cc` }}
-          >
-            <span className="[writing-mode:vertical-rl] rotate-180 block text-[5px] font-extrabold tracking-[0.06em] text-white uppercase whitespace-nowrap">
-              {t.spinePill}
-            </span>
-          </div>
-
-          {/* Spine Infinity Validity */}
-          <div className="flex flex-col items-center gap-[1px] my-1">
-            <InfinityIcon className="w-[10px] h-[10px]" style={{ color: t.accentBrightHex }} />
-            <span className="text-[3.8px] font-extrabold text-white/85 uppercase text-center leading-[1.1] px-0.5">
-              {t.spineValidity}
-            </span>
-          </div>
-
-          {/* Bottom Bright Accent Unit Badge (e.g. 1 PC ACTIVATION) */}
-          <div
-            className="w-full py-1 px-0.5 text-center border-t border-white/20"
-            style={{ background: primaryGrad }}
-          >
-            <span className="block text-[7.5px] font-black text-white leading-none">
-              {t.spineBottomUnit}
-            </span>
-            <span className="block text-[3.8px] font-bold text-white/90 uppercase tracking-tight leading-tight mt-[1px]">
-              {t.spineBottomSub}
-            </span>
-          </div>
-        </div>
-
-        {/* MAIN WHITE FRONT COVER (matches Project 2024 Email Bind reference precisely) */}
-        <div
-          className="relative w-[198px] sm:w-[212px] h-[252px] sm:h-[268px] rounded-r-[4px] overflow-hidden bg-gradient-to-br from-[#ffffff] via-[#f8fafc] to-[#eef2f6] border border-slate-200/90 flex flex-col justify-between"
+          className="relative w-[22px] sm:w-[24px] shrink-0 h-[254px] sm:h-[270px] origin-right [transform:skewY(-9deg)] bg-gradient-to-r from-[#dfe2e5] via-[#eceff1] to-[#e4e7ea] border-l border-[#cfd4d8] flex flex-col justify-between overflow-hidden"
           style={{
-            boxShadow: `10px 14px 26px ${t.boxShadowColor}, inset 1px 0 0 rgba(255,255,255,0.95)`,
+            boxShadow: 'inset 3px 0 6px rgba(0,0,0,0.08)',
           }}
         >
-          {/* Subtle dotted geometric tech arc behind left hero */}
-          <div
-            className="pointer-events-none absolute -left-8 bottom-12 w-32 h-32 rounded-full border border-dashed opacity-20"
-            style={{ borderColor: t.primaryHex }}
-          />
-          <div
-            className="pointer-events-none absolute -left-5 bottom-16 w-24 h-24 rounded-full border border-dotted opacity-25"
-            style={{ borderColor: t.primaryHex }}
-          />
+          {/* Dark gray top cap edge */}
+          <div className="w-full h-[9px] bg-gradient-to-b from-[#6b6e72] to-[#5a5d61] shrink-0" />
 
-          {/* Top-Right Curved Brand Swoosh Ribbon */}
-          <div
-            className="pointer-events-none absolute -top-[18px] -right-[16px] w-[112px] h-[54px] rounded-bl-[38px] shadow-sm"
-            style={{ background: `linear-gradient(135deg, ${t.secondaryHex} 0%, ${t.primaryHex} 55%, ${t.deepHex} 100%)` }}
-          />
-          <div
-            className="pointer-events-none absolute -top-[14px] right-[18px] w-[82px] h-[42px] rounded-bl-[36px] border-b-[2px] border-white/40 opacity-50"
-            style={{ background: t.secondaryHex }}
-          />
+          {/* Tiny brand logo mark on upper spine */}
+          <div className="flex justify-center pt-3">
+            <BrandMark kind={t.brandKind} size="sm" />
+          </div>
 
-          {/* Top-Right Corner Icon + Short Badge */}
-          <div className="relative z-20 flex justify-end pt-[5px] pr-[6px]">
-            <div className="flex items-center gap-1 max-w-[82px]">
-              <span className="w-[13px] h-[13px] rounded-full bg-white/20 border border-white/60 flex items-center justify-center shrink-0">
-                <Mail className="w-[7px] h-[7px] text-white" />
+          {/* Vertical rotated Product Title + Accent Edition + Year */}
+          <div className="flex-1 flex items-center justify-center w-full overflow-hidden py-2">
+            <div className="[writing-mode:vertical-rl] flex items-center gap-[3px] whitespace-nowrap leading-none">
+              <span className="text-[7.5px] font-extrabold text-[#232323] tracking-tight">
+                {t.spineTitle}
               </span>
-              <span className="text-[4.8px] font-black uppercase tracking-[0.04em] text-white leading-[1.15] text-left">
-                {t.topCornerBadge}
+              <span
+                className="text-[7.5px] font-extrabold tracking-tight"
+                style={{ color: t.accentHex }}
+              >
+                {t.spineAccent}
               </span>
+              {t.spineYear && (
+                <span className="text-[7.5px] font-extrabold text-[#232323] tracking-tight">
+                  {t.spineYear}
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Center Main Grid: Left Hero Column + Right Features/Included Cards */}
-          <div className="relative z-10 flex-1 grid grid-cols-[1.08fr_0.92fr] gap-1.5 px-2 pt-0.5 pb-1 items-center">
-            {/* LEFT HERO COLUMN */}
-            <div className="flex flex-col items-start justify-between h-full py-0.5">
-              <div className="w-full">
-                {/* Big Bold Black Title + Huge Colored Version/Year */}
-                <div className="text-[19px] sm:text-[20px] font-black tracking-[-0.04em] text-slate-950 leading-[0.94]">
-                  {t.titleLine1}
-                </div>
-                <div
-                  className="text-[22px] sm:text-[24px] font-black tracking-[-0.04em] leading-[0.95] mt-[1px]"
-                  style={{ color: t.primaryHex }}
-                >
-                  {t.titleLine2}
-                </div>
+          {/* Dark gray bottom cap edge */}
+          <div className="w-full h-[8px] bg-gradient-to-b from-[#5d6064] to-[#4f5256] shrink-0" />
+        </div>
 
-                {/* Glossy Rounded Gradient Pill Badge */}
-                <div
-                  className="mt-1.5 inline-flex items-center justify-center px-1.5 py-[2.5px] rounded-full text-[5.8px] font-black text-white shadow-sm w-full text-center tracking-tight"
-                  style={{ background: pillGrad }}
-                >
-                  {t.pillText}
-                </div>
+        {/* MAIN WHITE FRONT BOX COVER (exact Office H&B 2024 proportions) */}
+        <div
+          className="relative w-[198px] sm:w-[214px] h-[254px] sm:h-[270px] bg-white border-r border-slate-200/80 flex flex-col justify-between overflow-hidden"
+          style={{
+            boxShadow: '12px 14px 26px rgba(15,23,42,0.18), inset 1px 0 0 rgba(255,255,255,0.95)',
+          }}
+        >
+          {/* Dark gray top cap edge */}
+          <div className="w-full h-[9px] bg-gradient-to-b from-[#74777b] to-[#63666a] shrink-0" />
 
-                {/* Thin Decorative Divider + Validity */}
-                <div className="mt-1.5 flex items-center justify-center gap-1 w-full">
-                  <span className="flex-1 h-[0.75px] bg-slate-300" />
-                  <span className="text-[6.2px] font-extrabold text-slate-900 whitespace-nowrap">
-                    {t.validityText}
-                  </span>
-                  <span className="flex-1 h-[0.75px] bg-slate-300" />
-                </div>
-
-                {/* Short Punchy Tagline */}
-                <p className="mt-1 text-[5.2px] font-semibold text-slate-600 text-center leading-tight">
-                  {t.tagline}
-                </p>
+          {/* Main white body content */}
+          <div className="relative flex-1 flex flex-col justify-between px-3 pt-2.5 pb-1.5 bg-gradient-to-b from-[#ffffff] via-[#fdfdfe] to-[#f9fafb]">
+            {/* Top Header Row: Brand logo + wordmark on left, Platform pill + device count on right */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 pt-0.5 min-w-0">
+                <BrandMark kind={t.brandKind} size="md" />
+                <span className="text-[11px] font-semibold text-[#5a5a5a] tracking-tight truncate leading-none">
+                  {t.brandName}
+                </span>
               </div>
+              <div className="flex flex-col items-end shrink-0">
+                <span
+                  className="px-1.5 py-[2px] rounded-[1.5px] text-[6.5px] font-bold text-white leading-none whitespace-nowrap"
+                  style={{ background: t.platformHex }}
+                >
+                  {t.platformBadge}
+                </span>
+                <span className="text-[7px] font-bold text-[#2b2b2b] mt-[3px] leading-none whitespace-nowrap">
+                  {t.deviceLine}
+                </span>
+              </div>
+            </div>
 
-              {/* 3D Stacked Software Brand Emblem */}
-              <div className="w-full flex items-center justify-center pt-1 pb-0.5">
-                <BrandStackedEmblem
-                  kind={t.iconKind}
-                  primary={t.primaryHex}
+            {/* Huge Clean 3-Line Retail Box Title */}
+            <div className="mt-1.5 mb-1">
+              <div className="text-[20px] sm:text-[22px] font-bold text-[#262626] leading-[0.96] tracking-[-0.03em] truncate">
+                {t.titleLine1}
+              </div>
+              <div
+                className="text-[15px] sm:text-[16px] font-bold leading-[1.06] tracking-[-0.025em] mt-[1px] truncate"
+                style={{ color: t.accentHex }}
+              >
+                {t.titleLine2}
+              </div>
+              <div className="text-[17px] sm:text-[19px] font-bold text-[#262626] leading-[0.98] tracking-[-0.025em] mt-[1px] truncate">
+                {t.titleLine3}
+              </div>
+            </div>
+
+            {/* Split Middle Showcase: Left vertical mini app icons + Right large vibrant 3D emblem */}
+            <div className="relative flex-1 grid grid-cols-[1fr_auto] items-end gap-1 pb-2">
+              <div className="space-y-[5px] pb-0.5 z-10 min-w-0">
+                {t.apps.map((app, idx) => (
+                  <React.Fragment key={idx}>
+                    <MiniAppIcon app={app} />
+                  </React.Fragment>
+                ))}
+              </div>
+              <div className="relative z-10 flex items-end justify-end -mr-0.5 -mb-0.5">
+                <HeroBrandEmblem
+                  kind={t.heroKind}
+                  accent={t.accentHex}
                   secondary={t.secondaryHex}
                   deep={t.deepHex}
                 />
               </div>
             </div>
 
-            {/* RIGHT COLUMN: KEY FEATURES + WHAT'S INCLUDED */}
-            <div className="flex flex-col justify-center gap-1.5 pt-2">
-              {/* Floating White KEY FEATURES Card */}
-              <div className="rounded-[7px] bg-white/95 border border-slate-200/90 shadow-[0_3px_8px_rgba(15,23,42,0.08)] p-[4.5px]">
-                <div className="text-[5.5px] font-black uppercase tracking-[0.06em] text-slate-900 border-b border-slate-100 pb-[2px] mb-[3px]">
-                  Key Features
-                </div>
-                <div className="space-y-[3px]">
-                  {t.features.map((feat, idx) => (
-                    <div key={idx} className="flex items-start gap-1 leading-none">
-                      <FeatureIcon type={feat.icon} bg={t.primaryHex} />
-                      <div className="min-w-0">
-                        <div className="text-[5.2px] font-extrabold text-slate-900 truncate">
-                          {feat.label}
-                        </div>
-                        <div className="text-[4.2px] text-slate-500 truncate mt-[0.5px]">
-                          {feat.sub}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Dark WHAT'S INCLUDED Card */}
-              <div
-                className="rounded-[7px] border border-slate-700/80 shadow-[0_4px_10px_rgba(0,0,0,0.22)] p-[4.5px]"
-                style={{ background: 'linear-gradient(160deg, #111827 0%, #030712 100%)' }}
+            {/* Subtle soft-gray curved wave + clean 2-column footer strip */}
+            <div className="relative -mx-3 -mb-1.5 pt-2 pb-2 px-3 bg-gradient-to-t from-[#e8ebee] via-[#f1f3f5] to-[#f8f9fa] border-t border-slate-200/70">
+              {/* Gentle decorative SVG wave */}
+              <svg
+                viewBox="0 0 220 14"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute -top-[12px] left-0 w-full h-[13px]"
               >
-                <div className="text-[5px] font-black uppercase tracking-[0.06em] text-white border-b border-white/15 pb-[2px] mb-[3px]">
-                  What&apos;s Included
+                <path
+                  d="M0,12 C55,2 130,15 220,3 L220,14 L0,14 Z"
+                  fill="#f3f5f7"
+                />
+              </svg>
+
+              <div className="relative z-10 grid grid-cols-[0.95fr_auto_1.05fr] items-center gap-2">
+                {/* Left Footer Item */}
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {t.footerLeftIcon === 'cart' && (
+                    <ShoppingCart className="w-[14px] h-[14px] text-[#262626] shrink-0 stroke-[1.8]" />
+                  )}
+                  {t.footerLeftIcon === 'shield' && (
+                    <ShieldCheck className="w-[14px] h-[14px] text-[#262626] shrink-0 stroke-[1.8]" />
+                  )}
+                  {t.footerLeftIcon === 'clock' && (
+                    <Clock className="w-[14px] h-[14px] text-[#262626] shrink-0 stroke-[1.8]" />
+                  )}
+                  <div className="leading-[1.12] min-w-0">
+                    <div className="text-[6.2px] font-bold text-[#222] truncate">{t.footerLeftLine1}</div>
+                    <div className="text-[5.8px] font-semibold text-[#444] truncate">{t.footerLeftLine2}</div>
+                  </div>
                 </div>
-                <div className="space-y-[2.5px]">
-                  {t.included.map((item, idx) => (
-                    <div key={idx} className="flex items-center gap-1 leading-none">
-                      <span
-                        className="w-[7.5px] h-[7.5px] rounded-full flex items-center justify-center shrink-0"
-                        style={{ background: t.accentBrightHex }}
-                      >
-                        <Check className="w-[5px] h-[5px] text-slate-950 stroke-[3.5]" />
-                      </span>
-                      <span className="text-[4.6px] font-semibold text-white/92 truncate">
-                        {item}
-                      </span>
-                    </div>
-                  ))}
+
+                {/* Thin Vertical Divider */}
+                <span className="w-[1px] h-[18px] bg-slate-400/70 shrink-0" />
+
+                {/* Right Footer Item */}
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {t.footerRightIcon === 'server' ? (
+                    <Server className="w-[14px] h-[14px] text-[#262626] shrink-0 stroke-[1.8]" />
+                  ) : (
+                    <Laptop className="w-[14px] h-[14px] text-[#262626] shrink-0 stroke-[1.8]" />
+                  )}
+                  <div className="leading-[1.12] min-w-0">
+                    <div className="text-[6.2px] font-bold text-[#222] truncate">{t.footerRightLine1}</div>
+                    <div className="text-[5.4px] font-medium text-[#4a4a4a] truncate">{t.footerRightLine2}</div>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Bottom Dark Wave + 4-Item Trust Bar + Colored Slogan Strip */}
-          <div className="relative z-10 w-full">
-            {/* Decorative swooshing wave edge */}
-            <div
-              className="w-full h-[5px]"
-              style={{
-                background: `linear-gradient(90deg, ${t.deepHex} 0%, ${t.primaryHex} 38%, ${t.secondaryHex} 72%, ${t.primaryHex} 100%)`,
-              }}
-            />
+          {/* Dark gray bottom cap edge */}
+          <div className="w-full h-[8px] bg-gradient-to-b from-[#66696d] to-[#54575b] shrink-0" />
 
-            {/* Dark 4-Feature Micro Bar */}
-            <div className="bg-[#09111f] px-1.5 py-[4px] grid grid-cols-4 gap-0.5 border-t border-white/10">
-              <div className="flex flex-col items-center justify-center gap-[1px] border-r border-white/10">
-                <Mail className="w-[7.5px] h-[7.5px]" style={{ color: t.accentBrightHex }} />
-                <span className="text-[3.5px] font-bold text-white/85 uppercase text-center leading-tight">
-                  Instant
-                  <br />
-                  Email
-                </span>
-              </div>
-              <div className="flex flex-col items-center justify-center gap-[1px] border-r border-white/10">
-                <ShieldCheck className="w-[7.5px] h-[7.5px]" style={{ color: t.accentBrightHex }} />
-                <span className="text-[3.5px] font-bold text-white/85 uppercase text-center leading-tight">
-                  Genuine
-                  <br />
-                  License
-                </span>
-              </div>
-              <div className="flex flex-col items-center justify-center gap-[1px] border-r border-white/10">
-                <Settings2 className="w-[7.5px] h-[7.5px]" style={{ color: t.accentBrightHex }} />
-                <span className="text-[3.5px] font-bold text-white/85 uppercase text-center leading-tight">
-                  Easy
-                  <br />
-                  Setup
-                </span>
-              </div>
-              <div className="flex flex-col items-center justify-center gap-[1px]">
-                <Headphones className="w-[7.5px] h-[7.5px]" style={{ color: t.accentBrightHex }} />
-                <span className="text-[3.5px] font-bold text-white/85 uppercase text-center leading-tight">
-                  24/7
-                  <br />
-                  Support
-                </span>
-              </div>
-            </div>
-
-            {/* Colored Bottom Slogan Strip */}
-            <div
-              className="py-[3.5px] px-1.5 text-center"
-              style={{
-                background: `linear-gradient(90deg, ${t.deepHex} 0%, ${t.primaryHex} 50%, ${t.deepHex} 100%)`,
-              }}
-            >
-              <span className="block text-[4.5px] font-black tracking-[0.06em] text-white uppercase truncate">
-                {t.slogan}
-              </span>
-            </div>
-          </div>
-
-          {/* Glossy diagonal retail plastic wrap sheen */}
-          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(122deg,rgba(255,255,255,0.42)_0%,rgba(255,255,255,0.06)_28%,transparent_48%,rgba(255,255,255,0.12)_76%,transparent_94%)]" />
-          {/* Left edge bevel crease highlight */}
-          <div className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-gradient-to-r from-white/75 to-transparent" />
+          {/* Very subtle realistic matte studio wrap sheen */}
+          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(118deg,rgba(255,255,255,0.22)_0%,transparent_38%,rgba(255,255,255,0.08)_72%,transparent_94%)]" />
         </div>
       </div>
     </div>

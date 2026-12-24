@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Product, Order, Coupon, PromoBanner, LicenseKey, AppNotification, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction } from './types';
-import { INITIAL_PRODUCTS, INITIAL_COUPONS, INITIAL_BANNERS, INITIAL_LICENSE_KEYS, INITIAL_CATEGORIES } from './data/initialData';
+import { INITIAL_PRODUCTS, INITIAL_COUPONS, INITIAL_BANNERS, INITIAL_LICENSE_KEYS, INITIAL_CATEGORIES, CATALOG_VERSION } from './data/initialData';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { isDummyOrTestOrder } from './utils/salesFilter';
 
@@ -328,6 +328,12 @@ export default function App() {
 
   // Core database states (Dual mode: local cache fallback vs Live Supabase)
   const [products, setProductsState] = useState<Product[]>(() => {
+    const savedVer = localStorage.getItem('vc_catalog_version');
+    if (savedVer !== CATALOG_VERSION) {
+      localStorage.setItem('vc_catalog_version', CATALOG_VERSION);
+      localStorage.setItem('supabase_products', JSON.stringify(INITIAL_PRODUCTS));
+      return INITIAL_PRODUCTS;
+    }
     const saved = localStorage.getItem('supabase_products');
     if (saved) {
       try {
@@ -345,7 +351,7 @@ export default function App() {
             originalPrice: typeof existing.originalPrice === 'number' && existing.originalPrice > 0 ? existing.originalPrice : p.originalPrice,
             stock: typeof existing.stock === 'number' ? existing.stock : p.stock,
             featured: existing.featured ?? p.featured,
-            bulkTiers: existing.bulkTiers ?? p.bulkTiers,
+            bulkTiers: (Array.isArray(existing.bulkTiers) && existing.bulkTiers.length > 0) ? existing.bulkTiers : p.bulkTiers,
             b2bOnly: existing.b2bOnly ?? p.b2bOnly
           };
         });
@@ -1184,16 +1190,16 @@ export default function App() {
                 description: initialMatch?.description || p.description,
                 longDescription: initialMatch?.longDescription || p.long_description || '',
                 category: 'software' as const,
-                brandCategory: parsedSpecs.brandCategory || initialMatch?.brandCategory || 'Antivirus & Internet Security',
+                brandCategory: initialMatch?.brandCategory || parsedSpecs.brandCategory || 'Quick Heal',
                 price: Number(p.price ?? 0) > 0 ? Number(p.price) : (initialMatch?.price ?? 0),
                 originalPrice: Number(p.original_price ?? 0) > 0 ? Number(p.original_price) : (initialMatch?.originalPrice ?? (Number(p.price ?? 0) > 0 ? Number(p.price) : (initialMatch?.price ?? 0))),
-                image: initialMatch?.image || p.image,
+                image: initialMatch?.image || p.image || '',
                 images: p.images || initialMatch?.images || [],
-                rating: Number(p.rating || 5.0),
-                reviewsCount: p.reviews_count || 0,
+                rating: Number(p.rating || initialMatch?.rating || 4.8),
+                reviewsCount: p.reviews_count || initialMatch?.reviewsCount || 0,
                 stock: p.stock ?? initialMatch?.stock ?? 0,
-                specs: parsedSpecs,
-                features: initialMatch?.features || p.features || [],
+                specs: { ...(initialMatch?.specs || {}), ...parsedSpecs },
+                features: (initialMatch?.features && initialMatch.features.length > 0) ? initialMatch.features : (p.features || []),
                 installerUrl: p.installer_url || undefined,
                 licenseRequired: p.license_required ?? initialMatch?.licenseRequired ?? true,
                 weight: p.weight || undefined,
@@ -1203,7 +1209,7 @@ export default function App() {
                 seoDescription: p.seo_description || undefined,
                 seoKeywords: p.seo_keywords || undefined,
                 b2bOnly: parsedSpecs.b2bOnly || false,
-                bulkTiers: initialMatch?.bulkTiers
+                bulkTiers: (initialMatch?.bulkTiers && initialMatch.bulkTiers.length > 0) ? initialMatch.bulkTiers : undefined
               };
             });
 
@@ -1248,9 +1254,18 @@ export default function App() {
             }
           }
 
-          // Include any custom admin-added vc- products from DB
+          // Include any custom admin-added vc- products from DB (skip legacy pre-pcdeals seed IDs)
+          const oldSeedIds = new Set([
+            'vc-qh-pro-1u-3y','vc-qh-total-security','vc-qh-is-1u-1y','vc-qh-is-2u-1y','vc-qh-is-3u-1y',
+            'vc-k7-ts-10u-3y','vc-guardian-ns-1u-1y','vc-guardian-is-1u-1y','vc-win10-pro-lifetime',
+            'vc-win10-ent-lifetime','vc-win11-pro-lifetime','vc-win11-ent-lifetime','vc-office-2019-online',
+            'vc-office-2021-online','vc-office-2021-phone','vc-office-2021-bind','vc-office-2024-hb',
+            'vc-office-2021-mac-bind','vc-office-365-5dev','vc-project-2019-pro','vc-project-2021-pro',
+            'vc-visio-2019-pro','vc-visio-2021-pro','vc-vs-2019-pro','vc-win-server-2022-std',
+            'vc-win-server-2025-std','vc-renewal-manager-1u-1y','vc-replacement-module-1u-1y','vc-smart-quotation-1u-1y'
+          ]);
           for (const extra of mappedProducts) {
-            if (!INITIAL_PRODUCTS.some(ip => ip.id === extra.id)) {
+            if (!INITIAL_PRODUCTS.some(ip => ip.id === extra.id) && !oldSeedIds.has(extra.id)) {
               merged.push(extra);
             }
           }

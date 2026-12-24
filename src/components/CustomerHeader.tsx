@@ -56,53 +56,107 @@ export default function CustomerHeader({
 }: CustomerHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
-  const [expandedCategory, setExpandedCategory] = useState<string | null>('Antivirus & Internet Security');
+  const [expandedCategory, setExpandedCategory] = useState<string | null>('Quick Heal');
 
   const SUBCATEGORIES_MAP: Record<string, string[]> = {
-    'Antivirus & Internet Security': [
-      'Quick Heal Pro 1 User 3 Years',
-      'Quick Heal Total Security',
-      'Quick Heal Internet Security 1 User 1 Year',
-      'Quick Heal Internet Security 2 Users 1 Year',
-      'Quick Heal Internet Security 3 Users 1 Year',
-      'K7 Total Security 10 Users 3 Years',
-      'Guardian Net Secure 1 User 1 Year',
-      'Guardian Internet Security 1 User 1 Year'
+    'Super Saver Combo': [
+      'Win10 Pro Key + Office Prof. Plus 2019',
+      'Windows 11 Pro + Office Prof. Plus 2019',
+      'Win 10 Pro Key + Office Prof. Plus 21(Online Activation)',
+      'Window 11 Pro + Office Prof. Plus 21(Online Activation)',
+      'Quick Heal Pro + Windows 10 Pro Key',
+      'Quick Heal Total Sec + Win10 Pro Key',
+      'K7 Total Security + Windows 10 Pro',
+      'NP Total Security + Win10 Pro Key'
     ],
-    'Windows & Operating Systems': [
+    'Windows': [
       'Windows 10 Pro Lifetime Validity',
-      'Windows 10 Enterprise Lifetime Validity',
       'Windows 11 Pro Lifetime Validity',
+      'Windows 10 Home Lifetime Validity',
+      'Windows 11 Home Lifetime Validity',
+      'Windows 10 Enterprise Lifetime Validity',
       'Windows 11 Enterprise Lifetime Validity'
     ],
-    'Microsoft Office': [
+    'Office': [
+      'Office Home & Business 2024 Phone Activation Windows 10/11',
       'Office Prof. Plus 2019 Online Activation (Lifetime)',
-      'Office Prof. Plus 2021 Online Activation (Lifetime)',
+      'Office Prof. Plus 2021 Online Activation ( Lifetime)',
       'Office Prof. Plus 2021 Phone Activation (Lifetime)',
       'Office Prof. Plus 2021 Bind Key 1 PC Lifetime',
-      'Office Home & Business 2024 1 Device (Windows/Mac)',
-      'Office 21 Home & Business (Mac) Bind Key 1 Device (Lifetime)',
-      'Office 365 (Windows/MAC/Android/iPad) 5 Devices - 1 Year'
+      'Office Professional Plus 2016 Bind Key 1 PC Lifetime',
+      'Office Home & Business 2024 1 Device (Windows/MAC) Bind Key',
+      'Office 365 (Windows/MAC/Android/IPAD) 5 Devices - 1 Year',
+      'Microsoft Office 365 Family 6 Devices 1 Year'
     ],
-    'Microsoft Project': [
+    'MS Projects': [
       'Microsoft Project Professional 2019 Key',
       'Microsoft Project Professional 2021 Key'
     ],
-    'Microsoft Visio': [
+    'Windows Server': [
+      'Windows Server 2025 Standard Lifetime Key',
+      'Windows Server 2022 Standard Lifetime Key',
+      'Windows Server 2019 Standard Lifetime Key',
+      'Windows Server 2016 Standard Lifetime Key',
+      'Windows Server 2012 R2 Standard Lifetime Key',
+      'Windows Server 2025 Data Center Lifetime',
+      'Windows Server 2022 Data Center Lifetime Validity',
+      '50 Users CAL License'
+    ],
+    'MS Visio': [
       'Visio Professional 2019 Lifetime Validity',
       'Visio Professional 2021 Lifetime Validity'
     ],
-    'Microsoft Visual Studio': [
-      'Visual Studio 2019 Professional Lifetime Validity'
+    'MS Visual Studio': [
+      'Visual Studio 2019 Professional Lifetime Validity',
+      'Visual Studio 2022 Professional Lifetime Validity'
     ],
-    'Windows Server': [
-      'Windows Server 2022 Standard Lifetime Key',
-      'Windows Server 2025 Standard Lifetime Key'
+    'Net Protector': [
+      'Net Protector Z-Security 1 User 1 Year',
+      'NP Pro 1 User 1 Year',
+      'NP Total Security 1 User 1 Year',
+      'NP Total Security 1 User 3 Years'
     ],
-    'Business / Utility Software': [
-      'Renewal Manager 1 User 1 Year',
-      'Replacement Module 1 User 1 Year',
-      'Smart Quotation 1 User 1 Year'
+    'Quick Heal': [
+      'Quick Heal Pro 1 User 1 Year',
+      'Quick Heal Pro 1 User 3 Years',
+      'Quick Heal Total Security 1 User 1 Year',
+      'Quick Heal Total Security 1 User 3 Years',
+      'Quick Heal Internet Security 1 User 1 Year',
+      'Quick Heal Internet Security 1 User 3 Years',
+      'Quick Heal Server Edition 1 User 1 Year',
+      'Quick Heal Mobile Security 1 User 1 Year'
+    ],
+    'Anti Fraud': [
+      'Quick Heal Anti Fraud (Mobile) 1 Device 1 Year'
+    ],
+    'K7 Keys': [
+      'K7 Premium 1 User 1 Year',
+      'K7 Internet Security 1 User 1 Year',
+      'K7 Total Security 1 User 1 Year',
+      'K7 Total Security 1 User 3 Years',
+      'K7 Total Security 3 Users 3 Years',
+      'K7 Total Security 10 Users 3 Years'
+    ],
+    'Guardian': [
+      'Guardian Net Secure 1 User 1 Year',
+      'Guardian Internet Security 1 User 1 Year',
+      'Guardian Total Security 1 User 1 Year'
+    ],
+    'Kaspersky': [
+      'Kaspersky Antivirus 1 User 1 Year',
+      'Kaspersky Standard 1 Device 1 Year',
+      'Kaspersky Internet Security 1 User 1 Year',
+      'Kaspersky Plus 1 Device 1 Year',
+      'Kaspersky Total Security 1 User 1 Year',
+      'Kaspersky Premium 1 Device 1 Year'
+    ],
+    'ESET': [
+      'ESET Nod32 1 User 1 Year',
+      'ESET Internet Security 1 User 1 Year'
+    ],
+    'McAfee': [
+      'McAfee Internet Security 1 User 1 Year',
+      'McAfee Total Protection 1 User 1 Year'
     ]
   };
 

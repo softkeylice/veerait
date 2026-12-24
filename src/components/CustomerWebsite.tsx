@@ -99,6 +99,11 @@ export default function CustomerWebsite({
 
   const [activeModalImage, setActiveModalImage] = useState<string | null>(null);
   const [detailQty, setDetailQty] = useState<number>(1);
+  const [quickHealSubTab, setQuickHealSubTab] = useState<string>('All');
+
+  React.useEffect(() => {
+    setQuickHealSubTab('All');
+  }, [selectedSubcategory]);
 
   // High-fidelity Buy Now Dialog Box States (Exactly matching user image)
   const [isBuyNowModalOpen, setIsBuyNowModalOpen] = useState(false);
@@ -392,11 +397,20 @@ export default function CustomerWebsite({
     
     let matchesSubcategory = true;
     if (selectedSubcategory) {
-      if (p.brandCategory) {
-        matchesSubcategory = p.brandCategory === selectedSubcategory;
+      const subLower = selectedSubcategory.toLowerCase();
+      if (p.brandCategory && p.brandCategory === selectedSubcategory) {
+        matchesSubcategory = true;
       } else {
-        matchesSubcategory = p.name.toLowerCase().includes(selectedSubcategory.toLowerCase()) ||
-                             p.description.toLowerCase().includes(selectedSubcategory.toLowerCase());
+        matchesSubcategory = p.name.toLowerCase().includes(subLower) ||
+                             p.description.toLowerCase().includes(subLower);
+      }
+      if (
+        matchesSubcategory &&
+        selectedSubcategory === 'Quick Heal' &&
+        quickHealSubTab !== 'All'
+      ) {
+        const subCatVal = (p.specs?.['Sub-Category'] || '').toLowerCase();
+        matchesSubcategory = subCatVal === quickHealSubTab.toLowerCase();
       }
     }
     
@@ -2206,28 +2220,55 @@ export default function CustomerWebsite({
             </h3>
           </button>
 
-          {/* Price Row inside container */}
+          {/* Price & User Unit Tiers Row inside container */}
           <div
             onClick={openDetails}
-            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl bg-white/85 border border-white/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_2px_8px_rgba(15,23,42,0.05)] flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 cursor-pointer"
+            className="w-full min-h-[46px] px-2.5 py-1.5 rounded-xl bg-white/85 border border-white/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_2px_8px_rgba(15,23,42,0.05)] flex flex-col items-center justify-center gap-0.5 cursor-pointer"
           >
-            {product.price > 0 ? (
-              <>
-                <span className="text-[16px] sm:text-[17px] font-black text-slate-900 font-mono tracking-tight">
-                  ₹{product.price.toLocaleString('en-IN')}
-                </span>
-                {product.originalPrice > product.price && (
-                  <>
-                    <span className="text-[11.5px] text-slate-400 line-through font-mono">
-                      ₹{product.originalPrice.toLocaleString('en-IN')}
+            {product.price > 0 ? (() => {
+              const tiers = Array.isArray(product.bulkTiers) && product.bulkTiers.length > 0
+                ? [...product.bulkTiers].sort((a, b) => a.quantity - b.quantity)
+                : [];
+              const tierPrices = tiers.map(t => (t.price !== undefined ? t.price : Math.round(product.price * (1 - t.discountPercentage / 100)))).filter(v => v > 0);
+              const minP = tierPrices.length > 0 ? Math.min(...tierPrices) : product.price;
+              const maxP = tierPrices.length > 0 ? Math.max(...tierPrices) : product.price;
+              const hasRange = tiers.length > 1 && minP < maxP;
+              const usersMeta = product.specs?.['Users / Devices'] || '';
+              const validityMeta = product.specs?.['Validity'] || '';
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">
+                    <span className="text-[15px] sm:text-[16px] font-black text-slate-900 font-mono tracking-tight">
+                      {hasRange
+                        ? `₹${minP.toLocaleString('en-IN')} – ₹${maxP.toLocaleString('en-IN')}`
+                        : `₹${product.price.toLocaleString('en-IN')}`}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold tracking-tight whitespace-nowrap">
-                      {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}% OFF
-                    </span>
-                  </>
-                )}
-              </>
-            ) : (
+                    {!hasRange && product.originalPrice > product.price && (
+                      <>
+                        <span className="text-[11px] text-slate-400 line-through font-mono">
+                          ₹{product.originalPrice.toLocaleString('en-IN')}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9.5px] font-extrabold tracking-tight whitespace-nowrap">
+                          {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}% OFF
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-semibold text-slate-500">
+                    {(usersMeta || validityMeta) && (
+                      <span className="truncate max-w-[175px]">
+                        {[usersMeta, validityMeta].filter(Boolean).join(' • ')}
+                      </span>
+                    )}
+                    {tiers.length > 1 && (
+                      <span className="px-1.5 py-[1px] rounded bg-blue-50 border border-blue-200 text-blue-700 text-[9px] font-extrabold whitespace-nowrap">
+                        {tiers.length} Unit Tiers
+                      </span>
+                    )}
+                  </div>
+                </>
+              );
+            })() : (
               <span className="text-[11.5px] font-extrabold text-amber-700 tracking-tight">
                 Price Updating Soon
               </span>
@@ -4448,12 +4489,18 @@ export default function CustomerWebsite({
               {/* Left Side: Product Gallery Graphic & Specs (col-span-6) */}
               <div className="lg:col-span-6 space-y-6">
                 <div className="min-h-[340px] sm:min-h-[440px] bg-white border border-slate-200 rounded-3xl overflow-hidden relative shadow-sm p-4 sm:p-6 flex items-center justify-center">
-                  <img
-                    src={resolvePosterImage(activeModalImage || selectedProduct.image)}
-                    alt={selectedProduct.name}
-                    className="w-full h-auto max-h-[520px] object-contain transition-all duration-300"
-                    referrerPolicy="no-referrer"
-                  />
+                  {activeModalImage || selectedProduct.image ? (
+                    <img
+                      src={resolvePosterImage(activeModalImage || selectedProduct.image)}
+                      alt={selectedProduct.name}
+                      className="w-full h-auto max-h-[520px] object-contain transition-all duration-300"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="w-full h-[360px] sm:h-[420px] flex items-center justify-center scale-110 sm:scale-125">
+                      <SoftwareCoverVisual product={selectedProduct} />
+                    </div>
+                  )}
                 </div>
 
                 {/* Thumbnail strip gallery */}
@@ -4605,15 +4652,32 @@ export default function CustomerWebsite({
                 {/* Main purchase action block */}
                 <div className="mt-8 pt-6 border-t border-slate-150 flex flex-col sm:flex-row items-stretch sm:items-center justify-between bg-white p-5 rounded-3xl border border-slate-200 shadow-sm gap-4">
                   <div>
-                    <span className="text-[10px] text-slate-400 uppercase font-bold block font-mono">Exclusive Price</span>
-                    {selectedProduct.price > 0 ? (
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-3xl font-black text-slate-950 font-mono">₹{selectedProduct.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                        {selectedProduct.originalPrice > selectedProduct.price && (
-                          <span className="text-sm text-slate-400 line-through font-mono">₹{selectedProduct.originalPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                        )}
-                      </div>
-                    ) : (
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block font-mono">
+                      {detailQty > 1 ? `Unit Rate (${detailQty} Units Selected)` : 'Exclusive Retail Price'}
+                    </span>
+                    {selectedProduct.price > 0 ? (() => {
+                      const activePricing = getPricingForQty(selectedProduct, detailQty);
+                      return (
+                        <div className="space-y-0.5">
+                          <div className="flex items-baseline gap-2">
+                            <span className="text-3xl font-black text-slate-950 font-mono">
+                              ₹{activePricing.unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                            {selectedProduct.originalPrice > activePricing.unitPrice && (
+                              <span className="text-sm text-slate-400 line-through font-mono">
+                                ₹{selectedProduct.originalPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </span>
+                            )}
+                          </div>
+                          {detailQty > 1 && (
+                            <p className="text-[11px] font-bold text-emerald-700 font-mono">
+                              Total for {detailQty} Units: ₹{activePricing.totalActual.toLocaleString('en-IN')}
+                              {activePricing.savings > 0 ? ` (Save ₹${activePricing.savings.toLocaleString('en-IN')})` : ''}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })() : (
                       <span className="inline-block mt-1 px-3 py-1 bg-amber-50 border border-amber-200 text-amber-700 font-bold text-sm rounded-xl">
                         Price Updating Soon (Admin Pending)
                       </span>
@@ -4679,109 +4743,100 @@ export default function CustomerWebsite({
                   </p>
                 </div>
 
-                {/* Pricing grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
-                  {[1, 2, 5, 10, 20, 30, 50].map((qty) => {
-                    // Calculate pricing for this package
-                    const pricing = getPricingForQty(selectedProduct, qty);
-                    const unitPrice = pricing.unitPrice;
-                    const savings = pricing.savings;
-                    
-                    // Card theme properties based on quantities to match user image reference
-                    let cardBg = '';
-                    let isHotSelling = qty === 5;
-                    let isMostPopular = qty === 10;
+                {/* Exact Unit-Quantity Pricing Slabs (from Excel / pcdealsindia.com) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-2">
+                  {(() => {
+                    const configuredTiers = (selectedProduct.bulkTiers && selectedProduct.bulkTiers.length > 0)
+                      ? [...selectedProduct.bulkTiers].sort((a, b) => a.quantity - b.quantity)
+                      : [{ quantity: 1, discountPercentage: 0, price: selectedProduct.price }];
+                    const tierGradients = [
+                      'from-[#511F3C] to-[#3a1327]',
+                      'from-[#1D3557] to-[#11223f]',
+                      'from-[#2A9D8F] to-[#1e7268]',
+                      'from-[#4E1A3D] to-[#3b1331]',
+                      'from-[#264653] to-[#1a303a]',
+                      'from-[#582C4D] to-[#3b1a32]',
+                      'from-[#2C5282] to-[#1A365D]',
+                    ];
+                    return configuredTiers.map((tier, idx) => {
+                      const qty = tier.quantity;
+                      const unitPrice = tier.price !== undefined ? tier.price : Math.round(selectedProduct.price * (1 - tier.discountPercentage / 100));
+                      const totalPrice = unitPrice * qty;
+                      const savings = Math.max(0, selectedProduct.price * qty - totalPrice);
+                      const cardBg = tierGradients[idx % tierGradients.length];
+                      const isHotSelling = configuredTiers.length >= 3 && idx === Math.floor(configuredTiers.length / 2);
+                      const isMostPopular = configuredTiers.length >= 2 && idx === configuredTiers.length - 1;
+                      const isSelected = detailQty === qty;
 
-                    if (qty === 1) {
-                      cardBg = 'from-[#511F3C] to-[#3a1327]'; // Deep plum / purple
-                    } else if (qty === 2) {
-                      cardBg = 'from-[#1D3557] to-[#11223f]'; // Deep navy blue
-                    } else if (qty === 5) {
-                      cardBg = 'from-[#2A9D8F] to-[#1e7268]'; // Teal / emerald
-                    } else if (qty === 10) {
-                      cardBg = 'from-[#4E1A3D] to-[#3b1331]'; // Plum / aubergine
-                    } else if (qty === 20) {
-                      cardBg = 'from-[#264653] to-[#1a303a]'; // Slate dark blue-green
-                    } else if (qty === 30) {
-                      cardBg = 'from-[#582C4D] to-[#3b1a32]'; // Purple maroon
-                    } else {
-                      cardBg = 'from-[#2C5282] to-[#1A365D]'; // Deep blue
-                    }
-
-                    // Action callback for instant buy-now checkout experience
-                    const handleBuyNowTier = () => {
-                      addToCart(selectedProduct, qty);
-                      setSelectedProduct(null);
-                      setIsCartOpen(true);
-                    };
-
-                    return (
-                      <div 
-                        key={qty} 
-                        className={`relative bg-gradient-to-br ${cardBg} text-white rounded-3xl p-6 flex flex-col justify-between shadow-xl transition-all duration-300 hover:scale-[1.03] hover:shadow-2xl overflow-hidden border border-white/10`}
-                      >
-                        {/* Badges and streamers */}
-                        {isHotSelling && (
-                          <div className="absolute top-3 right-3 bg-red-500 text-white text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full shadow-md tracking-wider flex items-center gap-1 animate-pulse">
-                            🔥 Hot Selling
-                          </div>
-                        )}
-                        {isMostPopular && (
-                          <div className="absolute top-3 right-3 bg-amber-500 text-slate-950 text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full shadow-md tracking-wider flex items-center gap-1">
-                            ⭐ Most Popular
-                          </div>
-                        )}
-
-                        <div className="space-y-4">
-                          {/* Header label */}
-                          <div className="text-center font-bold text-xs uppercase tracking-widest text-white/80 font-mono">
-                            Buy {qty} {qty === 1 ? 'Unit' : 'Units'}
-                          </div>
-
-                          {/* Massive price display */}
-                          <div className="text-center">
-                            <div className="text-3xl md:text-4xl font-black font-mono tracking-tight">
-                              ₹{unitPrice.toLocaleString('en-IN')}
+                      return (
+                        <div
+                          key={qty}
+                          onClick={() => setDetailQty(qty)}
+                          className={`relative bg-gradient-to-br ${cardBg} text-white rounded-3xl p-5 flex flex-col justify-between shadow-xl transition-all duration-300 hover:scale-[1.03] hover:shadow-2xl overflow-hidden border cursor-pointer ${
+                            isSelected ? 'border-amber-300 ring-2 ring-amber-300/70' : 'border-white/10'
+                          }`}
+                        >
+                          {isHotSelling && (
+                            <div className="absolute top-3 right-3 bg-red-500 text-white text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full shadow-md tracking-wider flex items-center gap-1">
+                              Hot Selling
                             </div>
-                            <div className="text-[11px] text-white/70 font-medium mt-1">
-                              per unit
+                          )}
+                          {isMostPopular && !isHotSelling && (
+                            <div className="absolute top-3 right-3 bg-amber-500 text-slate-950 text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full shadow-md tracking-wider flex items-center gap-1">
+                              Best Rate
+                            </div>
+                          )}
+
+                          <div className="space-y-3">
+                            <div className="text-center font-bold text-xs uppercase tracking-widest text-white/85 font-mono">
+                              Buy {qty} {qty === 1 ? 'Unit' : 'Units'}
+                            </div>
+
+                            <div className="text-center">
+                              <div className="text-3xl font-black font-mono tracking-tight">
+                                ₹{unitPrice.toLocaleString('en-IN')}
+                              </div>
+                              <div className="text-[11px] text-white/75 font-medium mt-0.5">
+                                per unit {qty > 1 ? `• Total ₹${totalPrice.toLocaleString('en-IN')}` : ''}
+                              </div>
+                            </div>
+
+                            <div className="flex justify-center">
+                              <span className="inline-flex items-center gap-1 bg-white/10 border border-white/20 text-white text-[9px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wider">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                                GST INCLUSIVE
+                              </span>
+                            </div>
+
+                            <div className="text-center font-bold text-xs">
+                              {savings > 0 ? (
+                                <span className="text-emerald-300 bg-white/10 py-1 px-2.5 rounded-full inline-block uppercase tracking-wider text-[10px]">
+                                  SAVE ₹{savings.toLocaleString('en-IN')} ({tier.discountPercentage}%)
+                                </span>
+                              ) : (
+                                <span className="text-white/65 text-[10px] uppercase tracking-wider">
+                                  Standard Retail Rate
+                                </span>
+                              )}
                             </div>
                           </div>
 
-                          {/* GST badge */}
-                          <div className="flex justify-center">
-                            <span className="inline-flex items-center gap-1 bg-white/10 border border-white/20 text-white text-[9px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wider">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                              GST INCLUSIVE
-                            </span>
-                          </div>
-
-                          {/* Savings calculator */}
-                          <div className="text-center font-bold text-xs">
-                            {savings > 0 ? (
-                              <span className="text-emerald-300 bg-white/10 py-1 px-3 rounded-full inline-block uppercase tracking-wider text-[10px]">
-                                SAVE TOTAL ₹{savings.toLocaleString('en-IN')}
-                              </span>
-                            ) : (
-                              <span className="text-white/60 text-[10px] uppercase tracking-wider">
-                                Standard Retail Rate
-                              </span>
-                            )}
+                          <div className="mt-5 pt-4 border-t border-white/10">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                triggerBuyNowModal(selectedProduct, qty);
+                              }}
+                              className="w-full bg-white hover:bg-slate-100 text-slate-900 font-extrabold py-2.5 rounded-2xl text-xs uppercase tracking-widest transition-all duration-150 active:scale-95 shadow-lg shadow-black/10 cursor-pointer flex items-center justify-center gap-1"
+                            >
+                              Buy Now ({qty} {qty === 1 ? 'Unit' : 'Units'})
+                            </button>
                           </div>
                         </div>
-
-                        {/* Action CTA Button */}
-                        <div className="mt-6 pt-4 border-t border-white/10">
-                          <button
-                            onClick={() => triggerBuyNowModal(selectedProduct, qty)}
-                            className="w-full bg-white hover:bg-slate-100 text-slate-900 font-extrabold py-2.5 rounded-2xl text-xs uppercase tracking-widest transition-all duration-150 active:scale-95 shadow-lg shadow-black/10 cursor-pointer flex items-center justify-center gap-1"
-                          >
-                            Buy Now
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    });
+                  })()}
                 </div>
               </div>
             )}
@@ -4828,6 +4883,29 @@ export default function CustomerWebsite({
                   Authentic licenses with absolute instant dispatch, verified keys, and direct Microsoft account binding eligibility.
                 </p>
               </div>
+
+              {/* Quick Heal Sub-Category Filter Tabs (Pro / Total Security / Internet Security / Server) */}
+              {selectedSubcategory === 'Quick Heal' && (
+                <div className="mb-6 flex flex-wrap items-center gap-2" id="quick-heal-subtabs">
+                  {['All', 'Pro', 'Total Security', 'Internet Security', 'Server'].map((tab) => {
+                    const active = quickHealSubTab === tab;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setQuickHealSubTab(tab)}
+                        className={`px-4 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                          active
+                            ? 'bg-orange-600 text-white border-orange-600 shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300 hover:text-orange-700'
+                        }`}
+                      >
+                        {tab === 'All' ? 'All Quick Heal' : `Quick Heal ${tab}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Products Grid - Narrow Tall Portrait Cards with Zoom-In Hover */}
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5 py-2" id="category-products-grid">
@@ -5179,14 +5257,9 @@ export default function CustomerWebsite({
 
           {/* 6. SHOP BY CATEGORY SECTION — soft airy color-shaded backdrop */}
           <section
-            className="relative overflow-hidden bg-gradient-to-br from-[#edf5ff] via-[#f4f2ff] to-[#ecfdf5] pt-12 pb-14 border-b border-blue-100/80 w-full"
+            className="relative overflow-hidden bg-gradient-to-b from-[#f8fafc] via-white to-[#f8fafc] py-7 sm:py-9 border-b border-slate-200/80 w-full"
             id="shop-by-category"
           >
-            {/* Ultra-soft ambient pastel light shades behind the categories */}
-            <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-sky-200/45 blur-3xl" />
-            <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-72 rounded-full bg-indigo-200/35 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-24 -right-20 w-96 h-96 rounded-full bg-emerald-200/40 blur-3xl" />
-
             <div className="relative z-10 w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10">
               <div className="mb-0">
                 <CategoryGrid 
@@ -6110,6 +6183,37 @@ export default function CustomerWebsite({
                     </button>
                   </div>
                 </div>
+
+                {/* Clickable Unit/User Tier Selector Chips inside Buy Now Modal */}
+                {Array.isArray(buyNowProduct.bulkTiers) && buyNowProduct.bulkTiers.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {[...buyNowProduct.bulkTiers]
+                      .sort((a, b) => a.quantity - b.quantity)
+                      .map((tier) => {
+                        const tPrice = tier.price !== undefined
+                          ? tier.price
+                          : Math.round(buyNowProduct.price * (1 - tier.discountPercentage / 100));
+                        const active = buyNowQty === tier.quantity;
+                        return (
+                          <button
+                            key={tier.quantity}
+                            type="button"
+                            onClick={() => {
+                              setBuyNowQty(tier.quantity);
+                              setBuyNowSelectedTier(tier.quantity);
+                            }}
+                            className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-bold font-mono transition-all cursor-pointer ${
+                              active
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                            }`}
+                          >
+                            {tier.quantity}U: ₹{tPrice.toLocaleString('en-IN')}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
 
                 {/* Pricing Breakdown Rows */}
                 <div className="space-y-2.5 text-xs sm:text-sm">

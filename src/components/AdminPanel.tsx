@@ -1396,6 +1396,7 @@ export default function AdminPanel({
           syncedToCloud: true
         });
         setParsedKeysPreview([]);
+        setCsvTextInput('');
         addNotification(
           'No New Keys Saved',
           `Skipped ${totalSkippedDuplicates} duplicate key(s) and ${totalSkippedEmpty} blank row(s).`,
@@ -1630,6 +1631,9 @@ export default function AdminPanel({
     }
 
     setParsedKeysPreview(previewRows);
+    if (previewRows.length > 0) {
+      setCsvTextInput('');
+    }
     addNotification('CSV Parsed', `Parsed ${previewRows.length} key record(s). Review below and click Save.`, 'success');
   };
 

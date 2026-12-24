@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, RefreshCw, Wrench, FileText, Server, Monitor } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 
 interface CategoryGridProps {
   onSelectSubcategory: (subcat: string | null) => void;
@@ -9,490 +9,287 @@ interface CategoryGridProps {
 
 export interface BrandCategory {
   name: string;
+  displayLabel?: string;
   slug: string;
   shortLabel?: string;
-  glowClass?: string;
-  groundShadowClass?: string;
   accentTextClass?: string;
-  shadowTintClass?: string;
   logo: React.ReactNode;
 }
 
-/* 1. Antivirus & Internet Security — Quick Heal · K7 · Guardian shields */
-const AntivirusVersionIcons = () => (
-  <div className="relative w-full h-full bg-gradient-to-br from-[#fff5eb] via-[#ffefe1] to-[#ffe4d6] flex items-center justify-center p-3 overflow-hidden select-none">
-    <div className="pointer-events-none absolute -top-6 -left-6 w-24 h-24 rounded-full bg-orange-300/45 blur-xl" />
-    <div className="pointer-events-none absolute -bottom-6 -right-6 w-24 h-24 rounded-full bg-rose-300/40 blur-xl" />
+/* ---------- Crisp Authentic Software & Brand Vector Icons (15 Exact Categories) ---------- */
 
-    <div className="relative z-10 flex items-end justify-center -space-x-2">
-      {/* Left Shield: K7 */}
-      <div className="relative -rotate-8 mb-1 w-[50px] h-[62px] rounded-t-xl rounded-b-[26px] bg-gradient-to-b from-rose-500 via-red-600 to-rose-900 border-2 border-white shadow-lg flex flex-col items-center justify-center">
-        <span className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-t-[10px] bg-gradient-to-b from-white/35 to-transparent" />
-        <span className="relative text-[14px] font-black text-white tracking-tight leading-none">K7</span>
-        <span className="relative mt-0.5 text-[6px] font-extrabold text-rose-100 uppercase">10U·3Y</span>
-      </div>
-
-      {/* Center Main Shield: Quick Heal */}
-      <div className="relative z-20 w-[62px] h-[76px] rounded-t-2xl rounded-b-[32px] bg-gradient-to-b from-orange-400 via-orange-500 to-red-600 border-2 border-white shadow-[0_10px_22px_rgba(234,88,12,0.42)] flex flex-col items-center justify-center">
-        <span className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-t-[14px] bg-gradient-to-b from-white/40 to-transparent" />
-        <ShieldCheck className="relative w-5 h-5 text-white drop-shadow-sm" />
-        <span className="relative text-[13px] font-black text-white tracking-tighter leading-none mt-0.5">QH</span>
-        <span className="relative mt-0.5 text-[6px] font-extrabold text-amber-100 uppercase">Pro·TS·IS</span>
-      </div>
-
-      {/* Right Shield: Guardian */}
-      <div className="relative rotate-8 mb-1 w-[50px] h-[62px] rounded-t-xl rounded-b-[26px] bg-gradient-to-b from-teal-400 via-teal-600 to-emerald-800 border-2 border-white shadow-lg flex flex-col items-center justify-center">
-        <span className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-t-[10px] bg-gradient-to-b from-white/35 to-transparent" />
-        <span className="relative text-[16px] font-black text-white leading-none">G</span>
-        <span className="relative mt-0.5 text-[6px] font-extrabold text-teal-100 uppercase">1U·1Y</span>
-      </div>
-    </div>
-
-    {/* Brand names strip inside artwork bottom */}
-    <div className="absolute bottom-2 inset-x-2 flex items-center justify-center gap-1.5 text-[7px] font-black tracking-tight text-orange-950/85 uppercase">
-      <span className="bg-white/85 px-1.5 py-0.5 rounded-md shadow-xs">Quick Heal</span>
-      <span className="bg-white/85 px-1.5 py-0.5 rounded-md shadow-xs">K7</span>
-      <span className="bg-white/85 px-1.5 py-0.5 rounded-md shadow-xs">Guardian</span>
-    </div>
-  </div>
+const SuperSaverComboIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <rect x="4" y="4" width="13" height="13" rx="1.5" fill="#F25022" />
+    <rect x="19" y="4" width="13" height="13" rx="1.5" fill="#7FBA00" />
+    <rect x="4" y="19" width="13" height="13" rx="1.5" fill="#00A4EF" />
+    <rect x="19" y="19" width="13" height="13" rx="1.5" fill="#FFB900" />
+  </svg>
 );
 
-/* 2. Windows & Operating Systems — Authentic Windows 10 & Windows 11 icons */
-const WindowsVersionIcons = () => (
-  <div className="relative w-full h-full bg-gradient-to-br from-[#eff7ff] via-[#e2f1ff] to-[#d4e9ff] flex flex-col items-center justify-center p-3 overflow-hidden select-none">
-    <div className="pointer-events-none absolute -top-6 -right-6 w-24 h-24 rounded-full bg-sky-300/45 blur-xl" />
-    <div className="pointer-events-none absolute -bottom-6 -left-6 w-24 h-24 rounded-full bg-blue-300/45 blur-xl" />
-
-    <div className="relative z-10 flex items-center justify-center gap-2.5 sm:gap-3">
-      {/* Classic Windows 10 Perspective Icon Card */}
-      <div className="w-[66px] sm:w-[74px] h-[84px] sm:h-[90px] rounded-2xl bg-white/95 border border-sky-200/90 shadow-[0_8px_20px_rgba(2,132,199,0.22)] flex flex-col items-center justify-center gap-1.5 -rotate-3">
-        <div
-          className="grid grid-cols-2 gap-[2.5px] w-9 h-9"
-          style={{ transform: 'perspective(90px) rotateY(-20deg)' }}
-        >
-          <span className="bg-gradient-to-br from-[#38bdf8] to-[#0284c7] rounded-[1px]" />
-          <span className="bg-gradient-to-br from-[#0ea5e9] to-[#0369a1] rounded-[1px]" />
-          <span className="bg-gradient-to-br from-[#38bdf8] to-[#0284c7] rounded-[1px]" />
-          <span className="bg-gradient-to-br from-[#0ea5e9] to-[#0369a1] rounded-[1px]" />
-        </div>
-        <div className="text-center leading-none">
-          <span className="block text-[10px] font-black text-sky-900">Win 10</span>
-          <span className="block text-[6.5px] font-bold text-sky-600 mt-0.5">Pro · Ent</span>
-        </div>
-      </div>
-
-      {/* Modern Windows 11 Flat Grid Icon Card */}
-      <div className="w-[66px] sm:w-[74px] h-[84px] sm:h-[90px] rounded-2xl bg-white/95 border border-blue-200/90 shadow-[0_8px_20px_rgba(29,78,216,0.24)] flex flex-col items-center justify-center gap-1.5 rotate-3">
-        <div className="grid grid-cols-2 gap-[2.5px] w-9 h-9 p-0.5">
-          <span className="bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8] rounded-[2px]" />
-          <span className="bg-gradient-to-br from-[#2563eb] to-[#1e40af] rounded-[2px]" />
-          <span className="bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] rounded-[2px]" />
-          <span className="bg-gradient-to-br from-[#1d4ed8] to-[#1e3a8a] rounded-[2px]" />
-        </div>
-        <div className="text-center leading-none">
-          <span className="block text-[10px] font-black text-blue-950">Win 11</span>
-          <span className="block text-[6.5px] font-bold text-blue-600 mt-0.5">Pro · Ent</span>
-        </div>
-      </div>
-    </div>
-
-    <div className="relative z-10 mt-2 flex items-center gap-1 text-[7px] font-black text-blue-900/80 bg-white/80 px-2 py-0.5 rounded-full shadow-xs">
-      <Monitor className="w-2.5 h-2.5 text-blue-600" />
-      <span>Lifetime OS Keys</span>
-    </div>
-  </div>
+const WindowsIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <rect x="4" y="4" width="13" height="13" rx="1" fill="#F25022" />
+    <rect x="19" y="4" width="13" height="13" rx="1" fill="#7FBA00" />
+    <rect x="4" y="19" width="13" height="13" rx="1" fill="#00A4EF" />
+    <rect x="19" y="19" width="13" height="13" rx="1" fill="#FFB900" />
+  </svg>
 );
 
-/* 3. Microsoft Office — 2019 · 2021 · 2024 · 365 exact version badges */
-const OfficeVersionIcons = () => (
-  <div className="relative w-full h-full bg-gradient-to-br from-[#fff5f0] via-[#fdf2f8] to-[#eef2ff] flex flex-col items-center justify-center p-2.5 overflow-hidden select-none">
-    <div className="pointer-events-none absolute -top-6 -left-6 w-24 h-24 rounded-full bg-orange-300/35 blur-xl" />
-    <div className="pointer-events-none absolute -bottom-6 -right-6 w-24 h-24 rounded-full bg-purple-300/40 blur-xl" />
-
-    <div className="relative z-10 grid grid-cols-2 gap-1.5 sm:gap-2 w-full max-w-[162px]">
-      {/* Office 2019 */}
-      <div className="rounded-xl bg-white/95 border border-orange-200 shadow-sm px-2 py-1.5 flex items-center gap-1.5">
-        <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-orange-500 to-red-600 text-white font-black text-[12px] flex items-center justify-center shadow-xs shrink-0">
-          O
-        </span>
-        <div className="leading-tight min-w-0">
-          <span className="block text-[10px] font-black text-slate-900">2019</span>
-          <span className="block text-[6px] font-bold text-orange-600 truncate">Pro Plus</span>
-        </div>
-      </div>
-
-      {/* Office 2021 */}
-      <div className="rounded-xl bg-white/95 border border-rose-200 shadow-sm px-2 py-1.5 flex items-center gap-1.5">
-        <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-red-500 to-rose-700 text-white font-black text-[12px] flex items-center justify-center shadow-xs shrink-0">
-          O
-        </span>
-        <div className="leading-tight min-w-0">
-          <span className="block text-[10px] font-black text-slate-900">2021</span>
-          <span className="block text-[6px] font-bold text-rose-600 truncate">Win · Mac</span>
-        </div>
-      </div>
-
-      {/* Office 2024 */}
-      <div className="rounded-xl bg-white/95 border border-pink-200 shadow-sm px-2 py-1.5 flex items-center gap-1.5">
-        <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-pink-500 to-purple-700 text-white font-black text-[12px] flex items-center justify-center shadow-xs shrink-0">
-          O
-        </span>
-        <div className="leading-tight min-w-0">
-          <span className="block text-[10px] font-black text-slate-900">2024</span>
-          <span className="block text-[6px] font-bold text-pink-600 truncate">H &amp; Biz</span>
-        </div>
-      </div>
-
-      {/* Office 365 */}
-      <div className="rounded-xl bg-white/95 border border-violet-200 shadow-sm px-2 py-1.5 flex items-center gap-1.5">
-        <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-violet-600 to-indigo-700 text-white font-black text-[8.5px] flex items-center justify-center shadow-xs shrink-0">
-          365
-        </span>
-        <div className="leading-tight min-w-0">
-          <span className="block text-[10px] font-black text-slate-900">365</span>
-          <span className="block text-[6px] font-bold text-violet-600 truncate">5 Devices</span>
-        </div>
-      </div>
-    </div>
-
-    <div className="relative z-10 mt-2 flex items-center gap-1.5 bg-white/85 px-2.5 py-0.5 rounded-full shadow-xs text-[7px] font-black text-slate-800">
-      <span className="inline-grid grid-cols-2 gap-[1.5px] w-2.5 h-2.5">
-        <span className="bg-[#f25022]" />
-        <span className="bg-[#7fba00]" />
-        <span className="bg-[#00a4ef]" />
-        <span className="bg-[#ffb900]" />
-      </span>
-      <span>Microsoft Office Suite</span>
-    </div>
-  </div>
+const OfficeIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="catOfficeMain" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#EA3E23" />
+        <stop offset="100%" stopColor="#C82A0E" />
+      </linearGradient>
+    </defs>
+    <path d="M22.5 3.5L7.5 9.2V26.8L12.6 25.1V12.5L22.5 10.2V28.4L7.5 26.8L22.5 32.5L29.5 30.2V5.8L22.5 3.5Z" fill="url(#catOfficeMain)" />
+    <path d="M22.5 3.5L29.5 5.8V30.2L22.5 32.5V3.5Z" fill="#DC3E15" />
+    <path d="M12.6 12.5L22.5 10.2V14.2L12.6 15.8V12.5Z" fill="#FF6F3C" opacity="0.55" />
+  </svg>
 );
 
-/* 4. Microsoft Project — Authentic Green P tiles for 2019 & 2021 Pro */
-const ProjectVersionIcons = () => (
-  <div className="relative w-full h-full bg-gradient-to-br from-[#effcf3] via-[#e2f9ea] to-[#d1f5df] flex flex-col items-center justify-center p-3 overflow-hidden select-none">
-    <div className="pointer-events-none absolute -top-6 -left-6 w-24 h-24 rounded-full bg-emerald-300/45 blur-xl" />
-    <div className="pointer-events-none absolute -bottom-6 -right-6 w-24 h-24 rounded-full bg-green-300/45 blur-xl" />
-
-    <div className="relative z-10 flex items-center justify-center gap-2.5">
-      {[
-        { year: '2019', grad: 'from-green-700 to-emerald-950', sub: 'Pro Key', rot: '-rotate-3' },
-        { year: '2021', grad: 'from-emerald-500 to-green-800', sub: 'Pro Key', rot: 'rotate-3' },
-      ].map((v) => (
-        <div
-          key={v.year}
-          className={`w-[68px] sm:w-[74px] h-[84px] sm:h-[90px] rounded-2xl bg-white/95 border border-emerald-200/90 shadow-[0_8px_18px_rgba(21,128,61,0.22)] flex flex-col items-center justify-center gap-1.5 ${v.rot}`}
-        >
-          <div className="relative w-10 h-9">
-            <span className="absolute right-0 top-0 w-5 h-3.5 rounded-[3px] bg-emerald-300" />
-            <span className="absolute right-0 bottom-0 w-6 h-4 rounded-[3px] bg-emerald-500" />
-            <span
-              className={`absolute left-0 top-1 w-8 h-8 rounded-lg bg-gradient-to-br ${v.grad} text-white font-black text-[17px] flex items-center justify-center shadow-md`}
-            >
-              P
-            </span>
-          </div>
-          <div className="text-center leading-none">
-            <span className="block text-[11px] font-black text-emerald-950">{v.year}</span>
-            <span className="block text-[6.5px] font-bold text-emerald-700 mt-0.5">{v.sub}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-
-    <span className="relative z-10 mt-2 text-[7px] font-black text-emerald-900/85 bg-white/85 px-2.5 py-0.5 rounded-full shadow-xs">
-      Project 2019 &amp; 2021
-    </span>
-  </div>
+const ProjectIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <rect x="10" y="4" width="22" height="28" rx="3" fill="#21A366" />
+    <rect x="17" y="10" width="11" height="4.5" rx="1.5" fill="#A3E6C4" />
+    <rect x="17" y="17.5" width="12" height="4.5" rx="1.5" fill="#52C98A" />
+    <rect x="17" y="25" width="8.5" height="3.5" rx="1.5" fill="#185C37" opacity="0.35" />
+    <rect x="4" y="10" width="16.5" height="16.5" rx="2.5" fill="#185C37" />
+    <text x="12.25" y="22.5" textAnchor="middle" fill="#FFFFFF" fontSize="12.5" fontWeight="800" fontFamily="Inter, Arial, sans-serif">P</text>
+  </svg>
 );
 
-/* 5. Microsoft Visio — Authentic Blue V tiles for 2019 & 2021 Pro */
-const VisioVersionIcons = () => (
-  <div className="relative w-full h-full bg-gradient-to-br from-[#eff6ff] via-[#e2eeff] to-[#d4e5ff] flex flex-col items-center justify-center p-3 overflow-hidden select-none">
-    <div className="pointer-events-none absolute -top-6 -right-6 w-24 h-24 rounded-full bg-sky-300/45 blur-xl" />
-    <div className="pointer-events-none absolute -bottom-6 -left-6 w-24 h-24 rounded-full bg-indigo-300/45 blur-xl" />
-
-    <div className="relative z-10 flex items-center justify-center gap-2.5">
-      {[
-        { year: '2019', grad: 'from-sky-600 to-blue-900', sub: 'Pro Key', rot: '-rotate-3' },
-        { year: '2021', grad: 'from-blue-500 to-indigo-800', sub: 'Pro Key', rot: 'rotate-3' },
-      ].map((v) => (
-        <div
-          key={v.year}
-          className={`w-[68px] sm:w-[74px] h-[84px] sm:h-[90px] rounded-2xl bg-white/95 border border-blue-200/90 shadow-[0_8px_18px_rgba(29,78,216,0.22)] flex flex-col items-center justify-center gap-1.5 ${v.rot}`}
-        >
-          <div className="relative w-10 h-9">
-            <span className="absolute right-0 top-0.5 w-6 h-8 rounded-[4px] bg-sky-300/90" />
-            <span className="absolute right-0.5 bottom-0 w-5 h-4 rounded-[3px] bg-blue-400" />
-            <span
-              className={`absolute left-0 top-1 w-8 h-8 rounded-lg bg-gradient-to-br ${v.grad} text-white font-black text-[17px] flex items-center justify-center shadow-md`}
-            >
-              V
-            </span>
-          </div>
-          <div className="text-center leading-none">
-            <span className="block text-[11px] font-black text-blue-950">{v.year}</span>
-            <span className="block text-[6.5px] font-bold text-blue-700 mt-0.5">{v.sub}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-
-    <span className="relative z-10 mt-2 text-[7px] font-black text-indigo-900/85 bg-white/85 px-2.5 py-0.5 rounded-full shadow-xs">
-      Visio 2019 &amp; 2021
-    </span>
-  </div>
+const WindowsServerIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <rect x="4" y="4" width="13" height="13" rx="1" fill="#F25022" />
+    <rect x="19" y="4" width="13" height="13" rx="1" fill="#7FBA00" />
+    <rect x="4" y="19" width="13" height="13" rx="1" fill="#00A4EF" />
+    <rect x="19" y="19" width="13" height="13" rx="1" fill="#FFB900" />
+    <rect x="19.5" y="20.5" width="13.5" height="12" rx="2.2" fill="#0F172A" />
+    <rect x="22" y="23.2" width="8.5" height="2" rx="0.8" fill="#38BDF8" />
+    <rect x="22" y="26.6" width="8.5" height="2" rx="0.8" fill="#94A3B8" />
+    <circle cx="29.3" cy="24.2" r="0.7" fill="#34D399" />
+  </svg>
 );
 
-/* 6. Microsoft Visual Studio — Authentic Visual Studio 2019 Purple Ribbon Icon */
-const VisualStudioVersionIcon = () => (
-  <div className="relative w-full h-full bg-gradient-to-br from-[#f8f3ff] via-[#efe5ff] to-[#e4d4ff] flex flex-col items-center justify-center p-3 overflow-hidden select-none">
-    <div className="pointer-events-none absolute -top-6 -left-6 w-24 h-24 rounded-full bg-purple-300/45 blur-xl" />
-    <div className="pointer-events-none absolute -bottom-6 -right-6 w-24 h-24 rounded-full bg-fuchsia-300/40 blur-xl" />
-
-    <div className="relative z-10 w-[124px] h-[90px] rounded-2xl bg-white/95 border border-purple-200/90 shadow-[0_10px_22px_rgba(109,40,217,0.24)] flex flex-col items-center justify-center gap-1.5">
-      {/* Classic Visual Studio 2019 Purple Bowtie Emblem */}
-      <svg viewBox="0 0 64 48" className="w-14 h-11 drop-shadow-sm" aria-hidden="true">
-        <defs>
-          <linearGradient id="vsCatGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#9333ea" />
-            <stop offset="100%" stopColor="#581c87" />
-          </linearGradient>
-          <linearGradient id="vsCatLight" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#c084fc" />
-            <stop offset="100%" stopColor="#7e22ce" />
-          </linearGradient>
-        </defs>
-        <path d="M46 4 L60 10 V38 L46 44 L22 28 L8 36 L4 33 V15 L8 12 L22 20 Z" fill="url(#vsCatGrad)" />
-        <path d="M46 4 V44 L22 28 L46 4 Z" fill="url(#vsCatLight)" opacity="0.6" />
-        <path d="M46 14 L30 24 L46 34 Z" fill="#ffffff" />
-        <path d="M10 18 L17 24 L10 30 Z" fill="#f3e8ff" />
-      </svg>
-
-      <div className="text-center leading-none">
-        <span className="text-[11px] font-black text-purple-950 tracking-tight">VS 2019</span>
-        <span className="ml-1 px-1.5 py-0.5 rounded bg-purple-700 text-white text-[6.5px] font-black uppercase">
-          Pro
-        </span>
-      </div>
-    </div>
-
-    <span className="relative z-10 mt-2 text-[7px] font-black text-purple-900/85 bg-white/85 px-2.5 py-0.5 rounded-full shadow-xs">
-      Lifetime Developer Key
-    </span>
-  </div>
+const VisioIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <circle cx="21" cy="11.5" r="7.5" fill="#3B82F6" />
+    <path d="M12.5 18L21 9.5L32 18L21 26.5L12.5 18Z" fill="#1D4ED8" />
+    <rect x="14" y="21.5" width="16" height="10" rx="2.5" fill="#60A5FA" />
+    <rect x="4" y="10" width="16.5" height="16.5" rx="2.5" fill="#1E3A8A" />
+    <text x="12.25" y="22.5" textAnchor="middle" fill="#FFFFFF" fontSize="12" fontWeight="800" fontFamily="Inter, Arial, sans-serif">V</text>
+  </svg>
 );
 
-/* 7. Windows Server — 2022 & 2025 Standard Edition Cards */
-const WindowsServerVersionIcons = () => (
-  <div className="relative w-full h-full bg-gradient-to-br from-[#eef7ff] via-[#e1efff] to-[#d6e6ff] flex flex-col items-center justify-center p-3 overflow-hidden select-none">
-    <div className="pointer-events-none absolute -top-6 -right-6 w-24 h-24 rounded-full bg-cyan-300/45 blur-xl" />
-    <div className="pointer-events-none absolute -bottom-6 -left-6 w-24 h-24 rounded-full bg-indigo-300/45 blur-xl" />
-
-    <div className="relative z-10 flex items-center justify-center gap-2.5">
-      {[
-        { year: '2022', grad: 'from-teal-600 to-sky-800', sub: 'Standard', rot: '-rotate-3' },
-        { year: '2025', grad: 'from-blue-600 to-indigo-900', sub: 'Standard', rot: 'rotate-3' },
-      ].map((v) => (
-        <div
-          key={v.year}
-          className={`w-[68px] sm:w-[74px] h-[84px] sm:h-[90px] rounded-2xl bg-white/95 border border-sky-200/90 shadow-[0_8px_18px_rgba(30,64,175,0.22)] flex flex-col items-center justify-center gap-1.5 ${v.rot}`}
-        >
-          <div
-            className={`w-10 h-10 rounded-xl bg-gradient-to-br ${v.grad} flex items-center justify-center shadow-md`}
-          >
-            <Server className="w-5 h-5 text-white" />
-          </div>
-          <div className="text-center leading-none">
-            <span className="block text-[11px] font-black text-slate-900">{v.year}</span>
-            <span className="block text-[6.5px] font-bold text-blue-700 mt-0.5">{v.sub}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-
-    <span className="relative z-10 mt-2 text-[7px] font-black text-slate-800 bg-white/85 px-2.5 py-0.5 rounded-full shadow-xs">
-      Server 2022 &amp; 2025 Std
-    </span>
-  </div>
+const VisualStudioIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="catVsA" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#9333EA" />
+        <stop offset="100%" stopColor="#581C87" />
+      </linearGradient>
+      <linearGradient id="catVsB" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#C084FC" />
+        <stop offset="100%" stopColor="#7E22CE" />
+      </linearGradient>
+    </defs>
+    <path d="M25.5 3.5L32.5 6.8V29.2L25.5 32.5L12.5 20.6L5.5 25.9L3.5 24.4V11.6L5.5 10.1L12.5 15.4L25.5 3.5Z" fill="url(#catVsA)" />
+    <path d="M25.5 3.5V32.5L12.5 20.6L25.5 3.5Z" fill="url(#catVsB)" opacity="0.6" />
+    <path d="M25.5 11.2L16.8 18L25.5 24.8V11.2Z" fill="#FFFFFF" />
+    <path d="M6.8 14L10.4 18L6.8 22V14Z" fill="#F3E8FF" />
+  </svg>
 );
 
-/* 8. Business / Utility Software — Renewal Manager · Replacement Module · Smart Quotation */
-const BusinessUtilityVersionIcons = () => (
-  <div className="relative w-full h-full bg-gradient-to-br from-[#effcf9] via-[#eef6ff] to-[#f4f1ff] flex flex-col items-center justify-center p-2.5 overflow-hidden select-none">
-    <div className="pointer-events-none absolute -top-6 -left-6 w-24 h-24 rounded-full bg-teal-300/40 blur-xl" />
-    <div className="pointer-events-none absolute -bottom-6 -right-6 w-24 h-24 rounded-full bg-amber-200/50 blur-xl" />
-
-    <div className="relative z-10 flex items-center justify-center gap-1.5">
-      <div className="w-[49px] sm:w-[54px] h-[74px] sm:h-[78px] rounded-xl bg-white/95 border border-teal-200 shadow-md flex flex-col items-center justify-center gap-1.5 -rotate-4">
-        <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-teal-500 to-emerald-700 flex items-center justify-center shadow-xs">
-          <RefreshCw className="w-4 h-4 text-white" />
-        </span>
-        <span className="text-[7px] font-black text-teal-900 leading-tight text-center">Renewal</span>
-      </div>
-
-      <div className="w-[52px] sm:w-[56px] h-[80px] sm:h-[84px] rounded-xl bg-white/95 border border-indigo-200 shadow-lg flex flex-col items-center justify-center gap-1.5 z-10">
-        <span className="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-blue-700 flex items-center justify-center shadow-xs">
-          <Wrench className="w-4 h-4 text-white" />
-        </span>
-        <span className="text-[7px] font-black text-indigo-950 leading-tight text-center">RMA</span>
-      </div>
-
-      <div className="w-[49px] sm:w-[54px] h-[74px] sm:h-[78px] rounded-xl bg-white/95 border border-amber-200 shadow-md flex flex-col items-center justify-center gap-1.5 rotate-4">
-        <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-xs">
-          <FileText className="w-4 h-4 text-white" />
-        </span>
-        <span className="text-[7px] font-black text-amber-950 leading-tight text-center">Quote</span>
-      </div>
-    </div>
-
-    <span className="relative z-10 mt-2 text-[7px] font-black text-teal-900/85 bg-white/85 px-2.5 py-0.5 rounded-full shadow-xs">
-      1 User · 1 Year Tools
-    </span>
-  </div>
+const NetProtectorIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="catNpGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#0284C7" />
+        <stop offset="100%" stopColor="#0369A1" />
+      </linearGradient>
+    </defs>
+    <rect x="4" y="4" width="28" height="28" rx="6" fill="url(#catNpGrad)" />
+    <circle cx="18" cy="15.5" r="7.5" fill="none" stroke="#FFFFFF" strokeWidth="2.2" />
+    <path d="M13 15.5C13 12.7 15.2 10.5 18 10.5" stroke="#BAE6FD" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+    <rect x="10" y="22.5" width="16" height="6" rx="2" fill="#FFFFFF" />
+    <text x="18" y="27.2" textAnchor="middle" fill="#0369A1" fontSize="5.2" fontWeight="900" fontFamily="Inter, Arial, sans-serif">NPAV</text>
+  </svg>
 );
 
+const QuickHealIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="catQhGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#F59E0B" />
+        <stop offset="100%" stopColor="#EA580C" />
+      </linearGradient>
+    </defs>
+    <rect x="4" y="4" width="28" height="28" rx="7" fill="url(#catQhGrad)" />
+    <circle cx="17.5" cy="17.2" r="7.2" fill="none" stroke="#FFFFFF" strokeWidth="3.2" />
+    <path d="M21.2 21L25.5 25.3" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
+  </svg>
+);
+
+const AntiFraudIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="catAfGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#1E1B4B" />
+        <stop offset="100%" stopColor="#7C2D12" />
+      </linearGradient>
+    </defs>
+    <rect x="4" y="4" width="28" height="28" rx="7" fill="url(#catAfGrad)" />
+    <path d="M18 7.5L10.5 10.6V17C10.5 22.1 13.7 26.2 18 28C22.3 26.2 25.5 22.1 25.5 17V10.6L18 7.5Z" fill="#F97316" />
+    <path d="M15 17.6L17.2 19.8L21.5 15.2" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const K7Icon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <rect x="3" y="4" width="30" height="28" rx="6" fill="#FFFFFF" />
+    <path d="M6 10.5L13.5 25.5L17.6 10.5H6Z" fill="#EA580C" />
+    <path d="M16.5 10.5H30L20.5 27H15.2L22.6 14.3H16.5V10.5Z" fill="#1E293B" />
+  </svg>
+);
+
+const GuardianIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="catGuardLeft" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#FBBF24" />
+        <stop offset="100%" stopColor="#EA580C" />
+      </linearGradient>
+      <linearGradient id="catGuardRight" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#EF4444" />
+        <stop offset="100%" stopColor="#B91C1C" />
+      </linearGradient>
+    </defs>
+    <path d="M18 3.5L6.5 8V17.2C6.5 24.8 11.4 30.6 18 32.8V3.5Z" fill="url(#catGuardLeft)" />
+    <path d="M18 3.5L29.5 8V17.2C29.5 24.8 24.6 30.6 18 32.8V3.5Z" fill="url(#catGuardRight)" />
+    <path d="M18 9.2L11.5 12V17.1C11.5 21.8 14.3 25.6 18 27.2C21.7 25.6 24.5 21.8 24.5 17.1V12L18 9.2Z" fill="#FFFFFF" opacity="0.24" />
+    <text x="18" y="21.5" textAnchor="middle" fill="#FFFFFF" fontSize="11.5" fontWeight="900" fontFamily="Inter, Arial, sans-serif">G</text>
+  </svg>
+);
+
+const KasperskyIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <path d="M18 3.5L6.5 9.8V26.2L18 32.5L29.5 26.2V9.8L18 3.5Z" fill="#00A88E" />
+    <path d="M18 5.8L8.5 11V25L18 30.2L27.5 25V11L18 5.8Z" fill="#10B981" />
+    <text x="18" y="22.8" textAnchor="middle" fill="#06281E" fontSize="16" fontWeight="900" fontFamily="Inter, Arial, sans-serif">k</text>
+  </svg>
+);
+
+const EsetIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="catEsetGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#0891B2" />
+        <stop offset="100%" stopColor="#0E7490" />
+      </linearGradient>
+    </defs>
+    <rect x="4" y="4" width="28" height="28" rx="6" fill="#ECFEFF" stroke="#67E8F9" strokeWidth="1.5" />
+    <circle cx="18" cy="14.5" r="5.5" fill="url(#catEsetGrad)" />
+    <path d="M11 26.5C11 22.8 14.2 20.5 18 20.5C21.8 20.5 25 22.8 25 26.5" fill="url(#catEsetGrad)" />
+    <rect x="13" y="13" width="10" height="2.4" rx="1.2" fill="#FFFFFF" opacity="0.85" />
+  </svg>
+);
+
+const McAfeeIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <path d="M6.5 6L18 11.2L29.5 6V24.5L18 30.5L6.5 24.5V6Z" fill="#C01818" />
+    <path d="M11 11.8L18 15L25 11.8V21.2L18 25L11 21.2V11.8Z" fill="#FFFFFF" />
+    <path d="M11 11.8L18 15V25L11 21.2V11.8Z" fill="#F1F5F9" />
+  </svg>
+);
+
+/**
+ * Exact 15 top-level software categories matching pcdealsindia.com and the Excel catalog.
+ * Exported for CustomerHeader dropdown, tabs, mobile drawer, and CategoryGrid.
+ */
 export const BRAND_CATEGORIES: BrandCategory[] = [
-  {
-    name: 'Antivirus & Internet Security',
-    slug: 'antivirus-internet-security',
-    shortLabel: 'Quick Heal · K7 · Guardian',
-    glowClass: 'bg-gradient-to-tr from-orange-300/75 via-amber-200/60 to-rose-200/60',
-    groundShadowClass: 'bg-orange-950/22',
-    shadowTintClass: 'shadow-[0_20px_38px_-12px_rgba(194,65,12,0.30)]',
-    accentTextClass: 'group-hover:text-orange-700',
-    logo: <AntivirusVersionIcons />
-  },
-  {
-    name: 'Windows & Operating Systems',
-    slug: 'windows-operating-systems',
-    shortLabel: 'Windows 10 & 11 Pro · Ent',
-    glowClass: 'bg-gradient-to-tr from-sky-300/75 via-blue-200/65 to-cyan-200/60',
-    groundShadowClass: 'bg-blue-950/22',
-    shadowTintClass: 'shadow-[0_20px_38px_-12px_rgba(2,132,199,0.30)]',
-    accentTextClass: 'group-hover:text-sky-700',
-    logo: <WindowsVersionIcons />
-  },
-  {
-    name: 'Microsoft Office',
-    slug: 'microsoft-office',
-    shortLabel: '2019 · 2021 · 2024 · 365',
-    glowClass: 'bg-gradient-to-tr from-orange-300/70 via-rose-200/60 to-indigo-200/65',
-    groundShadowClass: 'bg-indigo-950/22',
-    shadowTintClass: 'shadow-[0_20px_38px_-12px_rgba(234,88,12,0.28)]',
-    accentTextClass: 'group-hover:text-blue-700',
-    logo: <OfficeVersionIcons />
-  },
-  {
-    name: 'Microsoft Project',
-    slug: 'microsoft-project',
-    shortLabel: 'Project 2019 & 2021 Pro',
-    glowClass: 'bg-gradient-to-tr from-emerald-300/75 via-teal-200/60 to-green-200/65',
-    groundShadowClass: 'bg-emerald-950/22',
-    shadowTintClass: 'shadow-[0_20px_38px_-12px_rgba(5,150,105,0.30)]',
-    accentTextClass: 'group-hover:text-emerald-700',
-    logo: <ProjectVersionIcons />
-  },
-  {
-    name: 'Microsoft Visio',
-    slug: 'microsoft-visio',
-    shortLabel: 'Visio 2019 & 2021 Pro',
-    glowClass: 'bg-gradient-to-tr from-blue-300/75 via-indigo-200/65 to-sky-200/60',
-    groundShadowClass: 'bg-indigo-950/22',
-    shadowTintClass: 'shadow-[0_20px_38px_-12px_rgba(55,48,163,0.30)]',
-    accentTextClass: 'group-hover:text-indigo-700',
-    logo: <VisioVersionIcons />
-  },
-  {
-    name: 'Microsoft Visual Studio',
-    slug: 'microsoft-visual-studio',
-    shortLabel: 'Visual Studio 2019 Pro',
-    glowClass: 'bg-gradient-to-tr from-purple-300/75 via-violet-200/65 to-fuchsia-200/60',
-    groundShadowClass: 'bg-purple-950/24',
-    shadowTintClass: 'shadow-[0_20px_38px_-12px_rgba(126,34,206,0.30)]',
-    accentTextClass: 'group-hover:text-purple-700',
-    logo: <VisualStudioVersionIcon />
-  },
-  {
-    name: 'Windows Server',
-    slug: 'windows-server',
-    shortLabel: 'Server 2022 & 2025 Std',
-    glowClass: 'bg-gradient-to-tr from-cyan-300/75 via-sky-200/65 to-blue-300/70',
-    groundShadowClass: 'bg-slate-900/24',
-    shadowTintClass: 'shadow-[0_20px_38px_-12px_rgba(30,64,175,0.30)]',
-    accentTextClass: 'group-hover:text-blue-800',
-    logo: <WindowsServerVersionIcons />
-  },
-  {
-    name: 'Business / Utility Software',
-    slug: 'business-utility-software',
-    shortLabel: 'Renewal · RMA · Quotation',
-    glowClass: 'bg-gradient-to-tr from-teal-300/75 via-cyan-200/60 to-indigo-200/65',
-    groundShadowClass: 'bg-teal-950/22',
-    shadowTintClass: 'shadow-[0_20px_38px_-12px_rgba(15,118,110,0.28)]',
-    accentTextClass: 'group-hover:text-teal-700',
-    logo: <BusinessUtilityVersionIcons />
-  }
+  { name: 'Super Saver Combo', displayLabel: 'Super Saver Combo', slug: 'super-saver-combo', shortLabel: 'Win + Office & AV Combos', accentTextClass: 'group-hover:text-blue-700', logo: <SuperSaverComboIcon className="w-5 h-5" /> },
+  { name: 'Windows', displayLabel: 'Windows', slug: 'windows', shortLabel: 'Win 10 & 11 Pro · Home · Ent', accentTextClass: 'group-hover:text-sky-700', logo: <WindowsIcon className="w-5 h-5" /> },
+  { name: 'Office', displayLabel: 'Office', slug: 'office', shortLabel: '2016 · 2019 · 2021 · 2024 · 365', accentTextClass: 'group-hover:text-orange-700', logo: <OfficeIcon className="w-5 h-5" /> },
+  { name: 'MS Projects', displayLabel: 'MS Projects', slug: 'ms-projects', shortLabel: 'Project 2019 & 2021 Pro', accentTextClass: 'group-hover:text-emerald-700', logo: <ProjectIcon className="w-5 h-5" /> },
+  { name: 'Windows Server', displayLabel: 'Windows Server', slug: 'windows-server', shortLabel: '2012 R2 – 2025 & CAL', accentTextClass: 'group-hover:text-blue-800', logo: <WindowsServerIcon className="w-5 h-5" /> },
+  { name: 'MS Visio', displayLabel: 'MS Visio', slug: 'ms-visio', shortLabel: 'Visio 2019 & 2021 Pro', accentTextClass: 'group-hover:text-blue-700', logo: <VisioIcon className="w-5 h-5" /> },
+  { name: 'MS Visual Studio', displayLabel: 'MS Visual Studio', slug: 'ms-visual-studio', shortLabel: 'VS 2019 & 2022 Pro', accentTextClass: 'group-hover:text-purple-700', logo: <VisualStudioIcon className="w-5 h-5" /> },
+  { name: 'Net Protector', displayLabel: 'NET PROTECTOR', slug: 'net-protector', shortLabel: 'NP Z-Sec · Pro · Total', accentTextClass: 'group-hover:text-sky-700', logo: <NetProtectorIcon className="w-5 h-5" /> },
+  { name: 'Quick Heal', displayLabel: 'QUICK HEAL', slug: 'quick-heal', shortLabel: 'Pro · TS · IS · Server · Renewal', accentTextClass: 'group-hover:text-orange-700', logo: <QuickHealIcon className="w-5 h-5" /> },
+  { name: 'Anti Fraud', displayLabel: 'Anti Fraud', slug: 'anti-fraud', shortLabel: 'Quick Heal Mobile Anti Fraud', accentTextClass: 'group-hover:text-orange-700', logo: <AntiFraudIcon className="w-5 h-5" /> },
+  { name: 'K7 Keys', displayLabel: 'K7 KEYS', slug: 'k7-keys', shortLabel: 'Premium · IS · Total Security', accentTextClass: 'group-hover:text-orange-700', logo: <K7Icon className="w-5 h-5" /> },
+  { name: 'Guardian', displayLabel: 'GUARDIAN', slug: 'guardian', shortLabel: 'Net Secure · IS · Total', accentTextClass: 'group-hover:text-amber-700', logo: <GuardianIcon className="w-5 h-5" /> },
+  { name: 'Kaspersky', displayLabel: 'KASPERSKY', slug: 'kaspersky', shortLabel: 'Std · Plus · Premium · TS', accentTextClass: 'group-hover:text-emerald-700', logo: <KasperskyIcon className="w-5 h-5" /> },
+  { name: 'ESET', displayLabel: 'ESET', slug: 'eset', shortLabel: 'NOD32 · Internet Security', accentTextClass: 'group-hover:text-cyan-700', logo: <EsetIcon className="w-5 h-5" /> },
+  { name: 'McAfee', displayLabel: 'McAfee', slug: 'mcafee', shortLabel: 'IS · Total Protection', accentTextClass: 'group-hover:text-red-700', logo: <McAfeeIcon className="w-5 h-5" /> }
 ];
+
+const LARGE_ICON_MAP: Record<string, React.ReactNode> = {
+  'Super Saver Combo': <SuperSaverComboIcon className="w-8 h-8" />,
+  'Windows': <WindowsIcon className="w-8 h-8" />,
+  'Office': <OfficeIcon className="w-8 h-8" />,
+  'MS Projects': <ProjectIcon className="w-8 h-8" />,
+  'Windows Server': <WindowsServerIcon className="w-8 h-8" />,
+  'MS Visio': <VisioIcon className="w-8 h-8" />,
+  'MS Visual Studio': <VisualStudioIcon className="w-8 h-8" />,
+  'Net Protector': <NetProtectorIcon className="w-8 h-8" />,
+  'Quick Heal': <QuickHealIcon className="w-8 h-8" />,
+  'Anti Fraud': <AntiFraudIcon className="w-8 h-8" />,
+  'K7 Keys': <K7Icon className="w-8 h-8" />,
+  'Guardian': <GuardianIcon className="w-8 h-8" />,
+  'Kaspersky': <KasperskyIcon className="w-8 h-8" />,
+  'ESET': <EsetIcon className="w-8 h-8" />,
+  'McAfee': <McAfeeIcon className="w-8 h-8" />,
+};
 
 export default function CategoryGrid({ onSelectSubcategory, selectedSubcategory }: CategoryGridProps) {
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-11 w-full" id="brand-category-grid">
-      {BRAND_CATEGORIES.map((brand) => {
-        const isActive = selectedSubcategory === brand.name;
+    <div
+      className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3 sm:gap-3.5 w-full"
+      id="brand-category-grid"
+    >
+      {BRAND_CATEGORIES.map((card) => {
+        const isActive = selectedSubcategory === card.name;
 
         return (
           <button
             type="button"
-            key={brand.slug}
-            onClick={() => onSelectSubcategory(isActive ? null : brand.name)}
-            className="group relative flex flex-col items-center justify-start bg-transparent border-0 p-0 cursor-pointer text-center focus:outline-none"
-            id={`category-card-${brand.slug}`}
+            key={card.slug}
+            onClick={() => onSelectSubcategory(isActive ? null : card.name)}
+            id={`category-card-${card.slug}`}
+            className={`group flex items-center justify-between gap-2.5 w-full px-3.5 py-3 rounded-xl bg-white border text-left transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              isActive
+                ? 'border-blue-600 ring-1 ring-blue-600/20 shadow-[0_6px_16px_-6px_rgba(37,99,235,0.28)] bg-blue-50/40'
+                : 'border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-blue-300 hover:shadow-[0_6px_18px_-6px_rgba(15,23,42,0.12)] hover:-translate-y-0.5'
+            }`}
           >
-            {/* Visual Stage with Soft Color Halo & Grounded Shadow (zero outer card container) */}
-            <div className="relative w-full h-36 sm:h-44 flex items-center justify-center">
-              {/* Soft glowing ambient halo behind each category artwork */}
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute w-40 h-28 sm:w-56 sm:h-36 rounded-full blur-2xl transition-all duration-500 ease-out ${
-                  brand.glowClass || 'bg-blue-200/60'
-                } ${
-                  isActive
-                    ? 'opacity-100 scale-115'
-                    : 'opacity-75 group-hover:opacity-100 group-hover:scale-118'
-                }`}
-              />
-
-              {/* Subtle grounded elliptical shade right beneath the floating image */}
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute bottom-0.5 w-32 sm:w-44 h-4 rounded-full blur-md transition-all duration-300 ease-out ${
-                  brand.groundShadowClass || 'bg-slate-900/20'
-                } ${
-                  isActive
-                    ? 'opacity-90 scale-x-105'
-                    : 'opacity-55 group-hover:opacity-85 group-hover:scale-x-92'
-                }`}
-              />
-
-              {/* Clean rounded 3D version-accurate icon tile */}
-              <div
-                className={`relative z-10 w-40 h-30 sm:w-52 sm:h-[156px] rounded-3xl overflow-hidden border border-white/80 transition-all duration-300 ease-out group-hover:-translate-y-2 group-hover:scale-106 ${
-                  brand.shadowTintClass || 'shadow-xl'
-                } ${isActive ? 'ring-2 ring-blue-600/80 ring-offset-2 ring-offset-transparent -translate-y-1 scale-105' : ''}`}
-              >
-                {brand.logo}
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
+                {LARGE_ICON_MAP[card.name] || card.logo}
+              </span>
+              <div className="min-w-0">
+                <span
+                  className={`block text-[13px] font-bold leading-tight tracking-tight truncate ${
+                    isActive ? 'text-blue-700' : 'text-slate-900 group-hover:text-blue-700'
+                  }`}
+                >
+                  {card.displayLabel || card.name}
+                </span>
+                <span className="block text-[11px] font-medium text-slate-500 leading-tight mt-0.5 truncate">
+                  View All Products
+                </span>
               </div>
             </div>
 
-            <span
-              className={`relative z-10 mt-3.5 text-sm sm:text-base font-extrabold tracking-tight leading-snug transition-colors duration-200 ${
-                isActive
-                  ? 'text-blue-700 underline decoration-2 underline-offset-4'
-                  : `text-slate-900 ${brand.accentTextClass || 'group-hover:text-blue-700'}`
+            <ChevronRight
+              className={`w-4 h-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
+                isActive ? 'text-blue-600' : 'text-slate-700 group-hover:text-blue-600'
               }`}
-            >
-              {brand.name}
-            </span>
+              strokeWidth={2.2}
+            />
           </button>
         );
       })}
