@@ -19,6 +19,8 @@ const AdminPanel = lazy(() => import('./components/AdminPanel'));
 const OrderTracking = lazy(() => import('./components/OrderTracking'));
 const AuthModal = lazy(() => import('./components/AuthModal'));
 const AdminAuthModal = lazy(() => import('./components/AdminAuthModal'));
+const B2bSignup = lazy(() => import('./components/B2bSignup'));
+const PrepaidWalletModal = lazy(() => import('./components/PrepaidWalletModal'));
 
 function ToastItem({ notif, onClose }: { notif: AppNotification; onClose: () => void; key?: string }) {
   useEffect(() => {
@@ -229,6 +231,8 @@ export default function App() {
     }
   });
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isWalletTopupOpen, setIsWalletTopupOpen] = useState(false);
+  const serverReadyRef = React.useRef(false);
 
   // Automatically clear shopping bag and close cart whenever user signs out or session is null
   useEffect(() => {
@@ -733,6 +737,23 @@ export default function App() {
           }
         };
         syncTransactions().catch(err => console.error('[SUPABASE SYNC] Failed to sync wallet transactions:', err));
+      }
+
+      // Persist newly added customer pending wallet top-up/withdrawal requests to server DB
+      const newPending = next.filter(
+        n => (n.type === 'topup' || n.type === 'withdrawal') && n.status === 'pending' && !prev.some(p => p.id === n.id)
+      );
+      if (newPending.length > 0 && user?.role !== 'admin') {
+        const token = localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || '';
+        if (token) {
+          for (const tx of newPending) {
+            fetch('/api/store/wallet-request', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+              body: JSON.stringify({ transaction: tx })
+            }).catch(err => console.warn('[SERVER DB] Wallet request sync skipped:', err));
+          }
+        }
       }
 
       return next;
@@ -1567,6 +1588,121 @@ export default function App() {
     fetchSupabaseData();
   }, []);
 
+  // Server-First Bootstrap (public catalog from backend store_db.json)
+  useEffect(() => {
+    let cancelled = false;
+    async function loadServerBootstrap() {
+      try {
+        const res = await fetch('/api/store/bootstrap');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled) return;
+        if (Array.isArray(data.products) && data.products.length > 0) {
+          setProductsState(data.products);
+        }
+        if (Array.isArray(data.categories) && data.categories.length > 0) {
+          setCategoriesState(data.categories);
+        }
+        if (Array.isArray(data.banners) && data.banners.length > 0) {
+          setBannersState(data.banners);
+        }
+      } catch (err) {
+        console.warn('[SERVER DB] Bootstrap fetch skipped:', err);
+      }
+    }
+    loadServerBootstrap();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Server-First Private Hydration (role-scoped orders, license keys, B2B wallets & resellers)
+  useEffect(() => {
+    let cancelled = false;
+    if (!user) {
+      serverReadyRef.current = false;
+      return;
+    }
+    const token =
+      user.role === 'admin'
+        ? localStorage.getItem('admin_session_token') || localStorage.getItem('session_token') || ''
+        : localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || '';
+    if (!token) {
+      serverReadyRef.current = false;
+      return;
+    }
+
+    async function loadServerPrivate() {
+      try {
+        const res = await fetch('/api/store/private', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled) return;
+        if (Array.isArray(data.orders) && (data.orders.length > 0 || data.updatedAt)) {
+          setOrdersState(data.orders);
+        }
+        if (Array.isArray(data.resellers) && (data.resellers.length > 0 || data.updatedAt)) {
+          setResellersState(data.resellers);
+        }
+        if (Array.isArray(data.walletTransactions) && (data.walletTransactions.length > 0 || data.updatedAt)) {
+          setWalletTransactionsState(data.walletTransactions);
+        }
+        if (user?.role === 'admin') {
+          if (Array.isArray(data.coupons) && (data.coupons.length > 0 || data.updatedAt)) {
+            setCouponsState(data.coupons);
+          }
+          if (Array.isArray(data.licenseKeys) && (data.licenseKeys.length > 0 || data.updatedAt)) {
+            setLicenseKeysState(data.licenseKeys);
+          }
+          if (Array.isArray(data.licenseHistory) && (data.licenseHistory.length > 0 || data.updatedAt)) {
+            setLicenseHistoryState(data.licenseHistory);
+          }
+        }
+        if (user?.role === 'admin') {
+          serverReadyRef.current = true;
+        }
+      } catch (err) {
+        console.warn('[SERVER DB] Private hydration skipped:', err);
+      }
+    }
+    loadServerPrivate();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.email, user?.role]);
+
+  // Auto-sync Admin edits directly to backend server database (debounced)
+  useEffect(() => {
+    if (!user || user.role !== 'admin' || !serverReadyRef.current) return;
+    const token = localStorage.getItem('admin_session_token') || localStorage.getItem('session_token') || '';
+    if (!token) return;
+
+    const timer = setTimeout(() => {
+      fetch('/api/admin/store/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          products,
+          categories,
+          coupons,
+          banners,
+          orders,
+          licenseKeys,
+          licenseHistory,
+          resellers,
+          walletTransactions
+        })
+      }).catch(err => console.warn('[SERVER DB] Admin sync failed:', err));
+    }, 1200);
+
+    return () => clearTimeout(timer);
+  }, [user?.role, products, categories, coupons, banners, orders, licenseKeys, licenseHistory, resellers, walletTransactions]);
+
   // Auto-route to admin if URL path or hash contains /admin
   useEffect(() => {
     const pathname = window.location.pathname;
@@ -1578,7 +1714,7 @@ export default function App() {
     if (isUrlAdmin) {
       setCurrentScreen('admin');
       handleSetIsAuthOpen(true, true);
-      addNotification('Admin Entry Detected', 'Please log in with your administrative credentials (admin@softkey.com / admin123).', 'info');
+      addNotification('Admin Entry Detected', 'Please sign in with your administrator account.', 'info');
     }
   }, []);
 
@@ -1869,6 +2005,16 @@ export default function App() {
 
     setOrders([compiledFinalOrder, ...orders]);
 
+    // Persist newly placed order directly to backend server database
+    fetch('/api/store/order-sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || ''}`
+      },
+      body: JSON.stringify({ order: compiledFinalOrder })
+    }).catch(err => console.warn('[SERVER DB] Order persistence skipped:', err));
+
     // Apply B2B Reseller Commission and Bulk Discount to Wallet instantly if payment is PAID (gateway checkouts)
     if (compiledFinalOrder.paymentStatus === 'paid' && compiledFinalOrder.b2bReferralCode) {
       const partner = resellers.find(r => r.referralCode.toUpperCase() === compiledFinalOrder.b2bReferralCode?.toUpperCase());
@@ -1935,6 +2081,22 @@ export default function App() {
     }
   };
 
+  const activeUserReseller = user
+    ? resellers.find(r => r.email.toLowerCase() === (user.email || '').toLowerCase() && r.status === 'active') || null
+    : null;
+  const headerWalletBalance = activeUserReseller ? activeUserReseller.walletBalance : 0;
+  const headerCashbackBalance = user
+    ? walletTransactions
+        .filter(
+          tx =>
+            tx.type === 'cashback' &&
+            tx.status === 'completed' &&
+            ((activeUserReseller && tx.resellerId === activeUserReseller.userId) ||
+              tx.resellerId.toLowerCase().trim() === (user.email || '').toLowerCase().trim())
+        )
+        .reduce((sum, tx) => sum + tx.amount, 0)
+    : 0;
+
   return (
     <div className="bg-slate-50 text-slate-800 min-h-screen font-sans antialiased selection:bg-blue-600 selection:text-white flex flex-col justify-between" id="app-wrapper">
       
@@ -1960,11 +2122,21 @@ export default function App() {
         setSelectedSubcategory={setSelectedSubcategory}
         selectedProduct={selectedProduct}
         setSelectedProduct={setSelectedProduct}
+        walletBalance={headerWalletBalance}
+        cashbackBalance={headerCashbackBalance}
+        isActiveReseller={!!activeUserReseller}
+        onOpenAddMoney={() => {
+          if (!user) {
+            handleSetIsAuthOpen(true, false);
+          } else {
+            setIsWalletTopupOpen(true);
+          }
+        }}
       />
 
       {/* Screen Router */}
       <div className="flex-1" id="screen-renderer">
-        {(currentScreen !== 'dashboard' && currentScreen !== 'admin') && (
+        {(currentScreen !== 'dashboard' && currentScreen !== 'admin' && currentScreen !== 'b2b-signup') && (
           <CustomerWebsite
             products={products}
             coupons={coupons}
@@ -1988,14 +2160,29 @@ export default function App() {
             setPendingProduct={setPendingProduct}
             licenseKeys={licenseKeys}
             resellers={resellers}
-            setResellers={setResellersState}
+            setResellers={setResellers}
             walletTransactions={walletTransactions}
-            setWalletTransactions={setWalletTransactionsState}
+            setWalletTransactions={setWalletTransactions}
             selectedSubcategory={selectedSubcategory}
             setSelectedSubcategory={setSelectedSubcategory}
             selectedProduct={selectedProduct}
             setSelectedProduct={setSelectedProduct}
           />
+        )}
+
+        {currentScreen === 'b2b-signup' && (
+          <Suspense fallback={<div className="py-20 text-center text-sm text-slate-500">Loading B2B Partner Portal...</div>}>
+            <B2bSignup
+              onClose={() => setCurrentScreen('store')}
+              setUser={setUser}
+              addNotification={addNotification}
+              resellers={resellers}
+              setResellers={setResellers}
+              onLoginSuccess={handleLoginSuccess}
+              setIsAuthOpen={handleSetIsAuthOpen}
+              setCurrentScreen={(screen) => setCurrentScreen(screen)}
+            />
+          </Suspense>
         )}
 
         {currentScreen === 'dashboard' && (
@@ -2013,10 +2200,16 @@ export default function App() {
                     setCart([]);
                     setIsCartOpen(false);
                     localStorage.removeItem('supabase_cart');
+                    localStorage.removeItem('supabase_orders');
+                    localStorage.removeItem('supabase_license_keys');
+                    localStorage.removeItem('supabase_license_history');
+                    localStorage.removeItem('supabase_b2b_resellers');
+                    localStorage.removeItem('supabase_b2b_transactions');
                     localStorage.removeItem('customer_user');
                     localStorage.removeItem('session_token');
                     localStorage.removeItem('customer_session_token');
                     localStorage.removeItem('admin_session_token');
+                    serverReadyRef.current = false;
                     setCurrentScreen('store');
                     addNotification('Logged Out', 'You have been signed out successfully.', 'info');
                   }}
@@ -2024,6 +2217,7 @@ export default function App() {
                   setResellers={setResellers}
                   walletTransactions={walletTransactions}
                   setWalletTransactions={setWalletTransactions}
+                  onOpenAddMoney={() => setIsWalletTopupOpen(true)}
                 />
               </Suspense>
             </React.Fragment>
@@ -2130,6 +2324,18 @@ export default function App() {
             setResellers={setResellers}
           />
         ) : null}
+        {isWalletTopupOpen && (
+          <PrepaidWalletModal
+            isOpen={isWalletTopupOpen}
+            onClose={() => setIsWalletTopupOpen(false)}
+            user={user}
+            activeReseller={activeUserReseller}
+            walletTransactions={walletTransactions}
+            setWalletTransactions={setWalletTransactions}
+            addNotification={addNotification}
+            onOpenB2BSignup={() => setCurrentScreen('b2b-signup')}
+          />
+        )}
       </Suspense>
 
       {/* Footer Branding Area */}

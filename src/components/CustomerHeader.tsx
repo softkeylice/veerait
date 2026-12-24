@@ -10,8 +10,8 @@ import { BRAND_CATEGORIES } from './CategoryGrid';
 import VeeraitLogo from './VeeraitLogo';
 
 interface CustomerHeaderProps {
-  currentScreen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund';
-  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund') => void;
+  currentScreen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund';
+  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund') => void;
   cart: { product: Product; quantity: number }[];
   setCart?: (cart: { product: Product; quantity: number }[]) => void;
   isCartOpen?: boolean;
@@ -30,6 +30,10 @@ interface CustomerHeaderProps {
   setSelectedSubcategory: (subcat: string | null) => void;
   selectedProduct?: Product | null;
   setSelectedProduct?: (product: Product | null) => void;
+  walletBalance?: number;
+  cashbackBalance?: number;
+  isActiveReseller?: boolean;
+  onOpenAddMoney?: () => void;
 }
 
 export default function CustomerHeader({
@@ -52,7 +56,11 @@ export default function CustomerHeader({
   selectedSubcategory,
   setSelectedSubcategory,
   selectedProduct,
-  setSelectedProduct
+  setSelectedProduct,
+  walletBalance = 0,
+  cashbackBalance = 0,
+  isActiveReseller = false,
+  onOpenAddMoney
 }: CustomerHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
@@ -422,7 +430,7 @@ export default function CustomerHeader({
                 <div className="min-w-0 flex-1">
                   <p className="text-[11px] text-slate-500 font-medium leading-none">Cash Back Wallet</p>
                   <p className="text-sm sm:text-base font-black text-slate-900 mt-1 font-sans">
-                    Rs 100
+                    ₹{cashbackBalance.toLocaleString('en-IN')}
                   </p>
                 </div>
               </div>
@@ -436,16 +444,20 @@ export default function CustomerHeader({
                   <div className="min-w-0">
                     <p className="text-[11px] text-slate-500 font-medium leading-none">Prepaid Balance</p>
                     <p className="text-sm sm:text-base font-black text-slate-900 mt-1 font-sans">
-                      Rs 0
+                      ₹{walletBalance.toLocaleString('en-IN')}
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    addNotification('Add Money', 'Prepaid balance wallet recharge option selected. UPI & NetBanking support ready.', 'info');
+                    if (onOpenAddMoney) {
+                      onOpenAddMoney();
+                    } else {
+                      setCurrentScreen('dashboard');
+                    }
                   }}
-                  className="border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-extrabold text-[10px] px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md transition-all shadow-2xs cursor-pointer shrink-0"
+                  className="border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-extrabold text-[10px] px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md transition-all shadow-2xs cursor-pointer shrink-0"
                 >
                   + Add Money
                 </button>
@@ -632,18 +644,40 @@ export default function CustomerHeader({
 
             </div>
 
-            <div className="flex items-center gap-1 flex-shrink-0">
+            <div className="flex items-center gap-1.5 flex-shrink-0">
               {user && user.role !== 'admin' && (
                 <button
                   onClick={() => setCurrentScreen('dashboard')}
-                  className={`px-3 py-1.5 rounded text-xs font-bold hover:text-white hover:bg-white/5 transition-all ${
+                  className={`px-3 py-1.5 rounded text-xs font-bold hover:text-white hover:bg-white/5 transition-all cursor-pointer ${
                     currentScreen === 'dashboard' ? 'text-white bg-white/10' : 'text-slate-300'
                   }`}
                 >
                   My Assets
                 </button>
               )}
-
+              <button
+                type="button"
+                onClick={() => {
+                  if (isActiveReseller) {
+                    setCurrentScreen('dashboard');
+                  } else {
+                    setCurrentScreen('b2b-signup');
+                  }
+                  if (setSelectedProduct) setSelectedProduct(null);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                id="header-b2b-partner-btn"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap border ${
+                  isActiveReseller
+                    ? 'bg-emerald-600/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-600/30'
+                    : currentScreen === 'b2b-signup'
+                    ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-sm'
+                    : 'bg-amber-500/15 border-amber-400/40 text-amber-300 hover:bg-amber-500/25 hover:text-amber-200'
+                }`}
+              >
+                <Award className="w-3.5 h-3.5" />
+                <span>{isActiveReseller ? 'B2B Partner' : 'Join B2B'}</span>
+              </button>
             </div>
           </div>
 
@@ -795,6 +829,21 @@ export default function CustomerHeader({
 
               {/* Navigation Links */}
               <div className="pt-2 border-t border-slate-100 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentScreen(isActiveReseller ? 'dashboard' : 'b2b-signup');
+                    if (setSelectedProduct) setSelectedProduct(null);
+                    setSelectedSubcategory(null);
+                    setMobileMenuOpen(false);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer"
+                >
+                  <Award className="w-4 h-4 text-amber-600" />
+                  <span>{isActiveReseller ? 'B2B Partner Dashboard' : 'Join B2B Reseller Program'}</span>
+                </button>
+
                 <button
                   onClick={() => { setCurrentScreen('about'); if (setSelectedProduct) setSelectedProduct(null); setSelectedSubcategory(null); setMobileMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                   className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2 ${

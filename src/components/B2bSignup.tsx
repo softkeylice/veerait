@@ -20,7 +20,7 @@ const TESTIMONIALS = [
   {
     id: 1,
     title: "excellent",
-    text: "SoftKey Hub has transformed our local software retail shop. The B2B commission model is transparent and payout takes just under an hour! Client keys are sent automatically on WhatsApp and email in 1 sec.",
+    text: "Veera Computers has transformed our local software retail shop. The B2B commission model is transparent and payout takes just under an hour! Client keys are sent automatically on WhatsApp and email in 1 sec.",
     name: "Radhey",
     location: "Mahendergarh, Haryana",
     date: "May 25, 2026"
@@ -419,7 +419,7 @@ export default function B2bSignup({
               <div className="mb-6">
                 <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">Create Your Account</h2>
                 <p className="text-xs text-slate-500 font-semibold mt-1">
-                  Join SoftKey Hub and grow your business
+                  Join Veera Computers and grow your business
                 </p>
               </div>
 

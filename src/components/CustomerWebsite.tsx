@@ -111,6 +111,42 @@ export default function CustomerWebsite({
   const [buyNowQty, setBuyNowQty] = useState<number>(1);
   const [buyNowSelectedTier, setBuyNowSelectedTier] = useState<number>(1);
 
+  // Safely turn browser/download links in Product Description into clickable hyperlinks (no raw HTML injection)
+  const renderDescriptionWithLinks = (text: string) => {
+    if (!text) return null;
+    const urlRegex = /((?:https?:\/\/|www\.)[^\s<>"')]+|\b(?:setup\.office\.com|officecdn\.microsoft\.com|download\.visualstudio\.microsoft\.com|visualstudio\.microsoft\.com|npav\.net|aka\.ms|office\.com)(?:\/[^\s<>"')]*)?)/gi;
+    const parts = text.split(urlRegex);
+    return parts.map((part, idx) => {
+      if (!part) return null;
+      urlRegex.lastIndex = 0;
+      if (!urlRegex.test(part)) {
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+      }
+      // Strip trailing punctuation from link target so clicks always resolve cleanly
+      const matchTrail = part.match(/^(.+?)([.,;:!?]+)$/);
+      const cleanUrl = matchTrail ? matchTrail[1] : part;
+      const trailing = matchTrail ? matchTrail[2] : '';
+      const rawHref = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+      const isSafe = /^https?:\/\//i.test(rawHref);
+      if (!isSafe) return <React.Fragment key={idx}>{part}</React.Fragment>;
+      return (
+        <React.Fragment key={idx}>
+          <a
+            href={rawHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 font-semibold underline decoration-blue-400/80 underline-offset-2 break-all transition-colors"
+            title={`Open download link: ${rawHref}`}
+          >
+            <span>{cleanUrl}</span>
+            <ExternalLink className="w-3.5 h-3.5 shrink-0 inline" />
+          </a>
+          {trailing}
+        </React.Fragment>
+      );
+    });
+  };
+
   // Helper to calculate pricing tiers and savings for the selected product & quantity
   const getPricingForQty = (product: Product | null, qty: number) => {
     if (!product) return { unitPrice: 0, totalActual: 0, savings: 0, discountPercentage: 0 };
@@ -4672,43 +4708,27 @@ export default function CustomerWebsite({
               </div>
             </div>
 
-            {/* 2. UNIT PACK PRICING CONTAINERS — MOVED UP RIGHT BELOW HERO */}
+            {/* 2. UNIT PACK PRICING CONTAINERS — MATCHING PCDEALSINDIA.COM DESIGN */}
             {selectedProduct.category === 'software' && selectedProduct.price > 0 && (() => {
               const configuredTiers = (selectedProduct.bulkTiers && selectedProduct.bulkTiers.length > 0)
                 ? [...selectedProduct.bulkTiers].sort((a, b) => a.quantity - b.quantity)
                 : [{ quantity: 1, discountPercentage: 0, price: selectedProduct.price }];
               const tierCount = configuredTiers.length;
-              const gridColsClass =
-                tierCount === 1
-                  ? 'grid-cols-1 max-w-xs mx-auto'
-                  : tierCount === 2
-                    ? 'grid-cols-1 sm:grid-cols-2 max-w-2xl mx-auto'
-                    : tierCount === 3
-                      ? 'grid-cols-1 sm:grid-cols-3 max-w-4xl mx-auto'
-                      : tierCount === 4
-                        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
-                        : tierCount === 5
-                          ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5'
-                          : tierCount === 6
-                            ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6'
-                            : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4';
-              const tierGradients = [
-                'from-[#511F3C] to-[#3a1327]',
-                'from-[#1D3557] to-[#11223f]',
-                'from-[#2A9D8F] to-[#1e7268]',
-                'from-[#4E1A3D] to-[#3b1331]',
-                'from-[#264653] to-[#1a303a]',
-                'from-[#582C4D] to-[#3b1a32]',
-                'from-[#2C5282] to-[#1A365D]',
+              // Exact pcdealsindia.com gradient palettes (--card-main -> --card-dark)
+              const pcdPalettes = [
+                { main: '#612947', dark: '#4b1331' }, // Plum
+                { main: '#253246', dark: '#0f1c30' }, // Slate Navy
+                { main: '#4b9b9a', dark: '#358584' }, // Muted Teal
+                { main: '#381f28', dark: '#220912' }, // Deep Aubergine (Most Popular)
+                { main: '#264653', dark: '#1a303a' }, // Deep Cyan Slate
+                { main: '#582C4D', dark: '#3b1a32' }, // Purple Maroon
+                { main: '#2C5282', dark: '#1A365D' }, // Steel Blue
               ];
 
               return (
-                <div className="mt-7 bg-white border border-slate-200 rounded-3xl px-4 sm:px-6 lg:px-8 py-8 shadow-sm space-y-6" id="unit-pack-containers">
-                  <div className="text-center max-w-2xl mx-auto space-y-1.5">
-                    <span className="px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full text-[10px] font-extrabold uppercase tracking-widest font-mono inline-flex items-center gap-1">
-                      Wholesaler B2B Program
-                    </span>
-                    <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight font-sans">
+                <div className="mt-7 bg-white border border-slate-200 rounded-2xl px-4 sm:px-6 lg:px-8 py-7 shadow-sm space-y-6" id="unit-pack-containers">
+                  <div className="text-center max-w-2xl mx-auto space-y-1">
+                    <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight font-sans">
                       Select Your Unit Pack &amp; Activate Special Rates
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-500">
@@ -4716,81 +4736,96 @@ export default function CustomerWebsite({
                     </p>
                   </div>
 
-                  <div className={`grid ${gridColsClass} gap-4 pt-1`}>
+                  {/* Exact pcdealsindia.com centered flex-wrap 280x240 cards */}
+                  <div className="flex flex-wrap justify-center gap-4 sm:gap-5 pt-1">
                     {configuredTiers.map((tier, idx) => {
                       const qty = tier.quantity;
                       const unitPrice = tier.price !== undefined ? tier.price : Math.round(selectedProduct.price * (1 - tier.discountPercentage / 100));
                       const totalPrice = unitPrice * qty;
                       const savings = Math.max(0, selectedProduct.price * qty - totalPrice);
-                      const cardBg = tierGradients[idx % tierGradients.length];
-                      const isHotSelling = tierCount >= 3 && idx === Math.floor(tierCount / 2);
-                      const isMostPopular = tierCount >= 2 && idx === tierCount - 1;
+                      const pal = pcdPalettes[idx % pcdPalettes.length];
+                      const isHotSelling = tierCount >= 3 && idx === 2;
+                      const isPopular = tierCount >= 4 ? idx === 3 : (tierCount >= 2 && idx === tierCount - 1);
                       const isSelected = detailQty === qty;
 
                       return (
                         <div
                           key={qty}
                           onClick={() => setDetailQty(qty)}
-                          className={`relative bg-gradient-to-br ${cardBg} text-white rounded-3xl p-4 sm:p-5 flex flex-col justify-between shadow-lg transition-all duration-300 hover:scale-[1.03] hover:shadow-2xl overflow-hidden border cursor-pointer ${
-                            isSelected ? 'border-amber-300 ring-2 ring-amber-300/80' : 'border-white/10'
+                          style={{
+                            background: `linear-gradient(135deg, ${pal.main} 0%, ${pal.dark} 100%)`,
+                          }}
+                          className={`relative w-full sm:w-[272px] h-[238px] rounded-[12px] overflow-hidden text-center text-white flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_10px_26px_rgba(0,0,0,0.18)] ${
+                            isSelected
+                              ? 'border-2 border-amber-300 ring-2 ring-amber-300/60'
+                              : isPopular
+                                ? 'border-2 border-white/75'
+                                : 'border border-white/25'
                           }`}
                         >
-                          {isHotSelling && (
-                            <div className="absolute top-2.5 right-2.5 bg-red-500 text-white text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full shadow-md tracking-wider">
-                              Hot Selling
-                            </div>
-                          )}
-                          {isMostPopular && !isHotSelling && (
-                            <div className="absolute top-2.5 right-2.5 bg-amber-500 text-slate-950 text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full shadow-md tracking-wider">
-                              Best Rate
-                            </div>
-                          )}
-
-                          <div className="space-y-2.5 pt-1">
-                            <div className="text-center font-bold text-[11px] uppercase tracking-widest text-white/85 font-mono">
+                          {/* Header separated by crisp translucent hairline */}
+                          <div className="px-4 py-3 border-b border-white/25 shrink-0">
+                            {isPopular && (
+                              <div className="text-[10.5px] font-bold tracking-[1.5px] uppercase text-white/95 leading-none mb-1">
+                                MOST POPULAR
+                              </div>
+                            )}
+                            <div className="text-[20px] font-bold text-white leading-tight">
                               Buy {qty} {qty === 1 ? 'Unit' : 'Units'}
-                            </div>
-
-                            <div className="text-center">
-                              <div className="text-2xl sm:text-3xl font-black font-mono tracking-tight">
-                                ₹{unitPrice.toLocaleString('en-IN')}
-                              </div>
-                              <div className="text-[10.5px] text-white/75 font-medium mt-0.5">
-                                per unit {qty > 1 ? `• Total ₹${totalPrice.toLocaleString('en-IN')}` : ''}
-                              </div>
-                            </div>
-
-                            <div className="flex justify-center">
-                              <span className="inline-flex items-center gap-1 bg-white/10 border border-white/20 text-white text-[8.5px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                                GST INCLUSIVE
-                              </span>
-                            </div>
-
-                            <div className="text-center font-bold text-xs">
-                              {savings > 0 ? (
-                                <span className="text-emerald-300 bg-white/10 py-1 px-2.5 rounded-full inline-block uppercase tracking-wider text-[9.5px]">
-                                  SAVE ₹{savings.toLocaleString('en-IN')} ({tier.discountPercentage}%)
-                                </span>
-                              ) : (
-                                <span className="text-white/65 text-[9.5px] uppercase tracking-wider">
-                                  Standard Retail Rate
-                                </span>
-                              )}
                             </div>
                           </div>
 
-                          <div className="mt-4 pt-3.5 border-t border-white/10">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                triggerBuyNowModal(selectedProduct, qty);
-                              }}
-                              className="w-full bg-white hover:bg-slate-100 text-slate-900 font-extrabold py-2 rounded-2xl text-[11px] uppercase tracking-wider transition-all duration-150 active:scale-95 shadow-lg shadow-black/10 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
-                            >
-                              Buy Now ({qty} {qty === 1 ? 'Unit' : 'Units'})
-                            </button>
+                          {/* Body matching exact pcdealsindia.com spacing */}
+                          <div className="flex-1 flex flex-col justify-between px-4 py-3 gap-1.5">
+                            <div>
+                              <div className="flex items-baseline justify-center gap-1 leading-none">
+                                <span className="text-[26px] font-bold text-white">₹</span>
+                                <span className="text-[36px] font-bold text-white tracking-tight">
+                                  {unitPrice.toLocaleString('en-IN')}
+                                </span>
+                                <span className="text-[15px] font-normal text-white/90">/unit</span>
+                              </div>
+
+                              <div className="mt-2 flex justify-center">
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 text-[10.5px] font-semibold text-white">
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-300 shrink-0" />
+                                  GST Inclusive
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="min-h-[18px] text-[12.5px] font-semibold text-white leading-tight">
+                              {savings > 0 ? (
+                                <span>
+                                  SAVE TOTAL ₹{savings.toLocaleString('en-IN')}
+                                  {tier.discountPercentage > 0 ? ` (${tier.discountPercentage}%)` : ''}
+                                </span>
+                              ) : (
+                                <span className="text-white/75 text-[11px] font-medium">
+                                  Total: ₹{totalPrice.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Bottom Actions Row: optional Hot Selling badge + crisp white BUY NOW pill */}
+                            <div className="flex items-center gap-2 mt-auto pt-1">
+                              {isHotSelling && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[10px] font-black uppercase tracking-wide whitespace-nowrap shrink-0 shadow-sm">
+                                  🔥 Hot Selling
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  triggerBuyNowModal(selectedProduct, qty);
+                                }}
+                                style={{ color: pal.dark }}
+                                className="flex-1 min-w-0 py-2 px-4 rounded-full bg-white hover:bg-slate-50 font-bold text-[12.5px] uppercase tracking-wide transition-all duration-200 hover:scale-[1.03] active:scale-95 shadow-[0_6px_14px_rgba(0,0,0,0.16)] cursor-pointer whitespace-nowrap"
+                              >
+                                BUY NOW
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -4808,9 +4843,9 @@ export default function CustomerWebsite({
                   <h4 className="text-xs font-bold text-blue-600 uppercase tracking-widest font-mono">
                     Product Description
                   </h4>
-                  <p className="text-slate-600 text-sm sm:text-[15px] leading-relaxed whitespace-pre-line">
-                    {selectedProduct.longDescription || selectedProduct.description}
-                  </p>
+                  <div className="text-slate-600 text-sm sm:text-[15px] leading-relaxed whitespace-pre-line break-words">
+                    {renderDescriptionWithLinks(selectedProduct.longDescription || selectedProduct.description)}
+                  </div>
                 </div>
 
                 {(selectedProduct.features || []).length > 0 && (

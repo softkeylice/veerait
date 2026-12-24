@@ -1534,6 +1534,7 @@ app.use((req: any, res, next) => {
 });
 
 app.use(express.json({
+  limit: '20mb',
   verify: (req: any, res, buf) => {
     req.rawBody = buf;
   }
@@ -6794,6 +6795,363 @@ app.use(async (req, res, next) => {
   });
 
   // 9.7 CORE NOTIFICATION DISPATCH ROUTER (Real WhatsApp Cloud API & Node SMTP)
+  // =========================================================================
+  // SERVER-SIDE STORE DATABASE & ROLLING AUTO-BACKUP (PCDealsIndia-style)
+  // Real orders, keys, wallets, resellers, and catalog persist on server disk
+  // instead of relying on browser localStorage as a backup.
+  // =========================================================================
+  const STORE_DB_FILE = path.join(process.cwd(), "store_db.json");
+  const STORE_BACKUPS_DIR = path.join(process.cwd(), "store_backups");
+  const MAX_BACKUP_SNAPSHOTS = 15;
+
+  interface StoreDbState {
+    products: any[];
+    categories: any[];
+    coupons: any[];
+    banners: any[];
+    orders: any[];
+    licenseKeys: any[];
+    licenseHistory: any[];
+    resellers: any[];
+    walletTransactions: any[];
+    updatedAt: string | null;
+  }
+
+  const EMPTY_STORE_DB: StoreDbState = {
+    products: [],
+    categories: [],
+    coupons: [],
+    banners: [],
+    orders: [],
+    licenseKeys: [],
+    licenseHistory: [],
+    resellers: [],
+    walletTransactions: [],
+    updatedAt: null
+  };
+
+  function ensureBackupsDir() {
+    if (!fs.existsSync(STORE_BACKUPS_DIR)) {
+      fs.mkdirSync(STORE_BACKUPS_DIR, { recursive: true });
+    }
+  }
+
+  function readStoreDb(): StoreDbState {
+    try {
+      if (fs.existsSync(STORE_DB_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(STORE_DB_FILE, "utf-8"));
+        return {
+          products: Array.isArray(parsed.products) ? parsed.products : [],
+          categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+          coupons: Array.isArray(parsed.coupons) ? parsed.coupons : [],
+          banners: Array.isArray(parsed.banners) ? parsed.banners : [],
+          orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+          licenseKeys: Array.isArray(parsed.licenseKeys) ? parsed.licenseKeys : [],
+          licenseHistory: Array.isArray(parsed.licenseHistory) ? parsed.licenseHistory : [],
+          resellers: Array.isArray(parsed.resellers) ? parsed.resellers : [],
+          walletTransactions: Array.isArray(parsed.walletTransactions) ? parsed.walletTransactions : [],
+          updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null
+        };
+      }
+    } catch (err) {
+      console.error("[STORE DB] Read failed:", err);
+    }
+    return { ...EMPTY_STORE_DB };
+  }
+
+  function writeStoreDb(state: StoreDbState) {
+    const next: StoreDbState = { ...state, updatedAt: new Date().toISOString() };
+    const tmpFile = `${STORE_DB_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(next), "utf-8");
+    fs.renameSync(tmpFile, STORE_DB_FILE);
+    return next;
+  }
+
+  function createServerBackupSnapshot(tag = "auto"): { fileName: string; sizeBytes: number; createdAt: string } {
+    ensureBackupsDir();
+    const current = readStoreDb();
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const safeTag = tag.replace(/[^a-z0-9_-]/gi, "").slice(0, 16) || "auto";
+    const fileName = `backup-${stamp}-${safeTag}.json`;
+    const filePath = path.join(STORE_BACKUPS_DIR, fileName);
+    const payload = JSON.stringify(current, null, 2);
+    fs.writeFileSync(filePath, payload, "utf-8");
+
+    // Prune older snapshots beyond MAX_BACKUP_SNAPSHOTS
+    try {
+      const files = fs
+        .readdirSync(STORE_BACKUPS_DIR)
+        .filter((f) => /^backup-[a-zA-Z0-9_-]+\.json$/.test(f))
+        .sort()
+        .reverse();
+      for (const oldFile of files.slice(MAX_BACKUP_SNAPSHOTS)) {
+        fs.unlinkSync(path.join(STORE_BACKUPS_DIR, oldFile));
+      }
+    } catch (pruneErr) {
+      console.warn("[STORE BACKUP] Prune warning:", pruneErr);
+    }
+
+    const stat = fs.statSync(filePath);
+    return { fileName, sizeBytes: stat.size, createdAt: new Date().toISOString() };
+  }
+
+  // Public bootstrap: ONLY non-sensitive storefront catalog data
+  app.get("/api/store/bootstrap", (req, res) => {
+    const db = readStoreDb();
+    return res.json({
+      storageMode: "server_db",
+      updatedAt: db.updatedAt,
+      products: db.products,
+      categories: db.categories,
+      banners: db.banners
+    });
+  });
+
+  // Private hydration: role-scoped so customers never see other users' orders or unassigned keys
+  app.get("/api/store/private", authenticateJwt, (req: any, res: any) => {
+    const db = readStoreDb();
+    const userEmail = String(req.user?.email || "").toLowerCase().trim();
+    const userId = String(req.user?.id || req.user?.userId || "");
+    const isAdmin = req.user?.role === "admin";
+
+    if (isAdmin) {
+      return res.json({
+        role: "admin",
+        updatedAt: db.updatedAt,
+        coupons: db.coupons,
+        orders: db.orders,
+        licenseKeys: db.licenseKeys,
+        licenseHistory: db.licenseHistory,
+        resellers: db.resellers,
+        walletTransactions: db.walletTransactions
+      });
+    }
+
+    const myReseller = db.resellers.filter(
+      (r: any) => String(r.email || "").toLowerCase().trim() === userEmail || (userId && r.userId === userId)
+    );
+    const myResellerIds = new Set(myReseller.map((r: any) => r.userId));
+    const myOrders = db.orders.filter(
+      (o: any) => String(o.customerEmail || "").toLowerCase().trim() === userEmail
+    );
+    const myTransactions = db.walletTransactions.filter(
+      (t: any) =>
+        myResellerIds.has(t.resellerId) ||
+        String(t.resellerId || "").toLowerCase().trim() === userEmail
+    );
+
+    return res.json({
+      role: req.user?.role || "customer",
+      updatedAt: db.updatedAt,
+      orders: myOrders,
+      resellers: myReseller,
+      walletTransactions: myTransactions
+    });
+  });
+
+  // Admin full-state sync to server DB
+  app.post("/api/admin/store/sync", authenticateJwt, requireAdmin, (req: any, res: any) => {
+    try {
+      const body = req.body || {};
+      const current = readStoreDb();
+      const next: StoreDbState = {
+        products: Array.isArray(body.products) ? body.products : current.products,
+        categories: Array.isArray(body.categories) ? body.categories : current.categories,
+        coupons: Array.isArray(body.coupons) ? body.coupons : current.coupons,
+        banners: Array.isArray(body.banners) ? body.banners : current.banners,
+        orders: Array.isArray(body.orders) ? body.orders : current.orders,
+        licenseKeys: Array.isArray(body.licenseKeys) ? body.licenseKeys : current.licenseKeys,
+        licenseHistory: Array.isArray(body.licenseHistory) ? body.licenseHistory : current.licenseHistory,
+        resellers: Array.isArray(body.resellers) ? body.resellers : current.resellers,
+        walletTransactions: Array.isArray(body.walletTransactions) ? body.walletTransactions : current.walletTransactions,
+        updatedAt: current.updatedAt
+      };
+      const saved = writeStoreDb(next);
+      return res.json({ ok: true, updatedAt: saved.updatedAt });
+    } catch (err: any) {
+      console.error("[STORE DB] Sync failed:", err);
+      return res.status(500).json({ error: "Failed to persist store database on server." });
+    }
+  });
+
+  // Customer order persistence onto server DB
+  app.post("/api/store/order-sync", optionalAuthenticateJwt, (req: any, res: any) => {
+    try {
+      const { order, assignedKeyIds } = req.body || {};
+      if (!order || !order.id || !order.customerEmail) {
+        return res.status(400).json({ error: "Valid order payload required." });
+      }
+      const db = readStoreDb();
+      const existsIdx = db.orders.findIndex((o: any) => o.id === order.id);
+      if (existsIdx >= 0) {
+        db.orders[existsIdx] = order;
+      } else {
+        db.orders.unshift(order);
+      }
+      if (Array.isArray(assignedKeyIds) && assignedKeyIds.length > 0) {
+        const keySet = new Set(assignedKeyIds);
+        db.licenseKeys = db.licenseKeys.map((k: any) =>
+          keySet.has(k.id)
+            ? {
+                ...k,
+                status: "sold",
+                assignedOrderId: order.id,
+                assignedToEmail: order.customerEmail,
+                assignedAt: new Date().toISOString()
+              }
+            : k
+        );
+      }
+      const saved = writeStoreDb(db);
+      return res.json({ ok: true, updatedAt: saved.updatedAt });
+    } catch (err: any) {
+      console.error("[STORE DB] Order sync failed:", err);
+      return res.status(500).json({ error: "Failed to save order to server database." });
+    }
+  });
+
+  // Customer/B2B wallet request persistence (server forces pending status on topup/withdrawal)
+  app.post("/api/store/wallet-request", authenticateJwt, (req: any, res: any) => {
+    try {
+      const { transaction } = req.body || {};
+      if (!transaction || !transaction.id || !transaction.type) {
+        return res.status(400).json({ error: "Valid wallet transaction required." });
+      }
+      const allowedTypes = new Set(["topup", "withdrawal"]);
+      if (!allowedTypes.has(transaction.type)) {
+        return res.status(403).json({ error: "Unsupported customer wallet action." });
+      }
+      const amount = Number(transaction.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ error: "Amount must be positive." });
+      }
+      const db = readStoreDb();
+      const safeTx = {
+        ...transaction,
+        amount,
+        status: "pending", // Server-enforced: only Admin can approve/credit
+        resellerId: transaction.resellerId || req.user?.email || req.user?.id,
+        createdAt: transaction.createdAt || new Date().toISOString()
+      };
+      const exists = db.walletTransactions.some((t: any) => t.id === safeTx.id);
+      if (!exists) {
+        db.walletTransactions.unshift(safeTx);
+        writeStoreDb(db);
+      }
+      return res.json({ ok: true, transaction: safeTx });
+    } catch (err: any) {
+      console.error("[STORE DB] Wallet request failed:", err);
+      return res.status(500).json({ error: "Failed to submit wallet request." });
+    }
+  });
+
+  // Admin: list server database status & backup snapshots
+  app.get("/api/admin/backups", authenticateJwt, requireAdmin, (req: any, res: any) => {
+    ensureBackupsDir();
+    const db = readStoreDb();
+    let dbSizeBytes = 0;
+    try {
+      if (fs.existsSync(STORE_DB_FILE)) {
+        dbSizeBytes = fs.statSync(STORE_DB_FILE).size;
+      }
+    } catch {}
+
+    const backups = fs
+      .readdirSync(STORE_BACKUPS_DIR)
+      .filter((f) => /^backup-[a-zA-Z0-9_-]+\.json$/.test(f))
+      .sort()
+      .reverse()
+      .map((fileName) => {
+        const full = path.join(STORE_BACKUPS_DIR, fileName);
+        const stat = fs.statSync(full);
+        let counts;
+        try {
+          const parsed = JSON.parse(fs.readFileSync(full, "utf-8"));
+          counts = {
+            products: Array.isArray(parsed.products) ? parsed.products.length : 0,
+            orders: Array.isArray(parsed.orders) ? parsed.orders.length : 0,
+            licenseKeys: Array.isArray(parsed.licenseKeys) ? parsed.licenseKeys.length : 0,
+            resellers: Array.isArray(parsed.resellers) ? parsed.resellers.length : 0,
+            walletTransactions: Array.isArray(parsed.walletTransactions) ? parsed.walletTransactions.length : 0
+          };
+        } catch {}
+        return {
+          fileName,
+          sizeBytes: stat.size,
+          createdAt: stat.mtime.toISOString(),
+          counts
+        };
+      });
+
+    return res.json({
+      storageMode: "server_db",
+      dbSizeBytes,
+      updatedAt: db.updatedAt,
+      counts: {
+        products: db.products.length,
+        categories: db.categories.length,
+        coupons: db.coupons.length,
+        banners: db.banners.length,
+        orders: db.orders.length,
+        licenseKeys: db.licenseKeys.length,
+        resellers: db.resellers.length,
+        walletTransactions: db.walletTransactions.length
+      },
+      backups
+    });
+  });
+
+  // Admin: create immediate server backup snapshot
+  app.post("/api/admin/backups/create", authenticateJwt, requireAdmin, (req: any, res: any) => {
+    try {
+      const snap = createServerBackupSnapshot("manual");
+      return res.json({ ok: true, ...snap });
+    } catch (err: any) {
+      return res.status(500).json({ error: "Failed to create backup snapshot." });
+    }
+  });
+
+  // Admin: download full server database JSON backup
+  app.get("/api/admin/backups/download", authenticateJwt, requireAdmin, (req: any, res: any) => {
+    const db = readStoreDb();
+    const dateStr = new Date().toISOString().slice(0, 10);
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="veerait-server-backup-${dateStr}.json"`);
+    return res.send(JSON.stringify(db, null, 2));
+  });
+
+  // Admin: restore server database from a snapshot (path-traversal safe)
+  app.post("/api/admin/backups/restore", authenticateJwt, requireAdmin, (req: any, res: any) => {
+    try {
+      const rawName = String(req.body?.fileName || "");
+      const safeName = path.basename(rawName);
+      if (!/^backup-[a-zA-Z0-9_-]+\.json$/.test(safeName)) {
+        return res.status(400).json({ error: "Invalid backup filename." });
+      }
+      const targetPath = path.join(STORE_BACKUPS_DIR, safeName);
+      if (!fs.existsSync(targetPath)) {
+        return res.status(404).json({ error: "Backup snapshot not found." });
+      }
+      createServerBackupSnapshot("pre-restore");
+      const parsed = JSON.parse(fs.readFileSync(targetPath, "utf-8"));
+      writeStoreDb({
+        products: Array.isArray(parsed.products) ? parsed.products : [],
+        categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+        coupons: Array.isArray(parsed.coupons) ? parsed.coupons : [],
+        banners: Array.isArray(parsed.banners) ? parsed.banners : [],
+        orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+        licenseKeys: Array.isArray(parsed.licenseKeys) ? parsed.licenseKeys : [],
+        licenseHistory: Array.isArray(parsed.licenseHistory) ? parsed.licenseHistory : [],
+        resellers: Array.isArray(parsed.resellers) ? parsed.resellers : [],
+        walletTransactions: Array.isArray(parsed.walletTransactions) ? parsed.walletTransactions : [],
+        updatedAt: null
+      });
+      return res.json({ ok: true, restoredFrom: safeName });
+    } catch (err: any) {
+      return res.status(500).json({ error: "Failed to restore backup snapshot." });
+    }
+  });
+
   app.post("/api/notify/send", optionalAuthenticateJwt, async (req: any, res) => {
     const { order, channel } = req.body;
 

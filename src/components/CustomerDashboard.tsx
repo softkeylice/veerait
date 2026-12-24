@@ -32,13 +32,14 @@ interface CustomerDashboardProps {
     pin?: string;
   } | null;
   addNotification: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
-  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking') => void;
+  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup') => void;
   setUser?: (user: any) => void;
   handleLogout?: () => void;
   resellers?: B2BReseller[];
   setResellers?: (value: B2BReseller[] | ((prev: B2BReseller[]) => B2BReseller[])) => void;
   walletTransactions?: WalletTransaction[];
   setWalletTransactions?: (value: WalletTransaction[] | ((prev: WalletTransaction[]) => WalletTransaction[])) => void;
+  onOpenAddMoney?: () => void;
 }
 
 export default function CustomerDashboard({
@@ -51,7 +52,8 @@ export default function CustomerDashboard({
   resellers = [],
   setResellers = () => {},
   walletTransactions = [],
-  setWalletTransactions = () => {}
+  setWalletTransactions = () => {},
+  onOpenAddMoney
 }: CustomerDashboardProps) {
   // 8 Specific Sections state + B2B tab
   const [activeTab, setActiveTab] = useState<'overview' | 'profile' | 'orders' | 'licenses' | 'hardware' | 'downloads' | 'payments' | 'whatsapp' | 'b2b'>('overview');
@@ -1083,16 +1085,29 @@ export default function CustomerDashboard({
                       </div>
 
                       {/* Card 3: Prepaid Balance */}
-                      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-amber-100/80 text-amber-600 flex items-center justify-center shrink-0">
-                            <Wallet className="w-5 h-5 text-amber-600" />
+                      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-amber-100/80 text-amber-600 flex items-center justify-center shrink-0">
+                                <Wallet className="w-5 h-5 text-amber-600" />
+                              </div>
+                              <span className="text-sm font-bold text-slate-700">Prepaid Balance</span>
+                            </div>
                           </div>
-                          <span className="text-sm font-bold text-slate-700">Prepaid Balance</span>
+                          <p className="text-3xl sm:text-4xl font-black text-slate-900 mt-3 font-sans">
+                            ₹{(resellers.find(r => r.email.toLowerCase() === (user?.email || '').toLowerCase())?.walletBalance || 0).toLocaleString('en-IN')}
+                          </p>
                         </div>
-                        <p className="text-3xl sm:text-4xl font-black text-slate-900 mt-3 font-sans">
-                          Rs. 0
-                        </p>
+                        {onOpenAddMoney && (
+                          <button
+                            type="button"
+                            onClick={onOpenAddMoney}
+                            className="mt-3 w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold tracking-wide transition-colors cursor-pointer"
+                          >
+                            + Add Money (Up to 4% Cashback)
+                          </button>
+                        )}
                       </div>
 
                       {/* Card 4: Member Since */}
@@ -2065,16 +2080,27 @@ export default function CustomerDashboard({
                           </div>
                           <div>
                             <h3 className="text-xl md:text-2xl font-black text-slate-950 font-mono tracking-tight">₹{currentReseller.walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</h3>
-                            <button
-                              onClick={() => {
-                                setPayoutAmount(currentReseller.walletBalance);
-                                setShowWithdrawModal(true);
-                              }}
-                              disabled={currentReseller.walletBalance <= 0}
-                              className="mt-3 w-full py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10px] font-black rounded-lg uppercase tracking-wider cursor-pointer shadow-sm shadow-emerald-50 text-center"
-                            >
-                              Withdraw Funds
-                            </button>
+                            <div className="mt-3 flex flex-col gap-1.5">
+                              {onOpenAddMoney && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenAddMoney}
+                                  className="w-full py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-black rounded-lg uppercase tracking-wider cursor-pointer text-center"
+                                >
+                                  + Add Prepaid Funds
+                                </button>
+                              )}
+                              <button
+                                onClick={() => {
+                                  setPayoutAmount(currentReseller.walletBalance);
+                                  setShowWithdrawModal(true);
+                                }}
+                                disabled={currentReseller.walletBalance <= 0}
+                                className="w-full py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10px] font-black rounded-lg uppercase tracking-wider cursor-pointer shadow-sm shadow-emerald-50 text-center"
+                              >
+                                Withdraw Funds
+                              </button>
+                            </div>
                           </div>
                         </div>
 

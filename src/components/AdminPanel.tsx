@@ -16,6 +16,7 @@ import {
   exportSalesReportExcel,
   toLocalDateStr
 } from '../utils/adminExcelExports';
+import ServerBackupCard from './ServerBackupCard';
 import ImageUploader from './ImageUploader';
 import VeeraitLogo from './VeeraitLogo';
 import { isDummyOrTestOrder, isRealPaidSale } from '../utils/salesFilter';
@@ -2509,6 +2510,79 @@ export default function AdminPanel({
     }));
 
     addNotification('Payout Rejected', `Payout request has been rejected. ₹${tx.amount.toLocaleString('en-IN')} has been refunded to the partner's wallet.`, 'warning');
+  };
+
+  const handleApproveTopup = (txId: string) => {
+    const tx = walletTransactions.find(t => t.id === txId);
+    if (!tx || tx.status !== 'pending') return;
+
+    const bonus = tx.cashbackBonus || 0;
+    const totalCredit = tx.amount + bonus;
+    const txTarget = tx.resellerId.toLowerCase().trim();
+
+    const matchedReseller = resellers.find(
+      r => r.userId === tx.resellerId || r.email.toLowerCase().trim() === txTarget
+    );
+
+    if (matchedReseller) {
+      setResellers(prev => prev.map(r => {
+        if (r.userId === matchedReseller.userId) {
+          return { ...r, walletBalance: r.walletBalance + totalCredit };
+        }
+        return r;
+      }));
+    } else {
+      const emailMatch = tx.description.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+      const email = emailMatch ? emailMatch[0].toLowerCase() : (txTarget.includes('@') ? txTarget : `${txTarget}@customer.local`);
+      const namePart = email.split('@')[0];
+      const autoCode = `PREPAID${Math.floor(1000 + Math.random() * 9000)}`;
+      const newReseller: B2BReseller = {
+        userId: tx.resellerId,
+        email,
+        name: namePart,
+        referralCode: autoCode,
+        commissionRate: 10,
+        walletBalance: totalCredit,
+        lifetimeEarnings: 0,
+        joinedAt: new Date().toISOString(),
+        status: 'active'
+      };
+      setResellers(prev => [...prev, newReseller]);
+    }
+
+    const updatedTxs: WalletTransaction[] = walletTransactions.map(t =>
+      t.id === txId ? { ...t, status: 'completed' as const } : t
+    );
+
+    if (bonus > 0) {
+      updatedTxs.unshift({
+        id: `cashback-${Date.now()}`,
+        resellerId: matchedReseller?.userId || tx.resellerId,
+        type: 'cashback',
+        amount: bonus,
+        status: 'completed',
+        description: `Cashback Bonus credited on Prepaid Top-Up (${tx.paymentRef || tx.id})`,
+        createdAt: new Date().toISOString()
+      });
+    }
+
+    setWalletTransactions(updatedTxs);
+    addNotification(
+      'Top-Up Approved',
+      `₹${tx.amount.toLocaleString('en-IN')}${bonus > 0 ? ` + ₹${bonus.toLocaleString('en-IN')} cashback` : ''} credited to wallet.`,
+      'success'
+    );
+  };
+
+  const handleRejectTopup = (txId: string) => {
+    const tx = walletTransactions.find(t => t.id === txId);
+    if (!tx) return;
+    setWalletTransactions(prev => prev.map(t =>
+      t.id === txId
+        ? { ...t, status: 'failed' as const, description: `${t.description} (Rejected by Admin)` }
+        : t
+    ));
+    addNotification('Top-Up Rejected', `Prepaid wallet top-up request ${txId} has been rejected.`, 'warning');
   };
 
   const handleAdjustBalance = (e: React.FormEvent) => {
@@ -8774,6 +8848,9 @@ export default function AdminPanel({
               </div>
             </div>
 
+            {/* SERVER DATABASE & AUTO-BACKUP CARD */}
+            <ServerBackupCard addNotification={addNotification} />
+
             {/* RAZORPAY WEBHOOK CONFIGURATION CARD */}
             <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm max-w-3xl space-y-6" id="razorpay-webhook-config-card">
               <div>
@@ -9521,6 +9598,84 @@ export default function AdminPanel({
                   </div>
                 </div>
 
+                {/* 1b. Pending Prepaid Wallet Top-Up Requests Panel */}
+                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                  <div className="bg-emerald-50/70 border-b border-emerald-200/80 px-6 py-4 flex justify-between items-center">
+                    <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider font-sans flex items-center gap-1.5">
+                      <Wallet className="w-4 h-4 text-emerald-600" />
+                      Pending Prepaid Top-Ups ({walletTransactions.filter(tx => tx.type === 'topup' && tx.status === 'pending').length})
+                    </h4>
+                    <span className="text-[9px] bg-emerald-100 text-emerald-800 border border-emerald-200 font-mono font-bold px-2 py-0.5 rounded-full">Verify UTR</span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    {(() => {
+                      const pendingTopups = walletTransactions.filter(
+                        tx => tx.type === 'topup' && tx.status === 'pending'
+                      );
+                      if (pendingTopups.length === 0) {
+                        return (
+                          <p className="p-8 text-center text-slate-400 italic text-xs">No pending prepaid wallet top-up requests.</p>
+                        );
+                      }
+                      return (
+                        <table className="w-full text-left border-collapse text-xs font-sans">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-400 uppercase font-extrabold tracking-wider text-[9px]">
+                              <th className="px-5 py-3">User / Partner</th>
+                              <th className="px-5 py-3">Ref / UTR</th>
+                              <th className="px-5 py-3 font-mono">Deposit + Bonus</th>
+                              <th className="px-5 py-3 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {pendingTopups.map(tx => {
+                              const partner = resellers.find(
+                                r => r.userId === tx.resellerId || r.email.toLowerCase() === tx.resellerId.toLowerCase()
+                              );
+                              const bonus = tx.cashbackBonus || 0;
+                              return (
+                                <tr key={tx.id} className="hover:bg-slate-50 transition-colors text-slate-700">
+                                  <td className="px-5 py-3.5 space-y-0.5">
+                                    <div className="font-bold text-slate-800">{partner?.name || tx.resellerId}</div>
+                                    <div className="text-[10px] text-slate-400 font-mono">{new Date(tx.createdAt).toLocaleString()}</div>
+                                  </td>
+                                  <td className="px-5 py-3.5">
+                                    <div className="font-mono text-[11px] font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-0.5 inline-block">
+                                      {tx.paymentRef || '—'}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500 mt-0.5 max-w-[200px] truncate">{tx.description}</div>
+                                  </td>
+                                  <td className="px-5 py-3.5 font-mono">
+                                    <div className="font-black text-slate-950">₹{tx.amount.toLocaleString('en-IN')}</div>
+                                    {bonus > 0 && (
+                                      <div className="text-[10px] font-bold text-emerald-600">+₹{bonus.toLocaleString('en-IN')} cashback</div>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+                                    <button
+                                      onClick={() => handleApproveTopup(tx.id)}
+                                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg text-[10px] uppercase transition-all cursor-pointer"
+                                    >
+                                      Approve &amp; Credit
+                                    </button>
+                                    <button
+                                      onClick={() => handleRejectTopup(tx.id)}
+                                      className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold rounded-lg text-[10px] uppercase transition-all cursor-pointer"
+                                    >
+                                      Reject
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      );
+                    })()}
+                  </div>
+                </div>
+
                 {/* 2. Payout Request Panel */}
                 <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
                   <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex justify-between items-center">
@@ -9725,8 +9880,12 @@ export default function AdminPanel({
                               <span className="text-[9px] text-slate-400 font-mono block">{new Date(tx.createdAt).toLocaleString()}</span>
                             </div>
                             <div className="text-right shrink-0">
-                              <div className={`font-mono font-extrabold ${tx.type === 'commission' ? 'text-emerald-600' : 'text-red-500'}`}>
-                                {tx.type === 'commission' ? '+' : '-'}₹{tx.amount.toLocaleString('en-IN')}
+                              <div className={`font-mono font-extrabold ${
+                                tx.type === 'commission' || tx.type === 'topup' || tx.type === 'cashback' || (tx.type === 'admin_adjustment' && tx.amount >= 0)
+                                  ? 'text-emerald-600'
+                                  : 'text-red-500'
+                              }`}>
+                                {tx.type === 'commission' || tx.type === 'topup' || tx.type === 'cashback' || (tx.type === 'admin_adjustment' && tx.amount >= 0) ? '+' : '-'}₹{Math.abs(tx.amount).toLocaleString('en-IN')}
                               </div>
                               <span className={`inline-block text-[8px] font-black uppercase px-1 rounded tracking-wider ${
                                 tx.status === 'completed' ? 'bg-green-50 text-green-700 border border-green-150' :

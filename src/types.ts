@@ -120,8 +120,10 @@ export interface B2BReseller {
 export interface WalletTransaction {
   id: string;
   resellerId: string; // userId
-  type: 'commission' | 'withdrawal' | 'admin_adjustment';
+  type: 'commission' | 'withdrawal' | 'admin_adjustment' | 'topup' | 'cashback';
   amount: number;
+  cashbackBonus?: number;
+  paymentRef?: string;
   status: 'completed' | 'pending' | 'failed';
   description: string;
   orderId?: string;
