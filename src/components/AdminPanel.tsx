@@ -291,6 +291,24 @@ export default function AdminPanel({
   const [isPurgingDummyOrders, setIsPurgingDummyOrders] = useState(false);
   const [isSyncingOrders, setIsSyncingOrders] = useState(false);
   const [dbDummyCount, setDbDummyCount] = useState(0);
+  const [mysqlStatus, setMysqlStatus] = useState<{ configured: boolean; connected: boolean } | null>(null);
+
+  const checkMysqlStatus = async () => {
+    const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+    if (!token) return;
+    try {
+      const res = await fetch('/api/admin/mysql/status', {
+        cache: 'no-store',
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setMysqlStatus({ configured: Boolean(data.configured), connected: Boolean(data.connected) });
+      }
+    } catch {
+      // Keep fallback status label
+    }
+  };
 
   const syncLiveOrdersFromSupabase = async (silent = false) => {
     const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
@@ -312,7 +330,7 @@ export default function AdminPanel({
           setOrders(data.orders);
         }
         if (!silent) {
-          addNotification('Supabase Synced', `Loaded ${data.orders.length} live order(s) directly from database.`, 'success');
+          addNotification('Database Synced', `Loaded ${data.orders.length} live order(s) directly from server database.`, 'success');
         }
       }
     } catch (err: any) {
@@ -514,6 +532,9 @@ export default function AdminPanel({
     }
     if (activeTab === 'metrics' || activeTab === 'orders' || activeTab === 'customers' || activeTab === 'reports') {
       syncLiveOrdersFromSupabase(true);
+    }
+    if (activeTab === 'license-pools' || activeTab === 'orders' || activeTab === 'settings' || activeTab === 'metrics') {
+      checkMysqlStatus();
     }
   }, [activeTab]);
 
@@ -1948,7 +1969,7 @@ export default function AdminPanel({
     );
     addNotification(
       'Price Updated',
-      `"${prod.name}" updated to ₹${nextPrice.toLocaleString('en-IN')}${cleanOriginal > 0 ? ` (MRP ₹${cleanOriginal.toLocaleString('en-IN')})` : ''} and queued for Supabase sync.`,
+      `"${prod.name}" updated to ₹${nextPrice.toLocaleString('en-IN')}${cleanOriginal > 0 ? ` (MRP ₹${cleanOriginal.toLocaleString('en-IN')})` : ''} and queued for database sync.`,
       'success'
     );
   };
@@ -2225,9 +2246,9 @@ export default function AdminPanel({
           if (type === 'mobile') setMobileImage(dataUrl);
           
           // Log success to terminal logs and alert user
-          const uploadLog = `[${new Date().toLocaleTimeString()}] Supabase Storage: Successfully uploaded "${file.name}" to bucket "banner-images" (Size: ${(file.size / 1024).toFixed(1)} KB, Content-Type: ${file.type})`;
+          const uploadLog = `[${new Date().toLocaleTimeString()}] Banner Storage: Successfully processed "${file.name}" (Size: ${(file.size / 1024).toFixed(1)} KB, Content-Type: ${file.type})`;
           setSimulatedNotifyLogs(prev => [uploadLog, ...prev]);
-          addNotification('Supabase Storage Uploaded', `File saved to bucket "banner-images" under /banners/${type}_${Date.now()}`, 'success');
+          addNotification('Banner Image Ready', `Image processed under /banners/${type}_${Date.now()}`, 'success');
         } else {
           setUploadProgress(prev => ({ ...prev, [type]: currentProgress }));
         }
@@ -2274,10 +2295,10 @@ export default function AdminPanel({
     setNewBannerSubtitle('');
     setNewBannerLinkUrl('');
     setNewBannerLinkText('Learn More');
-    addNotification('Banner Created', `"${createdBanner.name}" saved inside Supabase Database successfully.`, 'success');
+    addNotification('Banner Created', `"${createdBanner.name}" saved to the server database successfully.`, 'success');
     
     // Log database transaction
-    const dbLog = `[${new Date().toLocaleTimeString()}] Supabase Database: Inserted 1 row into table "banners" (id: ${createdBanner.id}, position: ${createdBanner.position})`;
+    const dbLog = `[${new Date().toLocaleTimeString()}] Server Database: Inserted 1 row into table "banners" (id: ${createdBanner.id}, position: ${createdBanner.position})`;
     setSimulatedNotifyLogs(prev => [dbLog, ...prev]);
   };
 
@@ -2286,7 +2307,7 @@ export default function AdminPanel({
       setBanners(banners.filter(b => b.id !== bannerId));
       addNotification('Banner Removed', 'Promo banner deleted from database.', 'info');
       
-      const dbLog = `[${new Date().toLocaleTimeString()}] Supabase Database: Deleted row from table "banners" where id = "${bannerId}"`;
+      const dbLog = `[${new Date().toLocaleTimeString()}] Server Database: Deleted row from table "banners" where id = "${bannerId}"`;
       setSimulatedNotifyLogs(prev => [dbLog, ...prev]);
     }
   };
@@ -2723,8 +2744,8 @@ export default function AdminPanel({
 
   const handlePurgeDummyOrders = async (mode: 'dummy_only' | 'before_date' = 'dummy_only', beforeDate?: string) => {
     const confirmMsg = mode === 'before_date' && beforeDate
-      ? `Delete all test/historical orders before ${beforeDate} from Supabase and server logs? This cannot be undone.`
-      : 'Permanently delete all dummy, simulated, test, and unpaid orders from Supabase and server logs?';
+      ? `Delete all test/historical orders before ${beforeDate} from the server database and logs? This cannot be undone.`
+      : 'Permanently delete all dummy, simulated, test, and unpaid orders from the server database and logs?';
     if (!window.confirm(confirmMsg)) return;
 
     setIsPurgingDummyOrders(true);
@@ -3921,7 +3942,9 @@ export default function AdminPanel({
                         <h3 className="text-sm font-bold text-slate-900">
                           {editingProduct ? `Edit Profile workspace: "${editingProduct.name}"` : 'Register New Catalog Entry'}
                         </h3>
-                        <p className="text-[10px] text-slate-400 font-mono">Simulating Supabase Real-Time Sync Pipeline</p>
+                        <p className="text-[10px] text-slate-400 font-mono">
+                          {mysqlStatus?.connected ? 'Hostinger MySQL Live Sync' : 'Server Database Sync Pipeline'}
+                        </p>
                       </div>
                     </div>
                     <button
@@ -4480,7 +4503,7 @@ export default function AdminPanel({
                           className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-all shadow-md shadow-blue-100 flex items-center gap-1.5 cursor-pointer"
                         >
                           <Save className="w-4 h-4" />
-                          {editingProduct ? 'Commit Changes to Supabase' : 'Create & Publish Listing'}
+                          {editingProduct ? 'Save Changes to Database' : 'Create & Publish Listing'}
                         </button>
                       </div>
 
@@ -4901,8 +4924,12 @@ export default function AdminPanel({
               <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6 text-left">
                 <div className="space-y-2">
                   <div className="flex items-center gap-2">
-                    <span className="px-3 py-1 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-full text-[10px] font-bold uppercase tracking-wider font-mono">
-                      Supabase Cloud Storage Active
+                    <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider font-mono border ${
+                      mysqlStatus?.connected
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                        : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                    }`}>
+                      {mysqlStatus?.connected ? 'Hostinger MySQL Connected' : 'Server DB Active (MySQL Not Connected)'}
                     </span>
                   </div>
                   <h3 className="text-2xl font-extrabold tracking-tight font-sans text-white">
@@ -5242,7 +5269,7 @@ export default function AdminPanel({
                           </div>
                           {!lastImportSummary.syncedToCloud && (
                             <p className="text-[10px] font-medium">
-                              Keys saved locally in browser cache. Cloud database sync failed — verify Supabase connection.
+                              Keys saved locally in browser cache. Server database sync failed — verify Hostinger MySQL / server connection.
                             </p>
                           )}
                           {lastImportSummary.failedReasons && lastImportSummary.failedReasons.length > 0 && (
@@ -5537,7 +5564,7 @@ export default function AdminPanel({
                         <div className="flex justify-between items-center bg-purple-50 border border-purple-100 rounded-xl p-3 text-purple-950 text-[11px]">
                           <p className="flex items-center gap-1 font-semibold">
                             <History className="w-3.5 h-3.5 text-purple-600" />
-                            Supabase Cloud Ingestion & Dispatch Logs
+                            Database Ingestion &amp; Dispatch Logs
                           </p>
                           <span className="font-mono font-bold">{licenseHistory.length} events logged</span>
                         </div>
@@ -5667,8 +5694,10 @@ export default function AdminPanel({
             <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Live Customer Orders (Supabase)</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Showing only live verified orders synced directly from Supabase ({orders.filter(o => !isDummyOrTestOrder(o) && (o.paymentStatus === 'paid' || o.paymentStatus === 'pending')).length}).</p>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Live Customer Orders ({mysqlStatus?.connected ? 'Hostinger MySQL' : 'Server DB'})
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Showing only live verified orders synced directly from the server database ({orders.filter(o => !isDummyOrTestOrder(o) && (o.paymentStatus === 'paid' || o.paymentStatus === 'pending')).length}).</p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
@@ -5678,7 +5707,7 @@ export default function AdminPanel({
                     className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isSyncingOrders ? 'animate-spin' : ''}`} />
-                    {isSyncingOrders ? 'Syncing...' : 'Sync Supabase'}
+                    {isSyncingOrders ? 'Syncing...' : 'Sync Database'}
                   </button>
                 </div>
               </div>
@@ -5824,7 +5853,7 @@ export default function AdminPanel({
                 })}
                 {orders.filter(o => !isDummyOrTestOrder(o) && (o.paymentStatus === 'paid' || o.paymentStatus === 'pending')).length === 0 && (
                   <div className="py-12 text-center text-slate-500">
-                    No live orders found in Supabase yet.
+                    No live orders found in the server database yet.
                   </div>
                 )}
               </div>
@@ -6024,7 +6053,7 @@ export default function AdminPanel({
                     Dynamic Banner Management System
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Design and publish responsive store-wide promotional headers, hero slides, or product category banners stored securely in Supabase.
+                    Design and publish responsive store-wide promotional headers, hero slides, or product category banners stored securely in the server database.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 text-xs font-mono bg-blue-50 border border-blue-100 text-blue-700 px-3 py-1.5 rounded-full font-bold">
@@ -6156,7 +6185,7 @@ export default function AdminPanel({
                     {/* Image Sizer and Uploader */}
                     <div className="border-t border-slate-200 pt-3 mt-1">
                       <span className="block text-[10px] font-extrabold text-slate-700 uppercase mb-2">
-                        Upload Responsive Graphics (Stored in Supabase Storage)
+                        Upload Responsive Graphics (Saved with Banner)
                       </span>
                       
                       <div className="grid grid-cols-3 gap-2">
@@ -6216,7 +6245,7 @@ export default function AdminPanel({
                       </div>
 
                       <div className="mt-3 text-[9px] text-slate-400 leading-tight">
-                        💡 Files are securely written to the <strong>supabase-storage/banner-images/</strong> cloud CDN bucket on upload.
+                        💡 Uploaded images are embedded/stored safely with your banner record inside the server database.
                       </div>
                     </div>
                   </div>
@@ -6227,7 +6256,7 @@ export default function AdminPanel({
                     className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer mt-4"
                   >
                     <Plus className="w-4 h-4" />
-                    Save Banner to Supabase
+                    Save Banner to Database
                   </button>
                 </form>
 
@@ -6343,7 +6372,7 @@ export default function AdminPanel({
             {/* 3. SAVED BANNERS TABLE/GRID */}
             <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
               <h3 className="text-sm font-extrabold text-slate-900 mb-1">Saved Promotional Banners ({banners.length})</h3>
-              <p className="text-xs text-slate-500 mb-4">View active database rows saved inside your linked Supabase dashboard tables.</p>
+              <p className="text-xs text-slate-500 mb-4">View active promotional banners saved in your server database.</p>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
@@ -8525,7 +8554,7 @@ export default function AdminPanel({
                     className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isSyncingOrders ? 'animate-spin' : ''}`} />
-                    {isSyncingOrders ? 'Syncing...' : 'Sync Supabase'}
+                    {isSyncingOrders ? 'Syncing...' : 'Sync Database'}
                   </button>
                   <button
                     type="button"

@@ -15,13 +15,43 @@ export interface MysqlStoreDbState {
 
 let poolInstance: Pool | null = null;
 
+function parseMysqlUrl(rawUrl: string): {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+  sslEnabled: boolean;
+} | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "mysql:" && parsed.protocol !== "mysql2:") return null;
+    const host = parsed.hostname || "";
+    const port = parsed.port ? parseInt(parsed.port, 10) || 3306 : 3306;
+    const user = parsed.username ? decodeURIComponent(parsed.username) : "";
+    const password = parsed.password ? decodeURIComponent(parsed.password) : "";
+    const database = parsed.pathname ? decodeURIComponent(parsed.pathname.replace(/^\/+/, "")) : "";
+    const sslParam = (parsed.searchParams.get("ssl") || parsed.searchParams.get("ssl-mode") || "").toLowerCase();
+    const sslEnabled = sslParam === "true" || sslParam === "1" || sslParam === "required";
+    if (!host || !user || !database) return null;
+    return { host, port, user, password, database, sslEnabled };
+  } catch {
+    return null;
+  }
+}
+
 function getMysqlConfig() {
-  const host = (process.env.MYSQL_HOST || "").trim();
-  const user = (process.env.MYSQL_USER || "").trim();
-  const password = process.env.MYSQL_PASSWORD || "";
-  const database = (process.env.MYSQL_DATABASE || "").trim();
-  const port = parseInt(process.env.MYSQL_PORT || "3306", 10) || 3306;
-  const sslEnabled = String(process.env.MYSQL_SSL || "false").toLowerCase() === "true";
+  const fromUrl = process.env.DATABASE_URL ? parseMysqlUrl(process.env.DATABASE_URL) : null;
+  const host = (process.env.MYSQL_HOST || "").trim() || fromUrl?.host || "";
+  const user = (process.env.MYSQL_USER || "").trim() || fromUrl?.user || "";
+  const password = process.env.MYSQL_PASSWORD !== undefined && process.env.MYSQL_PASSWORD !== ""
+    ? process.env.MYSQL_PASSWORD
+    : (fromUrl?.password || "");
+  const database = (process.env.MYSQL_DATABASE || "").trim() || fromUrl?.database || "";
+  const port = parseInt(process.env.MYSQL_PORT || "", 10) || fromUrl?.port || 3306;
+  const sslEnabled = process.env.MYSQL_SSL !== undefined && process.env.MYSQL_SSL !== ""
+    ? String(process.env.MYSQL_SSL).toLowerCase() === "true"
+    : Boolean(fromUrl?.sslEnabled);
 
   return { host, port, user, password, database, sslEnabled };
 }

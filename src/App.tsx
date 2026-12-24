@@ -1592,7 +1592,7 @@ export default function App() {
         console.warn('[SUPABASE] Failed to load wallet transactions:', err);
       }
 
-      addNotification('Live Database Configured', 'Synced and operational directly with your Supabase Postgres Database tables.', 'success');
+      addNotification('Live Database Configured', 'Synced and operational directly with your connected legacy cloud database tables.', 'success');
     }
     fetchSupabaseData();
   }, []);
@@ -1934,7 +1934,7 @@ export default function App() {
         const threshold = parseInt(localStorage.getItem(`threshold_${item.product.id}`) || '5');
 
         if (remainingCount < threshold) {
-          const alertMessage = `⚠️ Veera Computers Alert: Low stock alert for "${item.product.name}". Only ${remainingCount} keys left in the Supabase key pool (Threshold: ${threshold}). Please replenish the pool immediately.`;
+          const alertMessage = `⚠️ Veera Computers Alert: Low stock alert for "${item.product.name}". Only ${remainingCount} keys left in the server key pool (Threshold: ${threshold}). Please replenish the pool immediately.`;
           
           // Save alert to alert logs in localStorage
           const savedAlertsStr = localStorage.getItem('supabase_whatsapp_alerts') || '[]';
@@ -2388,7 +2388,7 @@ export default function App() {
             <span className="font-sans font-semibold text-slate-900">Veera Computers</span>
           </div>
           <p className="text-xs max-w-md mx-auto leading-relaxed text-slate-500">
-            A secure e-commerce environment featuring simulated PayTM PG gateways, Supabase Auth instances, Node SMTP dispatch logs, and visual waybill timeline dashboards.
+            A secure e-commerce environment featuring verified payment gateways, encrypted session authentication, automated WhatsApp &amp; email dispatch logs, and order tracking dashboards.
           </p>
           <div className="text-[10px] text-slate-400 font-mono flex items-center justify-center gap-1.5 pt-2 border-t border-slate-100 max-w-sm mx-auto">
             <span>Server Latency: 1.8ms</span>

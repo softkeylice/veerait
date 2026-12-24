@@ -695,7 +695,7 @@ export default function CustomerDashboard({
             <div className="bg-blue-50/80 border border-blue-100 rounded-3xl p-4.5 text-xs text-blue-900 space-y-2">
               <p className="text-sm font-black flex items-center gap-1.5 text-blue-950">
                 <CheckCircle2 className="w-4.5 h-4.5 text-blue-600 shrink-0" />
-                Supabase Protection
+                Account Protection
               </p>
               <p className="leading-relaxed text-blue-800 font-medium">
                 You are currently viewing a secured account workspace. All order histories, digital licenses, and profile attributes are filtered strictly to your authorized email handle.
