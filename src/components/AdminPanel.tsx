@@ -291,7 +291,16 @@ export default function AdminPanel({
   const [isPurgingDummyOrders, setIsPurgingDummyOrders] = useState(false);
   const [isSyncingOrders, setIsSyncingOrders] = useState(false);
   const [dbDummyCount, setDbDummyCount] = useState(0);
-  const [mysqlStatus, setMysqlStatus] = useState<{ configured: boolean; connected: boolean } | null>(null);
+  const [mysqlStatus, setMysqlStatus] = useState<{
+    configured: boolean;
+    connected: boolean;
+    configSource?: string;
+    hasDatabaseUrl?: boolean;
+    host?: string;
+    database?: string;
+    tableCount?: number;
+    error?: string;
+  } | null>(null);
 
   const checkMysqlStatus = async () => {
     const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
@@ -303,7 +312,16 @@ export default function AdminPanel({
       });
       if (res.ok) {
         const data = await res.json();
-        setMysqlStatus({ configured: Boolean(data.configured), connected: Boolean(data.connected) });
+        setMysqlStatus({
+          configured: Boolean(data.configured),
+          connected: Boolean(data.connected),
+          configSource: data.configSource,
+          hasDatabaseUrl: Boolean(data.hasDatabaseUrl),
+          host: data.host,
+          database: data.database,
+          tableCount: Array.isArray(data.tables) ? data.tables.length : undefined,
+          error: data.error,
+        });
       }
     } catch {
       // Keep fallback status label
@@ -4923,15 +4941,29 @@ export default function AdminPanel({
               <div className="absolute top-0 right-0 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none" />
               <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6 text-left">
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider font-mono border ${
                       mysqlStatus?.connected
                         ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                         : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                     }`}>
-                      {mysqlStatus?.connected ? 'Hostinger MySQL Connected' : 'Server DB Active (MySQL Not Connected)'}
+                      {mysqlStatus?.connected
+                        ? `Hostinger MySQL Connected${mysqlStatus.tableCount !== undefined ? ` (${mysqlStatus.tableCount} tables)` : ''}`
+                        : 'Server DB Active (MySQL Not Connected)'}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => checkMysqlStatus()}
+                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 border border-white/15 text-[10px] font-bold cursor-pointer flex items-center gap-1"
+                    >
+                      <RefreshCw className="w-3 h-3" /> Check DB
+                    </button>
                   </div>
+                  {mysqlStatus && !mysqlStatus.connected && mysqlStatus.error && (
+                    <p className="text-[11px] font-mono text-amber-200/90 bg-amber-500/10 border border-amber-400/25 rounded-xl px-3 py-1.5 max-w-2xl">
+                      MySQL Status ({mysqlStatus.configSource || 'none'}): {mysqlStatus.error}
+                    </p>
+                  )}
                   <h3 className="text-2xl font-extrabold tracking-tight font-sans text-white">
                     Software License Key Management Console
                   </h3>

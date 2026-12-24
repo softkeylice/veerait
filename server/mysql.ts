@@ -41,7 +41,15 @@ function parseMysqlUrl(rawUrl: string): {
 }
 
 function getMysqlConfig() {
-  const fromUrl = process.env.DATABASE_URL ? parseMysqlUrl(process.env.DATABASE_URL) : null;
+  const rawUrl = (process.env.DATABASE_URL || "").trim();
+  const hasDatabaseUrl = rawUrl.length > 0;
+  const fromUrl = hasDatabaseUrl ? parseMysqlUrl(rawUrl) : null;
+  const hasExplicitMysql = Boolean(
+    (process.env.MYSQL_HOST || "").trim() &&
+    (process.env.MYSQL_USER || "").trim() &&
+    (process.env.MYSQL_DATABASE || "").trim()
+  );
+
   const host = (process.env.MYSQL_HOST || "").trim() || fromUrl?.host || "";
   const user = (process.env.MYSQL_USER || "").trim() || fromUrl?.user || "";
   const password = process.env.MYSQL_PASSWORD !== undefined && process.env.MYSQL_PASSWORD !== ""
@@ -53,7 +61,17 @@ function getMysqlConfig() {
     ? String(process.env.MYSQL_SSL).toLowerCase() === "true"
     : Boolean(fromUrl?.sslEnabled);
 
-  return { host, port, user, password, database, sslEnabled };
+  const configSource: "MYSQL_*" | "DATABASE_URL" | "none" = hasExplicitMysql
+    ? "MYSQL_*"
+    : fromUrl
+    ? "DATABASE_URL"
+    : "none";
+
+  const parseError = !hasExplicitMysql && hasDatabaseUrl && !fromUrl
+    ? "DATABASE_URL is present but could not be parsed as mysql:// or mysql2:// (check protocol or URL-encode special characters in password)."
+    : undefined;
+
+  return { host, port, user, password, database, sslEnabled, configSource, hasDatabaseUrl, parseError };
 }
 
 export function isMysqlConfigured(): boolean {
@@ -108,6 +126,8 @@ function toIsoString(value: any): string {
 export async function testMysqlConnection(): Promise<{
   configured: boolean;
   connected: boolean;
+  configSource: "MYSQL_*" | "DATABASE_URL" | "none";
+  hasDatabaseUrl: boolean;
   host?: string;
   database?: string;
   tables?: string[];
@@ -115,10 +135,24 @@ export async function testMysqlConnection(): Promise<{
 }> {
   const cfg = getMysqlConfig();
   if (!isMysqlConfigured()) {
-    return { configured: false, connected: false };
+    return {
+      configured: false,
+      connected: false,
+      configSource: cfg.configSource,
+      hasDatabaseUrl: cfg.hasDatabaseUrl,
+      error: cfg.parseError || "No DATABASE_URL or MYSQL_HOST/MYSQL_USER/MYSQL_DATABASE found in server environment."
+    };
   }
   const pool = getMysqlPool();
-  if (!pool) return { configured: false, connected: false };
+  if (!pool) {
+    return {
+      configured: false,
+      connected: false,
+      configSource: cfg.configSource,
+      hasDatabaseUrl: cfg.hasDatabaseUrl,
+      error: "Failed to initialize MySQL connection pool."
+    };
+  }
 
   try {
     const [rows] = await pool.query<RowDataPacket[]>("SHOW TABLES");
@@ -126,6 +160,8 @@ export async function testMysqlConnection(): Promise<{
     return {
       configured: true,
       connected: true,
+      configSource: cfg.configSource,
+      hasDatabaseUrl: cfg.hasDatabaseUrl,
       host: cfg.host,
       database: cfg.database,
       tables
@@ -134,6 +170,8 @@ export async function testMysqlConnection(): Promise<{
     return {
       configured: true,
       connected: false,
+      configSource: cfg.configSource,
+      hasDatabaseUrl: cfg.hasDatabaseUrl,
       host: cfg.host,
       database: cfg.database,
       error: err?.message || "MySQL connection failed"

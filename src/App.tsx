@@ -1649,27 +1649,33 @@ export default function App() {
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled) return;
-        if (Array.isArray(data.orders) && (data.orders.length > 0 || data.updatedAt)) {
+        const isMysqlLive = data.storageMode === 'hostinger_mysql';
+        const hasAuthoritativeState = isMysqlLive || Boolean(data.updatedAt);
+        if (Array.isArray(data.orders) && (data.orders.length > 0 || hasAuthoritativeState)) {
           setOrdersState(data.orders);
+          localStorage.setItem('supabase_orders', JSON.stringify(data.orders));
         }
-        if (Array.isArray(data.resellers) && (data.resellers.length > 0 || data.updatedAt)) {
+        if (Array.isArray(data.resellers) && (data.resellers.length > 0 || hasAuthoritativeState)) {
           setResellersState(data.resellers);
+          localStorage.setItem('supabase_b2b_resellers', JSON.stringify(data.resellers));
         }
-        if (Array.isArray(data.walletTransactions) && (data.walletTransactions.length > 0 || data.updatedAt)) {
+        if (Array.isArray(data.walletTransactions) && (data.walletTransactions.length > 0 || hasAuthoritativeState)) {
           setWalletTransactionsState(data.walletTransactions);
+          localStorage.setItem('supabase_b2b_transactions', JSON.stringify(data.walletTransactions));
         }
         if (user?.role === 'admin') {
-          if (Array.isArray(data.coupons) && (data.coupons.length > 0 || data.updatedAt)) {
+          if (Array.isArray(data.coupons) && (data.coupons.length > 0 || hasAuthoritativeState)) {
             setCouponsState(data.coupons);
+            localStorage.setItem('supabase_coupons', JSON.stringify(data.coupons));
           }
-          if (Array.isArray(data.licenseKeys) && (data.licenseKeys.length > 0 || data.updatedAt)) {
+          if (Array.isArray(data.licenseKeys) && (data.licenseKeys.length > 0 || hasAuthoritativeState)) {
             setLicenseKeysState(data.licenseKeys);
+            localStorage.setItem('supabase_license_keys', JSON.stringify(data.licenseKeys));
           }
-          if (Array.isArray(data.licenseHistory) && (data.licenseHistory.length > 0 || data.updatedAt)) {
+          if (Array.isArray(data.licenseHistory) && (data.licenseHistory.length > 0 || hasAuthoritativeState)) {
             setLicenseHistoryState(data.licenseHistory);
+            localStorage.setItem('supabase_license_history', JSON.stringify(data.licenseHistory));
           }
-        }
-        if (user?.role === 'admin') {
           serverReadyRef.current = true;
         }
       } catch (err) {
