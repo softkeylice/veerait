@@ -157,7 +157,8 @@ export default function ServerBackupCard({ addNotification }: ServerBackupCardPr
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold uppercase tracking-wider">
-          <ShieldCheck className="w-3.5 h-3.5" /> Server-Backed
+          <ShieldCheck className="w-3.5 h-3.5" />
+          {status?.storageMode === 'hostinger_mysql' ? 'Hostinger MySQL Live' : 'Server-Backed (MySQL Ready)'}
         </span>
       </div>
 

@@ -363,7 +363,10 @@ export function generateTemplateVariables(eventType: WhatsAppEvent, data: any): 
       return [
         data.orderId || "N/A",
         data.customerName || "Customer",
-        data.summary || "N/A"
+        data.customerPhone || "N/A",
+        data.items || data.summary || "N/A",
+        formatAmountValue(data.amount, "₹0.00"),
+        data.licenseKeys || "Pending Dispatch"
       ];
       
     default:
@@ -464,8 +467,10 @@ export function getFallbackOrderConfirmationVariables(eventType: WhatsAppEvent, 
     } else if (eventType === "new_order_notifications") {
       d.orderId = variablesData[0];
       d.customerName = variablesData[1];
-      d.summary = variablesData[2];
-      d.amount = variablesData[3];
+      d.customerPhone = variablesData[2];
+      d.items = variablesData[3];
+      d.amount = variablesData[4];
+      d.licenseKeys = variablesData[5];
     }
   }
 

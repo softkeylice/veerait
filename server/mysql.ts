@@ -1,0 +1,662 @@
+import mysql, { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
+
+export interface MysqlStoreDbState {
+  products: any[];
+  categories: any[];
+  coupons: any[];
+  banners: any[];
+  orders: any[];
+  licenseKeys: any[];
+  licenseHistory: any[];
+  resellers: any[];
+  walletTransactions: any[];
+  updatedAt: string | null;
+}
+
+let poolInstance: Pool | null = null;
+
+function getMysqlConfig() {
+  const host = (process.env.MYSQL_HOST || "").trim();
+  const user = (process.env.MYSQL_USER || "").trim();
+  const password = process.env.MYSQL_PASSWORD || "";
+  const database = (process.env.MYSQL_DATABASE || "").trim();
+  const port = parseInt(process.env.MYSQL_PORT || "3306", 10) || 3306;
+  const sslEnabled = String(process.env.MYSQL_SSL || "false").toLowerCase() === "true";
+
+  return { host, port, user, password, database, sslEnabled };
+}
+
+export function isMysqlConfigured(): boolean {
+  const cfg = getMysqlConfig();
+  return Boolean(cfg.host && cfg.user && cfg.database);
+}
+
+export function getMysqlPool(): Pool | null {
+  if (!isMysqlConfigured()) return null;
+  if (poolInstance) return poolInstance;
+
+  const cfg = getMysqlConfig();
+  poolInstance = mysql.createPool({
+    host: cfg.host,
+    port: cfg.port,
+    user: cfg.user,
+    password: cfg.password,
+    database: cfg.database,
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+    charset: "utf8mb4",
+    ...(cfg.sslEnabled ? { ssl: { rejectUnauthorized: false } } : {})
+  });
+  return poolInstance;
+}
+
+function safeJsonParse<T>(raw: any, fallback: T): T {
+  if (raw === null || raw === undefined || raw === "") return fallback;
+  if (typeof raw === "object") return raw as T;
+  try {
+    return JSON.parse(String(raw)) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function toMysqlDateTime(value: any): string {
+  const d = value ? new Date(value) : new Date();
+  if (Number.isNaN(d.getTime())) {
+    return new Date().toISOString().slice(0, 19).replace("T", " ");
+  }
+  return d.toISOString().slice(0, 19).replace("T", " ");
+}
+
+function toIsoString(value: any): string {
+  if (!value) return new Date().toISOString();
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+}
+
+export async function testMysqlConnection(): Promise<{
+  configured: boolean;
+  connected: boolean;
+  host?: string;
+  database?: string;
+  tables?: string[];
+  error?: string;
+}> {
+  const cfg = getMysqlConfig();
+  if (!isMysqlConfigured()) {
+    return { configured: false, connected: false };
+  }
+  const pool = getMysqlPool();
+  if (!pool) return { configured: false, connected: false };
+
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>("SHOW TABLES");
+    const tables = rows.map((r) => String(Object.values(r)[0]));
+    return {
+      configured: true,
+      connected: true,
+      host: cfg.host,
+      database: cfg.database,
+      tables
+    };
+  } catch (err: any) {
+    return {
+      configured: true,
+      connected: false,
+      host: cfg.host,
+      database: cfg.database,
+      error: err?.message || "MySQL connection failed"
+    };
+  }
+}
+
+export async function autoSeedCatalogToMysql(categories: any[], products: any[]): Promise<{
+  insertedCategories: number;
+  insertedProducts: number;
+}> {
+  const pool = getMysqlPool();
+  if (!pool) return { insertedCategories: 0, insertedProducts: 0 };
+
+  const conn = await pool.getConnection();
+  try {
+    const [existingCatRows] = await conn.query<RowDataPacket[]>("SELECT `id` FROM `categories`");
+    const existingCatIds = new Set(existingCatRows.map((r) => String(r.id)));
+    const missingCats = categories.filter((c) => c?.id && !existingCatIds.has(String(c.id)));
+
+    const [existingProdRows] = await conn.query<RowDataPacket[]>("SELECT `id` FROM `products`");
+    const existingProdIds = new Set(existingProdRows.map((r) => String(r.id)));
+    const missingProds = products.filter((p) => p?.id && !existingProdIds.has(String(p.id)));
+
+    if (missingCats.length > 0 || missingProds.length > 0) {
+      await conn.beginTransaction();
+      if (missingCats.length > 0) {
+        await upsertCategories(conn, missingCats);
+      }
+      if (missingProds.length > 0) {
+        await upsertProducts(conn, missingProds);
+      }
+      await conn.commit();
+    }
+
+    return {
+      insertedCategories: missingCats.length,
+      insertedProducts: missingProds.length
+    };
+  } catch (err) {
+    try { await conn.rollback(); } catch {}
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function readStoreDbFromMysql(): Promise<MysqlStoreDbState> {
+  const pool = getMysqlPool();
+  if (!pool) throw new Error("MySQL is not configured");
+
+  const [
+    [productRows],
+    [categoryRows],
+    [couponRows],
+    [bannerRows],
+    [orderRows],
+    [keyRows],
+    [historyRows],
+    [resellerRows],
+    [txRows]
+  ] = await Promise.all([
+    pool.query<RowDataPacket[]>("SELECT * FROM `products`"),
+    pool.query<RowDataPacket[]>("SELECT * FROM `categories`"),
+    pool.query<RowDataPacket[]>("SELECT * FROM `coupons`"),
+    pool.query<RowDataPacket[]>("SELECT * FROM `banners`"),
+    pool.query<RowDataPacket[]>("SELECT * FROM `orders` ORDER BY `created_at` DESC"),
+    pool.query<RowDataPacket[]>("SELECT * FROM `license_keys`"),
+    pool.query<RowDataPacket[]>("SELECT * FROM `license_history` ORDER BY `timestamp` DESC"),
+    pool.query<RowDataPacket[]>("SELECT * FROM `b2b_resellers`"),
+    pool.query<RowDataPacket[]>("SELECT * FROM `wallet_transactions` ORDER BY `created_at` DESC")
+  ]);
+
+  return {
+    products: productRows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description || "",
+      longDescription: r.long_description || "",
+      category: r.category,
+      brandCategory: r.brand_category || undefined,
+      price: Number(r.price),
+      originalPrice: Number(r.original_price),
+      image: r.image || "",
+      images: safeJsonParse<string[] | undefined>(r.images_json, undefined),
+      rating: Number(r.rating),
+      reviewsCount: Number(r.reviews_count),
+      stock: Number(r.stock),
+      specs: safeJsonParse<Record<string, string>>(r.specs_json, {}),
+      features: safeJsonParse<string[]>(r.features_json, []),
+      bulkTiers: safeJsonParse<any[] | undefined>(r.bulk_tiers_json, undefined),
+      installerUrl: r.installer_url || undefined,
+      licenseRequired: Boolean(r.license_required),
+      b2bOnly: Boolean(r.b2b_only),
+      featured: Boolean(r.featured),
+      weight: r.weight || undefined,
+      dimensions: r.dimensions || undefined,
+      seoTitle: r.seo_title || undefined,
+      seoDescription: r.seo_description || undefined,
+      seoKeywords: r.seo_keywords || undefined
+    })),
+    categories: categoryRows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      slug: r.slug || undefined,
+      description: r.description || "",
+      type: r.type,
+      itemCount: Number(r.item_count),
+      totalStock: Number(r.total_stock),
+      icon: r.icon || undefined
+    })),
+    coupons: couponRows.map((r) => ({
+      code: r.code,
+      discountType: r.discount_type,
+      value: Number(r.value),
+      minSpend: Number(r.min_spend),
+      expiryDate: r.expiry_date || "",
+      startDate: r.start_date || undefined,
+      endDate: r.end_date || undefined,
+      usageLimit: r.usage_limit !== null ? Number(r.usage_limit) : undefined,
+      usageCount: Number(r.usage_count),
+      active: Boolean(r.active)
+    })),
+    banners: bannerRows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      subtitle: r.subtitle || "",
+      image: r.image || "",
+      desktopImage: r.desktop_image || undefined,
+      tabletImage: r.tablet_image || undefined,
+      mobileImage: r.mobile_image || undefined,
+      linkText: r.link_text || "",
+      linkUrl: r.link_url || undefined,
+      position: r.position || undefined,
+      themeColor: r.theme_color || "",
+      name: r.name || undefined,
+      startDate: r.start_date || undefined,
+      endDate: r.end_date || undefined,
+      active: Boolean(r.active)
+    })),
+    orders: orderRows.map((r) => ({
+      id: r.id,
+      customerEmail: r.customer_email,
+      customerName: r.customer_name,
+      customerPhone: r.customer_phone || "",
+      customerGst: r.customer_gst || undefined,
+      customerState: r.customer_state || undefined,
+      items: safeJsonParse<any[]>(r.items_json, []),
+      subtotal: Number(r.subtotal),
+      discount: Number(r.discount),
+      total: Number(r.total),
+      couponCode: r.coupon_code || undefined,
+      paymentId: r.payment_id || "",
+      paymentStatus: r.payment_status,
+      shippingStatus: r.shipping_status,
+      trackingId: r.tracking_id || undefined,
+      courierName: r.courier_name || undefined,
+      shippingAddress: r.shipping_address || undefined,
+      shippingCity: r.shipping_city || undefined,
+      shippingPin: r.shipping_pin || undefined,
+      optInWhatsApp: Boolean(r.opt_in_whatsapp),
+      b2bReferralCode: r.b2b_referral_code || undefined,
+      b2bCommissionEarned: Number(r.b2b_commission_earned || 0),
+      createdAt: toIsoString(r.created_at)
+    })),
+    licenseKeys: keyRows.map((r) => ({
+      id: r.id,
+      productId: r.product_id,
+      productName: r.product_name,
+      key: r.license_key,
+      status: r.status,
+      assignedToEmail: r.assigned_to_email || undefined,
+      assignedOrderId: r.assigned_order_id || undefined,
+      assignedAt: r.assigned_at ? toIsoString(r.assigned_at) : undefined
+    })),
+    licenseHistory: historyRows.map((r) => ({
+      id: r.id,
+      keyId: r.key_id,
+      keyString: r.key_string,
+      productId: r.product_id,
+      productName: r.product_name,
+      action: r.action,
+      details: r.details || "",
+      timestamp: toIsoString(r.timestamp)
+    })),
+    resellers: resellerRows.map((r) => ({
+      userId: r.user_id,
+      email: r.email,
+      name: r.name,
+      phone: r.phone || undefined,
+      alternatePhone: r.alternate_phone || undefined,
+      referralCode: r.referral_code,
+      commissionRate: Number(r.commission_rate),
+      walletBalance: Number(r.wallet_balance),
+      lifetimeEarnings: Number(r.lifetime_earnings),
+      status: r.status,
+      businessName: r.business_name || undefined,
+      gstin: r.gstin || undefined,
+      pan: r.pan || undefined,
+      businessAddress: r.business_address || undefined,
+      pincode: r.pincode || undefined,
+      city: r.city || undefined,
+      state: r.state || undefined,
+      verificationMethod: r.verification_method || undefined,
+      autoVerifiedDetails: safeJsonParse<any>(r.auto_verified_details_json, undefined),
+      joinedAt: toIsoString(r.joined_at)
+    })),
+    walletTransactions: txRows.map((r) => ({
+      id: r.id,
+      resellerId: r.reseller_id,
+      type: r.type,
+      amount: Number(r.amount),
+      cashbackBonus: Number(r.cashback_bonus || 0),
+      paymentRef: r.payment_ref || undefined,
+      status: r.status,
+      description: r.description || "",
+      orderId: r.order_id || undefined,
+      payoutDetails: safeJsonParse<any>(r.payout_details_json, undefined),
+      createdAt: toIsoString(r.created_at)
+    })),
+    updatedAt: new Date().toISOString()
+  };
+}
+
+export async function upsertCategories(conn: PoolConnection, categories: any[]) {
+  for (const c of categories) {
+    await conn.execute(
+      `INSERT INTO \`categories\` (\`id\`, \`name\`, \`slug\`, \`description\`, \`type\`, \`item_count\`, \`total_stock\`, \`icon\`)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         \`name\`=VALUES(\`name\`), \`slug\`=VALUES(\`slug\`), \`description\`=VALUES(\`description\`),
+         \`type\`=VALUES(\`type\`), \`item_count\`=VALUES(\`item_count\`),
+         \`total_stock\`=VALUES(\`total_stock\`), \`icon\`=VALUES(\`icon\`)`,
+      [
+        c.id,
+        c.name,
+        c.slug || null,
+        c.description || "",
+        c.type === "hardware" ? "hardware" : "software",
+        Number(c.itemCount || 0),
+        Number(c.totalStock || 0),
+        c.icon || null
+      ]
+    );
+  }
+}
+
+export async function upsertProducts(conn: PoolConnection, products: any[]) {
+  for (const p of products) {
+    await conn.execute(
+      `INSERT INTO \`products\` (
+        \`id\`, \`name\`, \`description\`, \`long_description\`, \`category\`, \`brand_category\`,
+        \`price\`, \`original_price\`, \`image\`, \`images_json\`, \`rating\`, \`reviews_count\`,
+        \`stock\`, \`specs_json\`, \`features_json\`, \`bulk_tiers_json\`, \`installer_url\`,
+        \`license_required\`, \`b2b_only\`, \`featured\`, \`weight\`, \`dimensions\`,
+        \`seo_title\`, \`seo_description\`, \`seo_keywords\`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        \`name\`=VALUES(\`name\`), \`description\`=VALUES(\`description\`), \`long_description\`=VALUES(\`long_description\`),
+        \`category\`=VALUES(\`category\`), \`brand_category\`=VALUES(\`brand_category\`),
+        \`price\`=VALUES(\`price\`), \`original_price\`=VALUES(\`original_price\`),
+        \`image\`=VALUES(\`image\`), \`images_json\`=VALUES(\`images_json\`),
+        \`rating\`=VALUES(\`rating\`), \`reviews_count\`=VALUES(\`reviews_count\`),
+        \`stock\`=VALUES(\`stock\`), \`specs_json\`=VALUES(\`specs_json\`),
+        \`features_json\`=VALUES(\`features_json\`), \`bulk_tiers_json\`=VALUES(\`bulk_tiers_json\`),
+        \`installer_url\`=VALUES(\`installer_url\`), \`license_required\`=VALUES(\`license_required\`),
+        \`b2b_only\`=VALUES(\`b2b_only\`), \`featured\`=VALUES(\`featured\`),
+        \`weight\`=VALUES(\`weight\`), \`dimensions\`=VALUES(\`dimensions\`),
+        \`seo_title\`=VALUES(\`seo_title\`), \`seo_description\`=VALUES(\`seo_description\`),
+        \`seo_keywords\`=VALUES(\`seo_keywords\`)`,
+      [
+        p.id,
+        p.name,
+        p.description || "",
+        p.longDescription || "",
+        p.category === "hardware" ? "hardware" : "software",
+        p.brandCategory || null,
+        Number(p.price || 0),
+        Number(p.originalPrice || p.price || 0),
+        p.image || "",
+        p.images ? JSON.stringify(p.images) : null,
+        Number(p.rating || 4.8),
+        Number(p.reviewsCount || 0),
+        Number(p.stock || 0),
+        JSON.stringify(p.specs || {}),
+        JSON.stringify(p.features || []),
+        p.bulkTiers ? JSON.stringify(p.bulkTiers) : null,
+        p.installerUrl || null,
+        p.licenseRequired === false ? 0 : 1,
+        p.b2bOnly ? 1 : 0,
+        p.featured ? 1 : 0,
+        p.weight || null,
+        p.dimensions || null,
+        p.seoTitle || null,
+        p.seoDescription || null,
+        p.seoKeywords || null
+      ]
+    );
+  }
+}
+
+export async function upsertOrder(conn: PoolConnection, o: any) {
+  await conn.execute(
+    `INSERT INTO \`orders\` (
+      \`id\`, \`customer_email\`, \`customer_name\`, \`customer_phone\`, \`customer_gst\`, \`customer_state\`,
+      \`items_json\`, \`subtotal\`, \`discount\`, \`total\`, \`coupon_code\`, \`payment_id\`,
+      \`payment_status\`, \`shipping_status\`, \`tracking_id\`, \`courier_name\`,
+      \`shipping_address\`, \`shipping_city\`, \`shipping_pin\`, \`opt_in_whatsapp\`,
+      \`b2b_referral_code\`, \`b2b_commission_earned\`, \`created_at\`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      \`customer_name\`=VALUES(\`customer_name\`), \`customer_phone\`=VALUES(\`customer_phone\`),
+      \`customer_gst\`=VALUES(\`customer_gst\`), \`customer_state\`=VALUES(\`customer_state\`),
+      \`items_json\`=VALUES(\`items_json\`), \`subtotal\`=VALUES(\`subtotal\`),
+      \`discount\`=VALUES(\`discount\`), \`total\`=VALUES(\`total\`),
+      \`payment_id\`=VALUES(\`payment_id\`), \`payment_status\`=VALUES(\`payment_status\`),
+      \`shipping_status\`=VALUES(\`shipping_status\`), \`tracking_id\`=VALUES(\`tracking_id\`),
+      \`courier_name\`=VALUES(\`courier_name\`), \`b2b_commission_earned\`=VALUES(\`b2b_commission_earned\`)`,
+    [
+      o.id,
+      o.customerEmail,
+      o.customerName || "Customer",
+      o.customerPhone || null,
+      o.customerGst || null,
+      o.customerState || null,
+      JSON.stringify(o.items || []),
+      Number(o.subtotal || 0),
+      Number(o.discount || 0),
+      Number(o.total || 0),
+      o.couponCode || null,
+      o.paymentId || null,
+      ["paid", "pending", "failed"].includes(o.paymentStatus) ? o.paymentStatus : "pending",
+      ["not_applicable", "pending", "processing", "shipped", "out_for_delivery", "delivered"].includes(o.shippingStatus)
+        ? o.shippingStatus
+        : "not_applicable",
+      o.trackingId || null,
+      o.courierName || null,
+      o.shippingAddress || null,
+      o.shippingCity || null,
+      o.shippingPin || null,
+      o.optInWhatsApp === false ? 0 : 1,
+      o.b2bReferralCode || null,
+      Number(o.b2bCommissionEarned || 0),
+      toMysqlDateTime(o.createdAt)
+    ]
+  );
+}
+
+export async function upsertOrderInMysql(order: any, assignedKeyIds?: string[]) {
+  const pool = getMysqlPool();
+  if (!pool) return;
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await upsertOrder(conn, order);
+    if (Array.isArray(assignedKeyIds) && assignedKeyIds.length > 0) {
+      for (const keyId of assignedKeyIds) {
+        await conn.execute(
+          `UPDATE \`license_keys\`
+           SET \`status\`='sold', \`assigned_order_id\`=?, \`assigned_to_email\`=?, \`assigned_at\`=NOW()
+           WHERE \`id\`=?`,
+          [order.id, order.customerEmail, keyId]
+        );
+      }
+    }
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function insertWalletTransactionInMysql(tx: any) {
+  const pool = getMysqlPool();
+  if (!pool) return;
+  await pool.execute(
+    `INSERT INTO \`wallet_transactions\` (
+      \`id\`, \`reseller_id\`, \`type\`, \`amount\`, \`cashback_bonus\`, \`payment_ref\`,
+      \`status\`, \`description\`, \`order_id\`, \`payout_details_json\`, \`created_at\`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      \`status\`=VALUES(\`status\`), \`description\`=VALUES(\`description\`),
+      \`cashback_bonus\`=VALUES(\`cashback_bonus\`), \`payment_ref\`=VALUES(\`payment_ref\`)`,
+    [
+      tx.id,
+      tx.resellerId,
+      tx.type,
+      Number(tx.amount || 0),
+      Number(tx.cashbackBonus || 0),
+      tx.paymentRef || null,
+      tx.status || "pending",
+      tx.description || "",
+      tx.orderId || null,
+      tx.payoutDetails ? JSON.stringify(tx.payoutDetails) : null,
+      toMysqlDateTime(tx.createdAt)
+    ]
+  );
+}
+
+export async function writeStoreDbToMysql(state: Partial<MysqlStoreDbState>): Promise<{ updatedAt: string }> {
+  const pool = getMysqlPool();
+  if (!pool) throw new Error("MySQL is not configured");
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    if (Array.isArray(state.categories)) {
+      await upsertCategories(conn, state.categories);
+    }
+    if (Array.isArray(state.products)) {
+      await upsertProducts(conn, state.products);
+    }
+    if (Array.isArray(state.coupons)) {
+      for (const c of state.coupons) {
+        await conn.execute(
+          `INSERT INTO \`coupons\` (\`code\`, \`discount_type\`, \`value\`, \`min_spend\`, \`expiry_date\`, \`start_date\`, \`end_date\`, \`usage_limit\`, \`usage_count\`, \`active\`)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             \`discount_type\`=VALUES(\`discount_type\`), \`value\`=VALUES(\`value\`), \`min_spend\`=VALUES(\`min_spend\`),
+             \`expiry_date\`=VALUES(\`expiry_date\`), \`start_date\`=VALUES(\`start_date\`), \`end_date\`=VALUES(\`end_date\`),
+             \`usage_limit\`=VALUES(\`usage_limit\`), \`usage_count\`=VALUES(\`usage_count\`), \`active\`=VALUES(\`active\`)`,
+          [
+            c.code,
+            c.discountType === "fixed" ? "fixed" : "percentage",
+            Number(c.value || 0),
+            Number(c.minSpend || 0),
+            c.expiryDate || null,
+            c.startDate || null,
+            c.endDate || null,
+            c.usageLimit !== undefined ? Number(c.usageLimit) : null,
+            Number(c.usageCount || 0),
+            c.active ? 1 : 0
+          ]
+        );
+      }
+    }
+    if (Array.isArray(state.banners)) {
+      for (const b of state.banners) {
+        await conn.execute(
+          `INSERT INTO \`banners\` (\`id\`, \`title\`, \`subtitle\`, \`image\`, \`desktop_image\`, \`tablet_image\`, \`mobile_image\`, \`link_text\`, \`link_url\`, \`position\`, \`theme_color\`, \`name\`, \`start_date\`, \`end_date\`, \`active\`)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             \`title\`=VALUES(\`title\`), \`subtitle\`=VALUES(\`subtitle\`), \`image\`=VALUES(\`image\`),
+             \`desktop_image\`=VALUES(\`desktop_image\`), \`tablet_image\`=VALUES(\`tablet_image\`), \`mobile_image\`=VALUES(\`mobile_image\`),
+             \`link_text\`=VALUES(\`link_text\`), \`link_url\`=VALUES(\`link_url\`), \`position\`=VALUES(\`position\`),
+             \`theme_color\`=VALUES(\`theme_color\`), \`name\`=VALUES(\`name\`), \`start_date\`=VALUES(\`start_date\`),
+             \`end_date\`=VALUES(\`end_date\`), \`active\`=VALUES(\`active\`)`,
+          [
+            b.id, b.title || "", b.subtitle || "", b.image || "",
+            b.desktopImage || null, b.tabletImage || null, b.mobileImage || null,
+            b.linkText || null, b.linkUrl || null, b.position || "Homepage Slider",
+            b.themeColor || null, b.name || null, b.startDate || null, b.endDate || null,
+            b.active ? 1 : 0
+          ]
+        );
+      }
+    }
+    if (Array.isArray(state.orders)) {
+      for (const o of state.orders) {
+        await upsertOrder(conn, o);
+      }
+    }
+    if (Array.isArray(state.licenseKeys)) {
+      for (const k of state.licenseKeys) {
+        await conn.execute(
+          `INSERT INTO \`license_keys\` (\`id\`, \`product_id\`, \`product_name\`, \`license_key\`, \`status\`, \`assigned_to_email\`, \`assigned_order_id\`, \`assigned_at\`)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             \`status\`=VALUES(\`status\`), \`assigned_to_email\`=VALUES(\`assigned_to_email\`),
+             \`assigned_order_id\`=VALUES(\`assigned_order_id\`), \`assigned_at\`=VALUES(\`assigned_at\`)`,
+          [
+            k.id, k.productId, k.productName || "", k.key,
+            ["available", "assigned", "revoked", "sold"].includes(String(k.status).toLowerCase())
+              ? String(k.status).toLowerCase()
+              : "available",
+            k.assignedToEmail || null,
+            k.assignedOrderId || null,
+            k.assignedAt ? toMysqlDateTime(k.assignedAt) : null
+          ]
+        );
+      }
+    }
+    if (Array.isArray(state.licenseHistory)) {
+      for (const h of state.licenseHistory) {
+        await conn.execute(
+          `INSERT IGNORE INTO \`license_history\` (\`id\`, \`key_id\`, \`key_string\`, \`product_id\`, \`product_name\`, \`action\`, \`details\`, \`timestamp\`)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            h.id, h.keyId, h.keyString, h.productId, h.productName || "",
+            ["Created", "Assigned", "Revoked", "Reactivated", "Imported"].includes(h.action) ? h.action : "Created",
+            h.details || "",
+            toMysqlDateTime(h.timestamp)
+          ]
+        );
+      }
+    }
+    if (Array.isArray(state.resellers)) {
+      for (const r of state.resellers) {
+        await conn.execute(
+          `INSERT INTO \`b2b_resellers\` (
+            \`user_id\`, \`email\`, \`name\`, \`phone\`, \`alternate_phone\`, \`referral_code\`,
+            \`commission_rate\`, \`wallet_balance\`, \`lifetime_earnings\`, \`status\`,
+            \`business_name\`, \`gstin\`, \`pan\`, \`business_address\`, \`pincode\`, \`city\`, \`state\`,
+            \`verification_method\`, \`auto_verified_details_json\`, \`joined_at\`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            \`name\`=VALUES(\`name\`), \`phone\`=VALUES(\`phone\`), \`commission_rate\`=VALUES(\`commission_rate\`),
+            \`wallet_balance\`=VALUES(\`wallet_balance\`), \`lifetime_earnings\`=VALUES(\`lifetime_earnings\`),
+            \`status\`=VALUES(\`status\`), \`business_name\`=VALUES(\`business_name\`), \`gstin\`=VALUES(\`gstin\`)`,
+          [
+            r.userId, r.email, r.name, r.phone || null, r.alternatePhone || null, r.referralCode,
+            Number(r.commissionRate || 10), Number(r.walletBalance || 0), Number(r.lifetimeEarnings || 0),
+            ["active", "pending", "suspended"].includes(r.status) ? r.status : "pending",
+            r.businessName || null, r.gstin || null, r.pan || null, r.businessAddress || null,
+            r.pincode || null, r.city || null, r.state || null,
+            r.verificationMethod === "gst_auto" ? "gst_auto" : "manual",
+            r.autoVerifiedDetails ? JSON.stringify(r.autoVerifiedDetails) : null,
+            toMysqlDateTime(r.joinedAt)
+          ]
+        );
+      }
+    }
+    if (Array.isArray(state.walletTransactions)) {
+      for (const tx of state.walletTransactions) {
+        await conn.execute(
+          `INSERT INTO \`wallet_transactions\` (
+            \`id\`, \`reseller_id\`, \`type\`, \`amount\`, \`cashback_bonus\`, \`payment_ref\`,
+            \`status\`, \`description\`, \`order_id\`, \`payout_details_json\`, \`created_at\`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            \`status\`=VALUES(\`status\`), \`description\`=VALUES(\`description\`),
+            \`cashback_bonus\`=VALUES(\`cashback_bonus\`), \`payment_ref\`=VALUES(\`payment_ref\`)`,
+          [
+            tx.id, tx.resellerId,
+            ["commission", "withdrawal", "admin_adjustment", "topup", "cashback"].includes(tx.type) ? tx.type : "admin_adjustment",
+            Number(tx.amount || 0), Number(tx.cashbackBonus || 0), tx.paymentRef || null,
+            ["completed", "pending", "failed"].includes(tx.status) ? tx.status : "pending",
+            tx.description || "", tx.orderId || null,
+            tx.payoutDetails ? JSON.stringify(tx.payoutDetails) : null,
+            toMysqlDateTime(tx.createdAt)
+          ]
+        );
+      }
+    }
+
+    await conn.commit();
+    return { updatedAt: new Date().toISOString() };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}

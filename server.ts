@@ -23,6 +23,16 @@ import {
   getTemplatesFromCache
 } from "./src/lib/whatsapp";
 import { isDummyOrTestOrder } from "./src/utils/salesFilter";
+import {
+  isMysqlConfigured,
+  testMysqlConnection,
+  autoSeedCatalogToMysql,
+  readStoreDbFromMysql,
+  writeStoreDbToMysql,
+  upsertOrderInMysql,
+  insertWalletTransactionInMysql
+} from "./server/mysql";
+import { CATALOG_CATEGORIES, CATALOG_PRODUCTS } from "./src/data/pcdealsCatalog";
 
 const supabaseUrl = process.env.SUPABASE_URL || "";
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -606,11 +616,15 @@ async function dispatchOrderNotifications(order: any) {
         );
 
       if (adminDigits.length >= 10 && adminDigits !== custDigits && isDedicatedAdminApproved) {
+        const cleanSingleLine = (val: string) =>
+          String(val || "").replace(/[\r\n\t]+/g, " | ").replace(/\s{2,}/g, " ").trim() || "N/A";
         dispatchWhatsAppTemplate("new_order_notifications", adminNum, {
           orderId,
           customerName,
+          customerPhone: `+91 ${custDigits || customerPhone}`,
+          items: cleanSingleLine(productsList),
           amount,
-          summary: `${productsList} (${amount})`
+          licenseKeys: cleanSingleLine(keysList)
         }).catch(err => console.error("[NOTIFY-ENGINE] new_order_notifications dispatch err:", err));
       }
 
@@ -6895,11 +6909,66 @@ app.use(async (req, res, next) => {
     return { fileName, sizeBytes: stat.size, createdAt: new Date().toISOString() };
   }
 
+  // Unified store DB reader: uses Hostinger MySQL when MYSQL_* env vars are configured
+  async function loadUnifiedStoreDb(): Promise<{ db: StoreDbState; storageMode: "hostinger_mysql" | "server_db" }> {
+    if (isMysqlConfigured()) {
+      try {
+        const db = await readStoreDbFromMysql();
+        return { db, storageMode: "hostinger_mysql" };
+      } catch (err) {
+        console.error("[HOSTINGER MYSQL] Read failed, falling back to store_db.json:", err);
+      }
+    }
+    return { db: readStoreDb(), storageMode: "server_db" };
+  }
+
+  // Auto-seed all 15 categories & 116 software products on server startup
+  // (non-destructive: only adds missing items so Admin edits are preserved)
+  async function autoSeedCatalogOnStartup() {
+    try {
+      const db = readStoreDb();
+      const catIds = new Set(db.categories.map((c: any) => String(c.id)));
+      const prodIds = new Set(db.products.map((p: any) => String(p.id)));
+      const missingCats = CATALOG_CATEGORIES.filter((c) => !catIds.has(String(c.id)));
+      const missingProds = CATALOG_PRODUCTS.filter((p) => !prodIds.has(String(p.id)));
+      if (missingCats.length > 0 || missingProds.length > 0) {
+        writeStoreDb({
+          ...db,
+          categories: [...db.categories, ...missingCats],
+          products: [...db.products, ...missingProds]
+        });
+        console.log(
+          `[AUTO-SEED] Saved ${missingCats.length} categories & ${missingProds.length} software products to store_db.json.`
+        );
+      }
+    } catch (err) {
+      console.error("[AUTO-SEED] Local store_db.json seed error:", err);
+    }
+
+    if (isMysqlConfigured()) {
+      try {
+        const res = await autoSeedCatalogToMysql(CATALOG_CATEGORIES, CATALOG_PRODUCTS);
+        console.log(
+          `[AUTO-SEED MYSQL] Automatically inserted ${res.insertedCategories} categories & ${res.insertedProducts} software products into Hostinger MySQL.`
+        );
+      } catch (err) {
+        console.error("[AUTO-SEED MYSQL] Could not auto-seed Hostinger MySQL (check MYSQL_* env vars & imported schema):", err);
+      }
+    }
+  }
+  autoSeedCatalogOnStartup();
+
+  // Admin: check live Hostinger MySQL connection status (never exposes password)
+  app.get("/api/admin/mysql/status", authenticateJwt, requireAdmin, async (req: any, res: any) => {
+    const status = await testMysqlConnection();
+    return res.json(status);
+  });
+
   // Public bootstrap: ONLY non-sensitive storefront catalog data
-  app.get("/api/store/bootstrap", (req, res) => {
-    const db = readStoreDb();
+  app.get("/api/store/bootstrap", async (req, res) => {
+    const { db, storageMode } = await loadUnifiedStoreDb();
     return res.json({
-      storageMode: "server_db",
+      storageMode,
       updatedAt: db.updatedAt,
       products: db.products,
       categories: db.categories,
@@ -6908,8 +6977,8 @@ app.use(async (req, res, next) => {
   });
 
   // Private hydration: role-scoped so customers never see other users' orders or unassigned keys
-  app.get("/api/store/private", authenticateJwt, (req: any, res: any) => {
-    const db = readStoreDb();
+  app.get("/api/store/private", authenticateJwt, async (req: any, res: any) => {
+    const { db, storageMode } = await loadUnifiedStoreDb();
     const userEmail = String(req.user?.email || "").toLowerCase().trim();
     const userId = String(req.user?.id || req.user?.userId || "");
     const isAdmin = req.user?.role === "admin";
@@ -6917,6 +6986,7 @@ app.use(async (req, res, next) => {
     if (isAdmin) {
       return res.json({
         role: "admin",
+        storageMode,
         updatedAt: db.updatedAt,
         coupons: db.coupons,
         orders: db.orders,
@@ -6942,6 +7012,7 @@ app.use(async (req, res, next) => {
 
     return res.json({
       role: req.user?.role || "customer",
+      storageMode,
       updatedAt: db.updatedAt,
       orders: myOrders,
       resellers: myReseller,
@@ -6949,8 +7020,8 @@ app.use(async (req, res, next) => {
     });
   });
 
-  // Admin full-state sync to server DB
-  app.post("/api/admin/store/sync", authenticateJwt, requireAdmin, (req: any, res: any) => {
+  // Admin full-state sync to Hostinger MySQL (and local server backup mirror)
+  app.post("/api/admin/store/sync", authenticateJwt, requireAdmin, async (req: any, res: any) => {
     try {
       const body = req.body || {};
       const current = readStoreDb();
@@ -6967,15 +7038,20 @@ app.use(async (req, res, next) => {
         updatedAt: current.updatedAt
       };
       const saved = writeStoreDb(next);
-      return res.json({ ok: true, updatedAt: saved.updatedAt });
+      let storageMode: "hostinger_mysql" | "server_db" = "server_db";
+      if (isMysqlConfigured()) {
+        await writeStoreDbToMysql(next);
+        storageMode = "hostinger_mysql";
+      }
+      return res.json({ ok: true, storageMode, updatedAt: saved.updatedAt });
     } catch (err: any) {
       console.error("[STORE DB] Sync failed:", err);
       return res.status(500).json({ error: "Failed to persist store database on server." });
     }
   });
 
-  // Customer order persistence onto server DB
-  app.post("/api/store/order-sync", optionalAuthenticateJwt, (req: any, res: any) => {
+  // Customer order persistence onto Hostinger MySQL + local server mirror
+  app.post("/api/store/order-sync", optionalAuthenticateJwt, async (req: any, res: any) => {
     try {
       const { order, assignedKeyIds } = req.body || {};
       if (!order || !order.id || !order.customerEmail) {
@@ -7003,6 +7079,9 @@ app.use(async (req, res, next) => {
         );
       }
       const saved = writeStoreDb(db);
+      if (isMysqlConfigured()) {
+        await upsertOrderInMysql(order, Array.isArray(assignedKeyIds) ? assignedKeyIds : undefined);
+      }
       return res.json({ ok: true, updatedAt: saved.updatedAt });
     } catch (err: any) {
       console.error("[STORE DB] Order sync failed:", err);
@@ -7011,7 +7090,7 @@ app.use(async (req, res, next) => {
   });
 
   // Customer/B2B wallet request persistence (server forces pending status on topup/withdrawal)
-  app.post("/api/store/wallet-request", authenticateJwt, (req: any, res: any) => {
+  app.post("/api/store/wallet-request", authenticateJwt, async (req: any, res: any) => {
     try {
       const { transaction } = req.body || {};
       if (!transaction || !transaction.id || !transaction.type) {
@@ -7038,6 +7117,9 @@ app.use(async (req, res, next) => {
         db.walletTransactions.unshift(safeTx);
         writeStoreDb(db);
       }
+      if (isMysqlConfigured()) {
+        await insertWalletTransactionInMysql(safeTx);
+      }
       return res.json({ ok: true, transaction: safeTx });
     } catch (err: any) {
       console.error("[STORE DB] Wallet request failed:", err);
@@ -7046,9 +7128,9 @@ app.use(async (req, res, next) => {
   });
 
   // Admin: list server database status & backup snapshots
-  app.get("/api/admin/backups", authenticateJwt, requireAdmin, (req: any, res: any) => {
+  app.get("/api/admin/backups", authenticateJwt, requireAdmin, async (req: any, res: any) => {
     ensureBackupsDir();
-    const db = readStoreDb();
+    const { db, storageMode } = await loadUnifiedStoreDb();
     let dbSizeBytes = 0;
     try {
       if (fs.existsSync(STORE_DB_FILE)) {
@@ -7084,7 +7166,7 @@ app.use(async (req, res, next) => {
       });
 
     return res.json({
-      storageMode: "server_db",
+      storageMode,
       dbSizeBytes,
       updatedAt: db.updatedAt,
       counts: {

@@ -32,7 +32,7 @@ interface CustomerDashboardProps {
     pin?: string;
   } | null;
   addNotification: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
-  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup') => void;
+  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard') => void;
   setUser?: (user: any) => void;
   handleLogout?: () => void;
   resellers?: B2BReseller[];
@@ -2066,6 +2066,13 @@ export default function CustomerDashboard({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[10px] bg-blue-50 text-blue-700 border border-blue-150 px-2 py-0.5 rounded font-mono font-bold">20% Wholesale Discount Active</span>
                           <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-150 px-2 py-0.5 rounded font-mono font-bold">{currentReseller.commissionRate}% Referral Reward</span>
+                          <button
+                            type="button"
+                            onClick={() => setCurrentScreen('b2b-dashboard')}
+                            className="text-[10px] bg-slate-900 hover:bg-blue-600 text-white px-3 py-1 rounded-lg font-extrabold cursor-pointer transition-colors"
+                          >
+                            Open Full B2B Dashboard →
+                          </button>
                         </div>
                       </div>
 

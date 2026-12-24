@@ -6884,7 +6884,7 @@ export default function AdminPanel({
                       { key: 'refund_initiated', label: 'Refund Requested / Initiated', desc: 'Triggered when refund is logged.', vars: ['Customer Name', 'Order ID', 'Refunded Amount', 'Settlement Timeline'], def: 'refund_initiated_v1' },
                       { key: 'refund_completed', label: 'Refund Success Confirmation', desc: 'Sent after successful bank refund completion.', vars: ['Customer Name', 'Order ID', 'Refunded Amount', 'Internal Refund ID'], def: 'refund_completed_v1' },
                       { key: 'low_stock_alerts', label: 'Low Product Stock Alert (Admin)', desc: 'Sent to administrators when inventory falls below 5.', vars: ['Product Title', 'Current Stock Count', 'Safety Threshold'], def: 'low_stock_warning_v1' },
-                      { key: 'new_order_notifications', label: 'New Order Notification (Admin)', desc: 'Dispatched to admin for instant sales notification.', vars: ['Order ID', 'Customer Name', 'Summary & Value'], def: 'new_order_admin_v1' },
+                      { key: 'new_order_notifications', label: 'New Order Notification (Admin / Owner)', desc: 'Same order + buyer contact details sent to owner mobile.', vars: ['Order ID', 'Customer Name', 'Contact Number', 'Products & Qty', 'Amount', 'License Keys'], def: 'owner_new_order_alert' },
                     ].map((item) => (
                       <div key={item.key} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

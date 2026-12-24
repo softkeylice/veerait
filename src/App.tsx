@@ -20,6 +20,7 @@ const OrderTracking = lazy(() => import('./components/OrderTracking'));
 const AuthModal = lazy(() => import('./components/AuthModal'));
 const AdminAuthModal = lazy(() => import('./components/AdminAuthModal'));
 const B2bSignup = lazy(() => import('./components/B2bSignup'));
+const B2BDashboard = lazy(() => import('./components/B2BDashboard'));
 const PrepaidWalletModal = lazy(() => import('./components/PrepaidWalletModal'));
 
 function ToastItem({ notif, onClose }: { notif: AppNotification; onClose: () => void; key?: string }) {
@@ -65,7 +66,7 @@ function parseStateFromUrl(productList: Product[] = []) {
     const rawHash = window.location.hash.toLowerCase().replace(/^#+/, '');
     const params = new URLSearchParams(window.location.search);
     
-    let screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund' = 'store';
+    let screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund' = 'store';
     let category: 'all' | 'software' = 'all';
     let subcategory: string | null = null;
     let selectedProduct: Product | null = null;
@@ -143,6 +144,11 @@ function parseStateFromUrl(productList: Product[] = []) {
       pageParam === 'contact' || pageParam === 'contact-us' ||
       params.has('contact');
 
+    // B2B Dashboard detection
+    const isB2BDashboard =
+      rawPath === 'b2b-dashboard' || rawPath === 'dealer-dashboard' || rawPath === 'dealer' ||
+      rawHash === 'b2b-dashboard' || pageParam === 'b2b-dashboard';
+
     // B2B Signup detection
     const isB2B = 
       rawPath === 'b2b' || rawPath === 'b2b-signup' || rawPath === 'reseller' ||
@@ -166,6 +172,7 @@ function parseStateFromUrl(productList: Product[] = []) {
     else if (isShipping) screen = 'shipping';
     else if (isAbout) screen = 'about';
     else if (isContact) screen = 'contact';
+    else if (isB2BDashboard) screen = 'b2b-dashboard';
     else if (isB2B) screen = 'b2b-signup';
     else if (isTracking) screen = 'tracking';
     else if (isAdmin) screen = 'admin';
@@ -205,7 +212,7 @@ function parseStateFromUrl(productList: Product[] = []) {
 export default function App() {
   const initialParsed = parseStateFromUrl(INITIAL_PRODUCTS);
 
-  const [currentScreen, setCurrentScreen] = useState<'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund'>(() => {
+  const [currentScreen, setCurrentScreen] = useState<'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund'>(() => {
     return initialParsed.screen;
   });
   const [user, setUserState] = useState<{ email: string; name: string; phone?: string; id?: string; address?: string; role?: string; gstNo?: string; company?: string; alternateMobile?: string; city?: string; state?: string; pin?: string } | null>(() => {
@@ -428,6 +435,8 @@ export default function App() {
       document.title = 'Shipping & Delivery Policy - Veera Computers';
     } else if (currentScreen === 'tracking') {
       document.title = 'Track Order - Veera Computers';
+    } else if (currentScreen === 'b2b-dashboard') {
+      document.title = 'B2B Dealer Dashboard - Veera Computers';
     } else if (currentScreen === 'b2b-signup') {
       document.title = 'B2B Reseller Portal - Veera Computers';
     } else if (currentScreen === 'dashboard') {
@@ -2136,7 +2145,7 @@ export default function App() {
 
       {/* Screen Router */}
       <div className="flex-1" id="screen-renderer">
-        {(currentScreen !== 'dashboard' && currentScreen !== 'admin' && currentScreen !== 'b2b-signup') && (
+        {(currentScreen !== 'dashboard' && currentScreen !== 'admin' && currentScreen !== 'b2b-signup' && currentScreen !== 'b2b-dashboard') && (
           <CustomerWebsite
             products={products}
             coupons={coupons}
@@ -2168,6 +2177,39 @@ export default function App() {
             selectedProduct={selectedProduct}
             setSelectedProduct={setSelectedProduct}
           />
+        )}
+
+        {currentScreen === 'b2b-dashboard' && (
+          <Suspense fallback={<div className="py-20 text-center text-sm text-slate-500">Loading B2B Dealer Dashboard...</div>}>
+            <B2BDashboard
+              user={user}
+              products={products}
+              orders={orders}
+              resellers={resellers}
+              walletTransactions={walletTransactions}
+              addNotification={addNotification}
+              setCurrentScreen={(screen) => setCurrentScreen(screen)}
+              onAddToCart={(product, qty) => {
+                setCart(prev => {
+                  const existing = prev.find(i => i.product.id === product.id);
+                  if (existing) {
+                    return prev.map(i => i.product.id === product.id ? { ...i, quantity: i.quantity + qty } : i);
+                  }
+                  return [...prev, { product, quantity: qty }];
+                });
+                setIsCartOpen(true);
+                addNotification('Added to Cart', `${qty} × ${product.name} added at B2B rate.`, 'success');
+              }}
+              onOpenAddMoney={() => {
+                if (!user) {
+                  handleSetIsAuthOpen(true, false);
+                } else {
+                  setIsWalletTopupOpen(true);
+                }
+              }}
+              onOpenLogin={() => handleSetIsAuthOpen(true, false)}
+            />
+          </Suspense>
         )}
 
         {currentScreen === 'b2b-signup' && (
