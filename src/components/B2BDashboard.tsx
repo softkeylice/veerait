@@ -3,7 +3,7 @@ import {
   Award, Wallet, Coins, ShoppingCart, TrendingUp, Copy, Share2, Search,
   CheckCircle2, ShieldCheck, FileText, Zap, ArrowRight, Building2,
   ArrowUpRight, ArrowDownRight, Download, Layers, Plus, MessageSquare,
-  Tag, Clock
+  Tag, Clock, Landmark, X
 } from 'lucide-react';
 import { Product, Order, B2BReseller, WalletTransaction } from '../types';
 import { BRAND_CATEGORIES } from './CategoryGrid';
@@ -28,6 +28,7 @@ interface B2BDashboardProps {
   onAddToCart: (product: Product, qty: number) => void;
   onOpenAddMoney: () => void;
   onOpenLogin: () => void;
+  onWithdrawalSubmitted?: (tx: WalletTransaction, updatedBalance?: number) => void;
 }
 
 const B2B_STEPS = [
@@ -71,12 +72,100 @@ export default function B2BDashboard({
   setCurrentScreen,
   onAddToCart,
   onOpenAddMoney,
-  onOpenLogin
+  onOpenLogin,
+  onWithdrawalSubmitted
 }: B2BDashboardProps) {
   const [activeSection, setActiveSection] = useState<'overview' | 'rates' | 'orders' | 'wallet' | 'guide'>('overview');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBrand, setSelectedBrand] = useState<string>('All');
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawMethod, setWithdrawMethod] = useState<'bank' | 'upi'>('bank');
+  const [wBankName, setWBankName] = useState('');
+  const [wHolderName, setWHolderName] = useState('');
+  const [wAccountNo, setWAccountNo] = useState('');
+  const [wIfscCode, setWIfscCode] = useState('');
+  const [wUpiId, setWUpiId] = useState('');
+  const [isSubmittingWithdraw, setIsSubmittingWithdraw] = useState(false);
+
+  const handleWithdrawSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !anyReseller) {
+      addNotification('Dealer Account Required', 'Please log in with an active dealer/wallet account to withdraw funds.', 'warning');
+      return;
+    }
+    const amt = Number(withdrawAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      addNotification('Invalid Amount', 'Please enter a withdrawal amount greater than ₹0.', 'warning');
+      return;
+    }
+    if (amt > Number(anyReseller.walletBalance || 0)) {
+      addNotification('Insufficient Balance', 'You cannot withdraw more than your available wallet balance.', 'error');
+      return;
+    }
+    if (withdrawMethod === 'upi' && (!wUpiId.trim() || !wUpiId.includes('@'))) {
+      addNotification('Invalid UPI ID', 'Please enter a valid UPI ID (e.g. name@upi).', 'warning');
+      return;
+    }
+    if (withdrawMethod === 'bank' && (!wBankName.trim() || !wHolderName.trim() || !wAccountNo.trim() || !wIfscCode.trim())) {
+      addNotification('Missing Bank Details', 'Please fill Bank Name, Account Holder Name, Account Number, and IFSC Code.', 'warning');
+      return;
+    }
+
+    const newTx: WalletTransaction = {
+      id: `tx-wd-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      resellerId: anyReseller.userId,
+      type: 'withdrawal',
+      amount: amt,
+      status: 'pending',
+      description: `Withdrawal request via ${withdrawMethod === 'upi' ? 'UPI' : 'Bank Transfer (IMPS/NEFT)'}`,
+      payoutDetails:
+        withdrawMethod === 'upi'
+          ? { method: 'upi', upiId: wUpiId.trim() }
+          : {
+              method: 'bank',
+              bankName: wBankName.trim(),
+              holderName: wHolderName.trim(),
+              accountNo: wAccountNo.trim(),
+              ifscCode: wIfscCode.trim().toUpperCase()
+            },
+      createdAt: new Date().toISOString()
+    };
+
+    const token = localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || '';
+    setIsSubmittingWithdraw(true);
+    try {
+      const res = await fetch('/api/store/wallet-request', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ transaction: newTx })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        addNotification('Withdrawal Failed', data?.error || 'Could not submit withdrawal request.', 'error');
+        return;
+      }
+      if (onWithdrawalSubmitted) {
+        onWithdrawalSubmitted(data.transaction || newTx, data.walletBalance);
+      }
+      setShowWithdrawModal(false);
+      setWithdrawAmount('');
+      setWUpiId('');
+      setWBankName('');
+      setWHolderName('');
+      setWAccountNo('');
+      setWIfscCode('');
+      addNotification('Withdrawal Requested', `₹${amt.toLocaleString('en-IN')} withdrawal submitted. Admin will transfer to your ${withdrawMethod === 'upi' ? 'UPI' : 'Bank Account'}.`, 'success');
+    } catch (err: any) {
+      addNotification('Network Error', err?.message || 'Unable to submit withdrawal request.', 'error');
+    } finally {
+      setIsSubmittingWithdraw(false);
+    }
+  };
 
   const activeReseller = useMemo(() => {
     if (!user) return null;
@@ -319,13 +408,22 @@ export default function B2BDashboard({
                 <p className="text-2xl font-black text-slate-900 font-mono">
                   ₹{(activeReseller?.walletBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => (user ? onOpenAddMoney() : onOpenLogin())}
-                  className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 cursor-pointer"
-                >
-                  + Add Money (Up to 4% Cashback) <ArrowRight className="w-3 h-3" />
-                </button>
+                <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => (user ? onOpenAddMoney() : onOpenLogin())}
+                    className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 cursor-pointer"
+                  >
+                    + Add Money <ArrowRight className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (user ? setShowWithdrawModal(true) : onOpenLogin())}
+                    className="text-[11px] font-bold text-blue-700 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Landmark className="w-3 h-3" /> Withdraw to Bank
+                  </button>
+                </div>
               </div>
 
               <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-2">
@@ -631,13 +729,22 @@ export default function B2BDashboard({
                 <h2 className="text-base font-black text-slate-900">Prepaid Wallet &amp; Cashback Ledger</h2>
                 <p className="text-xs text-slate-500 mt-0.5">Sabhi deposits, extra cashback bonuses, commissions, aur withdrawals ka record.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => (user ? onOpenAddMoney() : onOpenLogin())}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" /> Add Prepaid Money
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => (user ? setShowWithdrawModal(true) : onOpenLogin())}
+                  className="px-4 py-2 bg-slate-900 hover:bg-blue-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Landmark className="w-4 h-4" /> Withdraw to Bank / UPI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (user ? onOpenAddMoney() : onOpenLogin())}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Add Prepaid Money
+                </button>
+              </div>
             </div>
             {myTransactions.length === 0 ? (
               <div className="p-10 text-center text-xs text-slate-400">
@@ -663,7 +770,15 @@ export default function B2BDashboard({
                           <p className="text-xs font-bold text-slate-900 truncate">{tx.description}</p>
                           <p className="text-[10px] text-slate-500 font-mono mt-0.5">
                             {tx.type.toUpperCase()} • {new Date(tx.createdAt).toLocaleString()}
+                            {tx.paymentRef ? ` • Ref/UTR: ${tx.paymentRef}` : ''}
                           </p>
+                          {tx.payoutDetails && (
+                            <p className="text-[10px] text-blue-700 font-mono mt-0.5">
+                              {tx.payoutDetails.method === 'upi'
+                                ? `UPI: ${tx.payoutDetails.upiId}`
+                                : `Bank: ${tx.payoutDetails.bankName} • A/C: ${tx.payoutDetails.accountNo} • IFSC: ${tx.payoutDetails.ifscCode}`}
+                            </p>
+                          )}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
@@ -748,6 +863,160 @@ export default function B2BDashboard({
         )}
 
       </div>
+
+      {/* Bank / UPI Withdrawal Modal */}
+      {showWithdrawModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <Landmark className="w-4 h-4 text-emerald-400" /> Withdraw Wallet / Commission
+                </h3>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  Available Balance: <strong className="font-mono text-emerald-300">₹{(anyReseller?.walletBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWithdrawModal(false)}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleWithdrawSubmit} className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Withdrawal Amount (₹) *</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, Number(anyReseller?.walletBalance || 0))}
+                  step="any"
+                  required
+                  value={withdrawAmount}
+                  onChange={e => setWithdrawAmount(e.target.value)}
+                  placeholder="Enter amount to withdraw"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-600"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1.5">Payout Method</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWithdrawMethod('bank')}
+                    className={`py-2 px-3 rounded-xl font-bold border cursor-pointer transition-colors ${
+                      withdrawMethod === 'bank'
+                        ? 'bg-blue-50 border-blue-500 text-blue-700'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Bank Account (IMPS)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWithdrawMethod('upi')}
+                    className={`py-2 px-3 rounded-xl font-bold border cursor-pointer transition-colors ${
+                      withdrawMethod === 'upi'
+                        ? 'bg-blue-50 border-blue-500 text-blue-700'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    UPI ID (Instant)
+                  </button>
+                </div>
+              </div>
+
+              {withdrawMethod === 'upi' ? (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Your UPI ID *</label>
+                  <input
+                    type="text"
+                    required
+                    value={wUpiId}
+                    onChange={e => setWUpiId(e.target.value)}
+                    placeholder="e.g. dealer@upi"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Bank Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={wBankName}
+                      onChange={e => setWBankName(e.target.value)}
+                      placeholder="Enter bank name"
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Account Holder Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={wHolderName}
+                      onChange={e => setWHolderName(e.target.value)}
+                      placeholder="Name as per bank account"
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Account Number *</label>
+                      <input
+                        type="text"
+                        required
+                        value={wAccountNo}
+                        onChange={e => setWAccountNo(e.target.value)}
+                        placeholder="Account number"
+                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-900 focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">IFSC Code *</label>
+                      <input
+                        type="text"
+                        required
+                        value={wIfscCode}
+                        onChange={e => setWIfscCode(e.target.value.toUpperCase())}
+                        placeholder="e.g. SBIN0001234"
+                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono uppercase text-slate-900 focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                Amount is held securely while Admin verifies and transfers to your bank/UPI account (manual IMPS/UPI or automated RazorpayX when enabled). If rejected, funds return automatically to your wallet.
+              </p>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowWithdrawModal(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingWithdraw}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black rounded-xl cursor-pointer"
+                >
+                  {isSubmittingWithdraw ? 'Submitting...' : 'Submit Withdrawal Request'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

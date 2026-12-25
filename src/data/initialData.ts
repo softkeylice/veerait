@@ -58,26 +58,4 @@ export const INITIAL_BANNERS: PromoBanner[] = [
   }
 ];
 
-export const INITIAL_LICENSE_KEYS: LicenseKey[] = [
-  {
-    id: 'lk-win11-1',
-    productId: 'vc-windows-windows-11-pro-lifetime-validity',
-    productName: 'Windows 11 Pro Lifetime Validity',
-    key: 'W269N-WFGWX-YVC9B-4J6C9-T83GX',
-    status: 'available'
-  },
-  {
-    id: 'lk-win10-1',
-    productId: 'vc-windows-windows-10-pro-lifetime-validity',
-    productName: 'Windows 10 Pro Lifetime Validity',
-    key: 'VK7JG-NPHTM-C97JM-9MPGT-3V66T',
-    status: 'available'
-  },
-  {
-    id: 'lk-off21-1',
-    productId: 'vc-office-office-prof-plus-2021-online-activation-lifetime',
-    productName: 'Office Prof. Plus 2021 Online Activation ( Lifetime)',
-    key: 'MT7YN-8D9MJ-KMJVX-6MWKP-F7R4D',
-    status: 'available'
-  }
-];
+export const INITIAL_LICENSE_KEYS: LicenseKey[] = [];

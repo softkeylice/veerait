@@ -2,7 +2,6 @@ import {StrictMode, Component, ErrorInfo, ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import './index.css';
 import App from './App';
-import { updateSupabaseConfigStatus } from './lib/supabase';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -51,21 +50,26 @@ class RootErrorBoundary extends Component<{children: ReactNode}, ErrorBoundarySt
 }
 
 async function init() {
+  // One-time cleanup of legacy Supabase browser caches (keeps user/admin login tokens intact)
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
-    const res = await fetch('/api/config/supabase-client', { signal: controller.signal });
-    clearTimeout(timer);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.supabaseUrl && data.supabaseAnonKey) {
-        (window as any).__SUPABASE_URL = data.supabaseUrl;
-        (window as any).__SUPABASE_ANON_KEY = data.supabaseAnonKey;
-        updateSupabaseConfigStatus();
-      }
+    if (localStorage.getItem('veerait_cleared_supabase_v1') !== '1') {
+      [
+        'supabase_orders',
+        'supabase_license_keys',
+        'supabase_license_history',
+        'supabase_b2b_resellers',
+        'supabase_b2b_transactions',
+        'supabase_whatsapp_alerts',
+        'supabase_simulated_notify_logs',
+        'supabase_coupons',
+        'supabase_products',
+        'supabase_categories',
+        'supabase_banners',
+      ].forEach((k) => localStorage.removeItem(k));
+      localStorage.setItem('veerait_cleared_supabase_v1', '1');
     }
-  } catch (err) {
-    console.warn('[MAIN] Supabase dynamic config skipped or timed out, continuing with local data:', err);
+  } catch {
+    // Ignore storage errors in restricted contexts
   }
 
   createRoot(document.getElementById('root')!).render(

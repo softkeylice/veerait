@@ -655,25 +655,25 @@ export default function CustomerHeader({
                   My Assets
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentScreen('b2b-dashboard');
-                  if (setSelectedProduct) setSelectedProduct(null);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                id="header-b2b-partner-btn"
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap border ${
-                  currentScreen === 'b2b-dashboard' || currentScreen === 'b2b-signup'
-                    ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-sm'
-                    : isActiveReseller
-                    ? 'bg-emerald-600/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-600/30'
-                    : 'bg-amber-500/15 border-amber-400/40 text-amber-300 hover:bg-amber-500/25 hover:text-amber-200'
-                }`}
-              >
-                <Award className="w-3.5 h-3.5" />
-                <span>{isActiveReseller ? 'B2B Dashboard' : 'B2B Portal'}</span>
-              </button>
+              {isActiveReseller && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentScreen('b2b-dashboard');
+                    if (setSelectedProduct) setSelectedProduct(null);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  id="header-b2b-partner-btn"
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap border ${
+                    currentScreen === 'b2b-dashboard'
+                      ? 'bg-emerald-500 border-emerald-400 text-white shadow-sm'
+                      : 'bg-emerald-600/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-600/30'
+                  }`}
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  <span>B2B Dashboard</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -825,20 +825,22 @@ export default function CustomerHeader({
 
               {/* Navigation Links */}
               <div className="pt-2 border-t border-slate-100 space-y-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCurrentScreen('b2b-dashboard');
-                    if (setSelectedProduct) setSelectedProduct(null);
-                    setSelectedSubcategory(null);
-                    setMobileMenuOpen(false);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer"
-                >
-                  <Award className="w-4 h-4 text-amber-600" />
-                  <span>{isActiveReseller ? 'B2B Dealer Dashboard' : 'B2B Portal & Dealer Rates'}</span>
-                </button>
+                {isActiveReseller && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCurrentScreen('b2b-dashboard');
+                      if (setSelectedProduct) setSelectedProduct(null);
+                      setSelectedSubcategory(null);
+                      setMobileMenuOpen(false);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
+                  >
+                    <Award className="w-4 h-4 text-emerald-600" />
+                    <span>B2B Dealer Dashboard</span>
+                  </button>
+                )}
 
                 <button
                   onClick={() => { setCurrentScreen('about'); if (setSelectedProduct) setSelectedProduct(null); setSelectedSubcategory(null); setMobileMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }}

@@ -286,7 +286,7 @@ export default function CustomerWebsite({
   const [razorpayCardCvv, setRazorpayCardCvv] = useState('382');
   const [razorpayCardName, setRazorpayCardName] = useState(user?.name || '');
   const [razorpaySelectedBank, setRazorpaySelectedBank] = useState('State Bank of India (SBI)');
-  const [razorpayUpiVpa, setRazorpayUpiVpa] = useState('krishman08@ybl');
+  const [razorpayUpiVpa, setRazorpayUpiVpa] = useState('');
   const [razorpayOtp, setRazorpayOtp] = useState('749210');
   const [paymentOtp, setPaymentOtp] = useState('');
   const [isVerifyingRazorpay, setIsVerifyingRazorpay] = useState(false);
@@ -356,11 +356,11 @@ export default function CustomerWebsite({
     keys?: string[];
   } | null>(null);
   const [storePaymentSettings, setStorePaymentSettings] = useState({
-    bankName: 'State Bank of India',
-    bankAccountName: 'Krishna Salunke',
-    bankAccountNumber: '918273645019',
-    ifscCode: 'SBIN0001234',
-    upiId: 'krishman08@ybl',
+    bankName: '',
+    bankAccountName: '',
+    bankAccountNumber: '',
+    ifscCode: '',
+    upiId: '',
     upiQrCodeUrl: ''
   });
   const [razorpayPublicId, setRazorpayPublicId] = useState('');

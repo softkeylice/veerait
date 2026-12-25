@@ -459,7 +459,7 @@ export default function CustomerDashboard({
     addNotification('B2B Partner Activated', `Congratulations ${user.name}! Your B2B partner account is active under referral code: ${cleanCode}!`, 'success');
   };
 
-  const handleSubmitWithdrawal = (e: React.FormEvent) => {
+  const handleSubmitWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
     
@@ -506,29 +506,48 @@ export default function CustomerDashboard({
       createdAt: new Date().toISOString()
     };
 
-    // Deduct from wallet balance
-    setResellers(prev => prev.map(r => {
-      if (r.userId === currentReseller.userId) {
-        return {
-          ...r,
-          walletBalance: r.walletBalance - payoutAmount
-        };
+    const token = localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || '';
+    try {
+      const res = await fetch('/api/store/wallet-request', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ transaction: newTx })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        addNotification('Withdrawal Failed', data?.error || 'Could not submit withdrawal request.', 'error');
+        return;
       }
-      return r;
-    }));
 
-    setWalletTransactions([newTx, ...walletTransactions]);
-    setShowWithdrawModal(false);
-    
-    // Clear form
-    setPayoutAmount(0);
-    setUpiId('');
-    setBankName('');
-    setAccountNo('');
-    setIfscCode('');
-    setHolderName('');
+      const savedTx = data.transaction || newTx;
+      setResellers(prev => prev.map(r => {
+        if (r.userId === currentReseller.userId) {
+          return {
+            ...r,
+            walletBalance: typeof data.walletBalance === 'number' ? data.walletBalance : Math.max(0, r.walletBalance - payoutAmount)
+          };
+        }
+        return r;
+      }));
 
-    addNotification('Withdrawal Submitted', `Payout request for ₹${payoutAmount.toLocaleString('en-IN')} submitted and is pending verification.`, 'success');
+      setWalletTransactions([savedTx, ...walletTransactions.filter(t => t.id !== savedTx.id)]);
+      setShowWithdrawModal(false);
+
+      // Clear form
+      setPayoutAmount(0);
+      setUpiId('');
+      setBankName('');
+      setAccountNo('');
+      setIfscCode('');
+      setHolderName('');
+
+      addNotification('Withdrawal Submitted', `Payout request for ₹${payoutAmount.toLocaleString('en-IN')} submitted and is pending verification.`, 'success');
+    } catch (err: any) {
+      addNotification('Network Error', err?.message || 'Unable to submit withdrawal request.', 'error');
+    }
   };
 
   return (

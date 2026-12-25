@@ -116,13 +116,32 @@ export default function AdminPanel({
   const [b2bAdjustReason, setB2bAdjustReason] = useState('');
   const [b2bEditRateId, setB2bEditRateId] = useState('');
   const [b2bNewRate, setB2bNewRate] = useState<number>(10);
+  const [razorpayxStatus, setRazorpayxStatus] = useState<{ configured: boolean; mode: string } | null>(null);
+  const [payoutUtrMap, setPayoutUtrMap] = useState<Record<string, string>>({});
+  const [payoutBusyId, setPayoutBusyId] = useState<string | null>(null);
+
+  const checkRazorpayxStatus = async () => {
+    const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+    if (!token) return;
+    try {
+      const res = await fetch('/api/admin/payouts/status', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setRazorpayxStatus({ configured: Boolean(data.razorpayxConfigured), mode: data.mode || 'manual' });
+      }
+    } catch {
+      // Keep default manual mode display
+    }
+  };
 
   // Payment configuration states
-  const [bankName, setBankName] = useState('State Bank of India');
-  const [bankAccountName, setBankAccountName] = useState('Krishna Salunke');
-  const [bankAccountNumber, setBankAccountNumber] = useState('918273645019');
-  const [ifscCode, setIfscCode] = useState('SBIN0001234');
-  const [upiId, setUpiId] = useState('krishman08@ybl');
+  const [bankName, setBankName] = useState('');
+  const [bankAccountName, setBankAccountName] = useState('');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [ifscCode, setIfscCode] = useState('');
+  const [upiId, setUpiId] = useState('');
   const [upiQrCodeUrl, setUpiQrCodeUrl] = useState('');
   const [razorpayKeyId, setRazorpayKeyId] = useState('rzp_test_1DP5mmOlF5G5ag');
   const [razorpayKeySecret, setRazorpayKeySecret] = useState('sX78jKLm910aBcDeFgHiJkLm');
@@ -481,11 +500,11 @@ export default function AdminPanel({
       })
       .then(data => {
         if (data.settings) {
-          setBankName(data.settings.bankName || 'State Bank of India');
-          setBankAccountName(data.settings.bankAccountName || 'Krishna Salunke');
-          setBankAccountNumber(data.settings.bankAccountNumber || '918273645019');
-          setIfscCode(data.settings.ifscCode || 'SBIN0001234');
-          setUpiId(data.settings.upiId || 'krishman08@ybl');
+          setBankName(data.settings.bankName || '');
+          setBankAccountName(data.settings.bankAccountName || '');
+          setBankAccountNumber(data.settings.bankAccountNumber || '');
+          setIfscCode(data.settings.ifscCode || '');
+          setUpiId(data.settings.upiId || '');
           setUpiQrCodeUrl(data.settings.upiQrCodeUrl || '');
           if (data.settings.paytmMid) {
             setPaytmMid(data.settings.paytmMid);
@@ -553,6 +572,9 @@ export default function AdminPanel({
     }
     if (activeTab === 'license-pools' || activeTab === 'orders' || activeTab === 'settings' || activeTab === 'metrics') {
       checkMysqlStatus();
+    }
+    if (activeTab === 'b2b-resellers') {
+      checkRazorpayxStatus();
     }
   }, [activeTab]);
 
@@ -2519,14 +2541,61 @@ export default function AdminPanel({
   };
 
   // B2B Action Handlers
-  const handleApproveWithdrawal = (txId: string) => {
+  const handleApproveWithdrawal = (txId: string, utrOverride?: string) => {
+    const utr = (utrOverride ?? payoutUtrMap[txId] ?? '').trim();
     setWalletTransactions(prev => prev.map(tx => {
       if (tx.id === txId) {
-        return { ...tx, status: 'completed' as const };
+        return {
+          ...tx,
+          status: 'completed' as const,
+          paymentRef: utr || tx.paymentRef,
+          description: utr ? `${tx.description} (UTR: ${utr})` : tx.description
+        };
       }
       return tx;
     }));
-    addNotification('Payout Dispatched', `Payout request ${txId} has been successfully completed and funds transferred.`, 'success');
+    if (utr) {
+      setPayoutUtrMap(prev => {
+        const next = { ...prev };
+        delete next[txId];
+        return next;
+      });
+    }
+    addNotification('Payout Dispatched', `Payout request ${txId} marked as completed${utr ? ` (Ref: ${utr})` : ''}.`, 'success');
+  };
+
+  const handleRazorpayxPayout = async (txId: string) => {
+    const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+    const csrfToken = document.cookie.split('; ').find(r => r.startsWith('csrf_token='))?.split('=')[1] || '';
+    setPayoutBusyId(txId);
+    try {
+      const res = await fetch('/api/admin/payouts/razorpayx', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {})
+        },
+        body: JSON.stringify({ txId })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        addNotification('RazorpayX Payout Failed', data?.error || 'Could not process RazorpayX payout.', 'error');
+        return;
+      }
+      if (data.transaction) {
+        setWalletTransactions(prev => prev.map(tx => (tx.id === txId ? data.transaction : tx)));
+      }
+      addNotification(
+        'RazorpayX Payout Sent',
+        `Transfer initiated successfully (Ref: ${data.utr || data.payoutId || 'OK'}).`,
+        'success'
+      );
+    } catch (err: any) {
+      addNotification('Network Error', err?.message || 'Unable to reach RazorpayX payout endpoint.', 'error');
+    } finally {
+      setPayoutBusyId(null);
+    }
   };
 
   const handleRejectWithdrawal = (txId: string) => {
@@ -7248,7 +7317,7 @@ export default function AdminPanel({
                         value={bankName}
                         onChange={(e) => setBankName(e.target.value)}
                         className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-blue-600 font-sans"
-                        placeholder="e.g. Silicon Valley Bank"
+                        placeholder="Enter bank name"
                       />
                     </div>
                     <div>
@@ -7259,7 +7328,7 @@ export default function AdminPanel({
                         value={bankAccountName}
                         onChange={(e) => setBankAccountName(e.target.value)}
                         className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-blue-600 font-sans"
-                        placeholder="e.g. SoftKey Technologies"
+                        placeholder="Enter account holder name"
                       />
                     </div>
                   </div>
@@ -7273,7 +7342,7 @@ export default function AdminPanel({
                         value={bankAccountNumber}
                         onChange={(e) => setBankAccountNumber(e.target.value)}
                         className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-blue-600 font-mono"
-                        placeholder="e.g. 918273645019"
+                        placeholder="Enter account number"
                       />
                     </div>
                     <div>
@@ -7284,7 +7353,7 @@ export default function AdminPanel({
                         value={ifscCode}
                         onChange={(e) => setIfscCode(e.target.value)}
                         className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-blue-600 font-mono"
-                        placeholder="e.g. SVBIN000283"
+                        placeholder="Enter IFSC code"
                       />
                     </div>
                   </div>
@@ -7301,7 +7370,7 @@ export default function AdminPanel({
                       value={upiId}
                       onChange={(e) => setUpiId(e.target.value)}
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-blue-600 font-mono"
-                      placeholder="e.g. softkeytech@upi"
+                      placeholder="Enter UPI ID (e.g. name@upi)"
                     />
                   </div>
 
@@ -9739,12 +9808,20 @@ export default function AdminPanel({
 
                 {/* 2. Payout Request Panel */}
                 <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-                  <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex justify-between items-center">
+                  <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex flex-wrap justify-between items-center gap-2">
                     <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider font-sans flex items-center gap-1.5">
                       <CreditCard className="w-4 h-4 text-amber-500 animate-pulse" />
                       Pending Payout Requests ({walletTransactions.filter(tx => tx.type === 'withdrawal' && tx.status === 'pending').length})
                     </h4>
-                    <span className="text-[9px] bg-amber-50 text-amber-700 border border-amber-200 font-mono font-bold px-2 py-0.5 rounded-full">Manual Review</span>
+                    <span className={`text-[9px] border font-mono font-bold px-2 py-0.5 rounded-full ${
+                      razorpayxStatus?.configured
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200'
+                    }`}>
+                      {razorpayxStatus?.configured
+                        ? `RazorpayX Auto-Payout (${razorpayxStatus.mode.toUpperCase()})`
+                        : 'Manual IMPS/UPI + UTR (RazorpayX Ready)'}
+                    </span>
                   </div>
 
                   <div className="overflow-x-auto">
@@ -9764,55 +9841,92 @@ export default function AdminPanel({
                           <thead>
                             <tr className="bg-slate-50 border-b border-slate-200 text-slate-400 uppercase font-extrabold tracking-wider text-[9px]">
                               <th className="px-5 py-3">Partner Details</th>
-                              <th className="px-5 py-3">Payout Transfer Address</th>
+                              <th className="px-5 py-3">Bank / UPI Payout Details</th>
                               <th className="px-5 py-3 font-mono">Amount</th>
                               <th className="px-5 py-3">Initiated At</th>
-                              <th className="px-5 py-3 text-right">Actions</th>
+                              <th className="px-5 py-3 text-right">Transfer / Actions</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
                             {pendingWithdrawals.map(tx => {
                               const partner = resellers.find(r => r.userId === tx.resellerId);
+                              const pd = tx.payoutDetails;
                               return (
-                                <tr key={tx.id} className="hover:bg-slate-50 transition-colors text-slate-700">
+                                <tr key={tx.id} className="hover:bg-slate-50 transition-colors text-slate-700 align-top">
                                   
                                   {/* Reseller Details */}
                                   <td className="px-5 py-3.5 space-y-0.5">
-                                    <div className="font-bold text-slate-800">{partner?.name || 'Unknown Reseller'}</div>
-                                    <div className="text-[10px] text-slate-400 font-mono">ID: {tx.resellerId}</div>
+                                    <div className="font-bold text-slate-800">{partner?.name || 'Dealer Partner'}</div>
+                                    <div className="text-[10px] text-slate-500">{partner?.email || tx.resellerId}</div>
+                                    {partner?.phone && <div className="text-[10px] text-slate-400 font-mono">{partner.phone}</div>}
                                   </td>
 
-                                  {/* Transfer Info */}
-                                  <td className="px-5 py-3.5">
-                                    <div className="font-mono text-[11px] text-slate-800 font-bold bg-slate-50 px-2 py-1 border border-slate-150 rounded-lg inline-block break-all max-w-[200px]">
-                                      {tx.description}
-                                    </div>
+                                  {/* Full Bank / UPI Details */}
+                                  <td className="px-5 py-3.5 space-y-1">
+                                    {pd?.method === 'upi' ? (
+                                      <div className="bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-blue-900 space-y-0.5">
+                                        <p className="font-black text-[9px] uppercase text-blue-600">UPI Transfer</p>
+                                        <p className="font-bold select-all">{pd.upiId}</p>
+                                      </div>
+                                    ) : pd?.method === 'bank' ? (
+                                      <div className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-800 space-y-0.5">
+                                        <p className="font-black text-[9px] uppercase text-slate-500">Bank Transfer (IMPS/NEFT)</p>
+                                        <p><strong>{pd.bankName}</strong> • {pd.holderName}</p>
+                                        <p className="font-mono font-bold select-all">A/C: {pd.accountNo}</p>
+                                        <p className="font-mono text-[10px] select-all">IFSC: {pd.ifscCode}</p>
+                                      </div>
+                                    ) : (
+                                      <div className="font-mono text-[11px] text-slate-800 font-bold bg-slate-50 px-2 py-1 border border-slate-150 rounded-lg inline-block break-all max-w-[200px]">
+                                        {tx.description}
+                                      </div>
+                                    )}
                                   </td>
 
                                   {/* Amount */}
-                                  <td className="px-5 py-3.5 font-mono font-black text-slate-950">
+                                  <td className="px-5 py-3.5 font-mono font-black text-slate-950 whitespace-nowrap">
                                     ₹{tx.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                                   </td>
 
                                   {/* Timestamp */}
-                                  <td className="px-5 py-3.5 text-slate-400">
+                                  <td className="px-5 py-3.5 text-slate-400 text-[11px]">
                                     {new Date(tx.createdAt).toLocaleString()}
                                   </td>
 
                                   {/* Action CTA Buttons */}
-                                  <td className="px-5 py-3.5 text-right space-x-1.5 flex items-center justify-end h-full">
-                                    <button
-                                      onClick={() => handleApproveWithdrawal(tx.id)}
-                                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg text-[10px] uppercase transition-all shadow-sm shadow-emerald-50 cursor-pointer"
-                                    >
-                                      Verify & Approve
-                                    </button>
-                                    <button
-                                      onClick={() => handleRejectWithdrawal(tx.id)}
-                                      className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold rounded-lg text-[10px] uppercase transition-all cursor-pointer"
-                                    >
-                                      Reject
-                                    </button>
+                                  <td className="px-5 py-3.5 text-right space-y-2 min-w-[220px]">
+                                    <input
+                                      type="text"
+                                      value={payoutUtrMap[tx.id] || ''}
+                                      onChange={e => setPayoutUtrMap(prev => ({ ...prev, [tx.id]: e.target.value }))}
+                                      placeholder="UTR / Bank Ref No. (optional)"
+                                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono text-slate-800 focus:outline-none focus:border-blue-600"
+                                    />
+                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                      {razorpayxStatus?.configured && (
+                                        <button
+                                          type="button"
+                                          disabled={payoutBusyId === tx.id}
+                                          onClick={() => handleRazorpayxPayout(tx.id)}
+                                          className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-extrabold rounded-lg text-[10px] uppercase transition-all cursor-pointer"
+                                        >
+                                          {payoutBusyId === tx.id ? 'Sending...' : 'Auto Pay (RazorpayX)'}
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleApproveWithdrawal(tx.id)}
+                                        className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg text-[10px] uppercase transition-all cursor-pointer"
+                                      >
+                                        Mark Transferred
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRejectWithdrawal(tx.id)}
+                                        className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold rounded-lg text-[10px] uppercase transition-all cursor-pointer"
+                                      >
+                                        Reject &amp; Refund
+                                      </button>
+                                    </div>
                                   </td>
 
                                 </tr>

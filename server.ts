@@ -1118,11 +1118,11 @@ function readPaymentSettings(): PaymentSettings {
   }
   const rzp = getEffectiveRazorpayKeys();
   return {
-    bankName: "State Bank of India",
-    bankAccountName: "Krishna Salunke",
-    bankAccountNumber: "918273645019",
-    ifscCode: "SBIN0001234",
-    upiId: "krishman08@ybl",
+    bankName: "",
+    bankAccountName: "",
+    bankAccountNumber: "",
+    ifscCode: "",
+    upiId: "",
     upiQrCodeUrl: "",
     paytmMid: process.env.PAYTM_MERCHANT_ID || "OPDDHV86006252156720",
     paytmMode: process.env.PAYTM_ENV === "PRODUCTION" ? "live" : "test",
@@ -4966,8 +4966,11 @@ app.use(async (req, res, next) => {
       await savePaymentsToSupabase(payments);
 
       // Generate standard NPCI Universal UPI URI (Works seamlessly on PhonePe, Google Pay, Paytm, BHIM, Cred, Amazon Pay)
-      const upiId = (settings.upiId || "krishman08@ybl").trim();
-      const merchantName = (settings.bankAccountName || "Krishna Salunke").trim();
+      const upiId = (settings.upiId || "").trim();
+      const merchantName = (settings.bankAccountName || "Veera Computers").trim();
+      if (!upiId) {
+        return res.status(400).json({ error: "UPI ID is not configured yet. Please set it in Admin Panel → Payments." });
+      }
       const upiIntentUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(merchantName)}&am=${finalAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent("VeeraIT " + (upiOrderId ? upiOrderId.slice(-6) : ""))}`;
 
       return res.json({
@@ -5371,13 +5374,12 @@ app.use(async (req, res, next) => {
     return handleUpiAndroidWebhook(req, res);
   });
 
-  // DYNAMIC SUPABASE CLIENT CONFIGURATION ENDPOINT (Public)
-  app.get("/api/config/supabase-client", (req, res) => {
-    const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "";
-    const key = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "";
+  // Legacy Supabase client config endpoint disabled (Hostinger MySQL / Server DB is now the primary database)
+  app.get("/api/config/supabase-client", (_req, res) => {
     return res.json({
-      supabaseUrl: url,
-      supabaseAnonKey: key
+      supabaseUrl: "",
+      supabaseAnonKey: "",
+      disabled: true
     });
   });
 
@@ -5527,11 +5529,11 @@ app.use(async (req, res, next) => {
   // 9.4B RESET STORE PAYMENT CONFIGURATION
   app.post("/api/payment/settings/reset", authenticateJwt, requireAdmin, csrfProtection, (req, res) => {
     const defaultSettings: PaymentSettings = {
-      bankName: "State Bank of India",
-      bankAccountName: "Krishna Salunke",
-      bankAccountNumber: "918273645019",
-      ifscCode: "SBIN0001234",
-      upiId: "krishman08@ybl",
+      bankName: "",
+      bankAccountName: "",
+      bankAccountNumber: "",
+      ifscCode: "",
+      upiId: "",
       upiQrCodeUrl: "",
       paytmMid: process.env.PAYTM_MERCHANT_ID || "OPDDHV86006252156720",
       paytmMode: process.env.PAYTM_ENV === "PRODUCTION" ? "live" : "test",
@@ -7104,26 +7106,201 @@ app.use(async (req, res, next) => {
       if (!Number.isFinite(amount) || amount <= 0) {
         return res.status(400).json({ error: "Amount must be positive." });
       }
-      const db = readStoreDb();
+
+      const { db } = await loadUnifiedStoreDb();
+      const userEmail = String(req.user?.email || "").toLowerCase().trim();
+      const userId = String(req.user?.id || req.user?.userId || "");
+
+      let matchedReseller = db.resellers.find(
+        (r: any) =>
+          (transaction.resellerId && r.userId === transaction.resellerId) ||
+          (userEmail && String(r.email || "").toLowerCase().trim() === userEmail) ||
+          (userId && r.userId === userId)
+      );
+
+      if (transaction.type === "withdrawal") {
+        const pd = transaction.payoutDetails || {};
+        if (pd.method === "upi") {
+          if (!String(pd.upiId || "").trim() || !String(pd.upiId).includes("@")) {
+            return res.status(400).json({ error: "Valid UPI ID is required for UPI payout." });
+          }
+        } else if (pd.method === "bank") {
+          if (
+            !String(pd.bankName || "").trim() ||
+            !String(pd.holderName || "").trim() ||
+            !String(pd.accountNo || "").trim() ||
+            !String(pd.ifscCode || "").trim()
+          ) {
+            return res.status(400).json({ error: "Bank name, account holder name, account number, and IFSC code are required." });
+          }
+        } else {
+          return res.status(400).json({ error: "Please select Bank or UPI as payout method." });
+        }
+
+        if (!matchedReseller) {
+          return res.status(400).json({ error: "No active wallet profile found for this account." });
+        }
+        if (Number(matchedReseller.walletBalance || 0) < amount) {
+          return res.status(400).json({ error: "Insufficient wallet balance for this withdrawal request." });
+        }
+      }
+
       const safeTx = {
         ...transaction,
         amount,
-        status: "pending", // Server-enforced: only Admin can approve/credit
-        resellerId: transaction.resellerId || req.user?.email || req.user?.id,
+        status: "pending", // Server-enforced: only Admin can approve/credit or dispatch payout
+        resellerId: matchedReseller?.userId || transaction.resellerId || req.user?.email || req.user?.id,
         createdAt: transaction.createdAt || new Date().toISOString()
       };
+
       const exists = db.walletTransactions.some((t: any) => t.id === safeTx.id);
       if (!exists) {
+        if (transaction.type === "withdrawal" && matchedReseller) {
+          matchedReseller.walletBalance = Math.max(0, Number(matchedReseller.walletBalance || 0) - amount);
+        }
         db.walletTransactions.unshift(safeTx);
         writeStoreDb(db);
+        if (isMysqlConfigured()) {
+          if (transaction.type === "withdrawal") {
+            await writeStoreDbToMysql(db);
+          } else {
+            await insertWalletTransactionInMysql(safeTx);
+          }
+        }
       }
-      if (isMysqlConfigured()) {
-        await insertWalletTransactionInMysql(safeTx);
-      }
-      return res.json({ ok: true, transaction: safeTx });
+      return res.json({
+        ok: true,
+        transaction: safeTx,
+        walletBalance: matchedReseller ? Number(matchedReseller.walletBalance || 0) : undefined
+      });
     } catch (err: any) {
       console.error("[STORE DB] Wallet request failed:", err);
       return res.status(500).json({ error: "Failed to submit wallet request." });
+    }
+  });
+
+  // Admin: check RazorpayX automated payout configuration (never exposes secrets)
+  app.get("/api/admin/payouts/status", authenticateJwt, requireAdmin, (_req: any, res: any) => {
+    const keyId = (process.env.RAZORPAYX_KEY_ID || "").trim();
+    const keySecret = (process.env.RAZORPAYX_KEY_SECRET || "").trim();
+    const accountNumber = (process.env.RAZORPAYX_ACCOUNT_NUMBER || "").trim();
+    return res.json({
+      razorpayxConfigured: Boolean(keyId && keySecret && accountNumber),
+      mode: keyId.startsWith("rzp_live") ? "live" : keyId ? "test" : "manual"
+    });
+  });
+
+  // Admin: execute automated dealer payout via RazorpayX REST API (IMPS for bank, UPI for VPA)
+  app.post("/api/admin/payouts/razorpayx", authenticateJwt, requireAdmin, csrfProtection, async (req: any, res: any) => {
+    try {
+      const { txId } = req.body || {};
+      if (!txId) {
+        return res.status(400).json({ error: "Transaction ID (txId) is required." });
+      }
+
+      const keyId = (process.env.RAZORPAYX_KEY_ID || "").trim();
+      const keySecret = (process.env.RAZORPAYX_KEY_SECRET || "").trim();
+      const sourceAccount = (process.env.RAZORPAYX_ACCOUNT_NUMBER || "").trim();
+      if (!keyId || !keySecret || !sourceAccount) {
+        return res.status(400).json({
+          error: "RazorpayX is not configured yet. Add RAZORPAYX_KEY_ID, RAZORPAYX_KEY_SECRET, and RAZORPAYX_ACCOUNT_NUMBER in server .env, or transfer manually and enter the UTR."
+        });
+      }
+
+      const { db } = await loadUnifiedStoreDb();
+      const txIndex = db.walletTransactions.findIndex((t: any) => t.id === txId);
+      if (txIndex === -1) {
+        return res.status(404).json({ error: "Withdrawal transaction not found." });
+      }
+      const tx = db.walletTransactions[txIndex];
+      if (tx.type !== "withdrawal" || tx.status !== "pending") {
+        return res.status(400).json({ error: "Only pending withdrawal requests can be paid out." });
+      }
+
+      const pd = tx.payoutDetails || {};
+      const reseller = db.resellers.find((r: any) => r.userId === tx.resellerId);
+      const amountPaise = Math.round(Number(tx.amount || 0) * 100);
+      if (amountPaise < 100) {
+        return res.status(400).json({ error: "Minimum payout amount for RazorpayX is ₹1." });
+      }
+
+      const contactPayload: any = {
+        name: String(pd.holderName || reseller?.name || "Dealer Partner").slice(0, 50),
+        email: String(reseller?.email || "").trim() || undefined,
+        contact: String(reseller?.phone || "").replace(/\D/g, "").slice(-10) || undefined,
+        type: "vendor",
+        reference_id: String(tx.resellerId || tx.id).slice(0, 40)
+      };
+
+      const fundAccountPayload =
+        pd.method === "upi"
+          ? {
+              account_type: "vpa",
+              vpa: { address: String(pd.upiId || "").trim() },
+              contact: contactPayload
+            }
+          : {
+              account_type: "bank_account",
+              bank_account: {
+                name: String(pd.holderName || reseller?.name || "Dealer Partner").trim(),
+                ifsc: String(pd.ifscCode || "").trim().toUpperCase(),
+                account_number: String(pd.accountNo || "").trim()
+              },
+              contact: contactPayload
+            };
+
+      const payoutPayload = {
+        account_number: sourceAccount,
+        amount: amountPaise,
+        currency: "INR",
+        mode: pd.method === "upi" ? "UPI" : "IMPS",
+        purpose: "payout",
+        fund_account: fundAccountPayload,
+        queue_if_low_balance: true,
+        reference_id: String(tx.id).slice(0, 40),
+        narration: "VeeraIT Dealer Payout"
+      };
+
+      const authHeader = "Basic " + Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+      const rzpRes = await fetch("https://api.razorpay.com/v1/payouts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": authHeader,
+          "X-Payout-Idempotency": String(tx.id)
+        },
+        body: JSON.stringify(payoutPayload)
+      });
+
+      const rzpData: any = await rzpRes.json().catch(() => ({}));
+      if (!rzpRes.ok) {
+        const msg = rzpData?.error?.description || rzpData?.error?.reason || "RazorpayX payout request failed.";
+        return res.status(rzpRes.status || 400).json({ error: msg, details: rzpData?.error });
+      }
+
+      const refId = String(rzpData.utr || rzpData.id || "");
+      const updatedTx = {
+        ...tx,
+        status: "completed",
+        paymentRef: refId,
+        description: `${tx.description} (RazorpayX: ${rzpData.status || "processed"}${refId ? ` • Ref: ${refId}` : ""})`
+      };
+      db.walletTransactions[txIndex] = updatedTx;
+      writeStoreDb(db);
+      if (isMysqlConfigured()) {
+        await insertWalletTransactionInMysql(updatedTx);
+      }
+
+      return res.json({
+        ok: true,
+        payoutId: rzpData.id,
+        utr: rzpData.utr || null,
+        status: rzpData.status,
+        transaction: updatedTx
+      });
+    } catch (err: any) {
+      console.error("[RAZORPAYX PAYOUT] Error:", err);
+      return res.status(500).json({ error: err?.message || "Failed to trigger RazorpayX payout." });
     }
   });
 
