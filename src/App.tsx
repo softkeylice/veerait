@@ -2215,14 +2215,6 @@ export default function App() {
                 }
               }}
               onOpenLogin={() => handleSetIsAuthOpen(true, false)}
-              onWithdrawalSubmitted={(tx, updatedBalance) => {
-                setWalletTransactions(prev => [tx, ...prev.filter(t => t.id !== tx.id)]);
-                if (typeof updatedBalance === 'number') {
-                  setResellers(prev =>
-                    prev.map(r => (r.userId === tx.resellerId ? { ...r, walletBalance: updatedBalance } : r))
-                  );
-                }
-              }}
             />
           </Suspense>
         )}

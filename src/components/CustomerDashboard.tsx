@@ -2116,16 +2116,9 @@ export default function CustomerDashboard({
                                   + Add Prepaid Funds
                                 </button>
                               )}
-                              <button
-                                onClick={() => {
-                                  setPayoutAmount(currentReseller.walletBalance);
-                                  setShowWithdrawModal(true);
-                                }}
-                                disabled={currentReseller.walletBalance <= 0}
-                                className="w-full py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10px] font-black rounded-lg uppercase tracking-wider cursor-pointer shadow-sm shadow-emerald-50 text-center"
-                              >
-                                Withdraw Funds
-                              </button>
+                              <div className="w-full py-1.5 px-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold rounded-lg text-center">
+                                Store Credit — Redeem at Checkout
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -2187,147 +2180,10 @@ export default function CustomerDashboard({
 
                       </div>
 
-                      {/* Withdrawal Modal */}
-                      {showWithdrawModal && (
-                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-200">
-                          <div className="bg-white rounded-3xl w-full max-w-md border border-slate-250 shadow-2xl relative overflow-hidden">
-                            <div className="bg-slate-50 border-b border-slate-150 px-5 py-3.5 flex justify-between items-center">
-                              <span className="text-xs font-extrabold text-slate-880 uppercase tracking-wider font-sans">Request Wallet Payout</span>
-                              <button
-                                type="button"
-                                onClick={() => setShowWithdrawModal(false)}
-                                className="p-1 hover:bg-slate-200 rounded-lg cursor-pointer transition-colors"
-                              >
-                                <X className="w-4 h-4 text-slate-500" />
-                              </button>
-                            </div>
-
-                            <form onSubmit={handleSubmitWithdrawal} className="p-5 space-y-4">
-                              <div className="p-3.5 bg-emerald-50 border border-emerald-100 rounded-2xl text-emerald-800 text-xs flex items-start gap-2">
-                                <Wallet className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                                <div>
-                                  <span className="font-bold">Total Wallet Balance: ₹{currentReseller.walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                                  <p className="text-[10px] text-emerald-600 font-normal mt-0.5">Withdrawal is secure. Your payout will be reviewed and transferred by administrators within 2 hours.</p>
-                                </div>
-                              </div>
-
-                              <div className="space-y-1">
-                                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">Withdrawal Amount (INR)</label>
-                                <input
-                                  type="number"
-                                  required
-                                  min={1}
-                                  max={currentReseller.walletBalance}
-                                  value={payoutAmount || ''}
-                                  onChange={(e) => setPayoutAmount(Math.min(currentReseller.walletBalance, Math.max(0, parseFloat(e.target.value) || 0)))}
-                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-                                />
-                              </div>
-
-                              <div className="space-y-1">
-                                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">Payment Method</label>
-                                <div className="grid grid-cols-2 gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setPayoutMethod('upi')}
-                                    className={`py-2 text-xs font-bold rounded-xl border transition-all ${
-                                      payoutMethod === 'upi'
-                                        ? 'border-emerald-500 bg-emerald-50/20 text-emerald-700 font-extrabold'
-                                        : 'border-slate-200 hover:bg-slate-50 text-slate-600'
-                                    }`}
-                                  >
-                                    UPI (Instant)
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPayoutMethod('bank')}
-                                    className={`py-2 text-xs font-bold rounded-xl border transition-all ${
-                                      payoutMethod === 'bank'
-                                        ? 'border-emerald-500 bg-emerald-50/20 text-emerald-700 font-extrabold'
-                                        : 'border-slate-200 hover:bg-slate-50 text-slate-600'
-                                    }`}
-                                  >
-                                    Bank Transfer
-                                  </button>
-                                </div>
-                              </div>
-
-                              {payoutMethod === 'upi' ? (
-                                <div className="space-y-1.5 animate-in fade-in duration-150">
-                                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">UPI ID Address</label>
-                                  <input
-                                    type="text"
-                                    required={payoutMethod === 'upi'}
-                                    value={upiId}
-                                    onChange={(e) => setUpiId(e.target.value)}
-                                    placeholder="e.g. name@upi or customer@ybl"
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-                                  />
-                                </div>
-                              ) : (
-                                <div className="space-y-2 animate-in fade-in duration-150">
-                                  <div className="space-y-1.5">
-                                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">Bank Name</label>
-                                    <input
-                                      type="text"
-                                      required={payoutMethod === 'bank'}
-                                      value={bankName}
-                                      onChange={(e) => setBankName(e.target.value)}
-                                      placeholder="e.g. State Bank of India"
-                                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-emerald-500"
-                                    />
-                                  </div>
-
-                                  <div className="grid grid-cols-2 gap-3">
-                                    <div className="space-y-1.5">
-                                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">Account Number</label>
-                                      <input
-                                        type="text"
-                                        required={payoutMethod === 'bank'}
-                                        value={accountNo}
-                                        onChange={(e) => setAccountNo(e.target.value.replace(/\D/g, ''))}
-                                        placeholder="e.g. 10009283745"
-                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none"
-                                      />
-                                    </div>
-                                    <div className="space-y-1.5">
-                                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">IFSC Code</label>
-                                      <input
-                                        type="text"
-                                        required={payoutMethod === 'bank'}
-                                        value={ifscCode}
-                                        onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
-                                        placeholder="SBIN0000102"
-                                        maxLength={11}
-                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none"
-                                      />
-                                    </div>
-                                  </div>
-
-                                  <div className="space-y-1.5">
-                                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">Beneficiary Name</label>
-                                    <input
-                                      type="text"
-                                      required={payoutMethod === 'bank'}
-                                      value={holderName}
-                                      onChange={(e) => setHolderName(e.target.value)}
-                                      placeholder="Full legal bank holder name"
-                                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none"
-                                    />
-                                  </div>
-                                </div>
-                              )}
-
-                              <button
-                                type="submit"
-                                className="w-full mt-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs transition-all shadow-md shadow-emerald-50 cursor-pointer text-center"
-                              >
-                                Submit Withdrawal Request
-                              </button>
-                            </form>
-                          </div>
-                        </div>
-                      )}
+                      {/* Store-Credit Wallet Policy (No Bank Payouts) */}
+                      <div className="bg-blue-50/70 border border-blue-200 rounded-2xl px-4 py-3 text-xs text-blue-900">
+                        <strong>Wallet &amp; Cashback Policy:</strong> Aapka wallet aur cashback balance <strong>store credit</strong> hai — yeh bank me withdraw nahi hota, balki kisi bhi software order par checkout me seedha discount ke roop me redeem hota hai. Prepaid orders par extra <strong>2% discount</strong> bhi milta hai.
+                      </div>
 
                       {/* 2-Section Grid: Left (Attributed Orders), Right (Ledger) */}
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

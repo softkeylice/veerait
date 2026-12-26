@@ -116,25 +116,6 @@ export default function AdminPanel({
   const [b2bAdjustReason, setB2bAdjustReason] = useState('');
   const [b2bEditRateId, setB2bEditRateId] = useState('');
   const [b2bNewRate, setB2bNewRate] = useState<number>(10);
-  const [razorpayxStatus, setRazorpayxStatus] = useState<{ configured: boolean; mode: string } | null>(null);
-  const [payoutUtrMap, setPayoutUtrMap] = useState<Record<string, string>>({});
-  const [payoutBusyId, setPayoutBusyId] = useState<string | null>(null);
-
-  const checkRazorpayxStatus = async () => {
-    const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
-    if (!token) return;
-    try {
-      const res = await fetch('/api/admin/payouts/status', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setRazorpayxStatus({ configured: Boolean(data.razorpayxConfigured), mode: data.mode || 'manual' });
-      }
-    } catch {
-      // Keep default manual mode display
-    }
-  };
 
   // Payment configuration states
   const [bankName, setBankName] = useState('');
@@ -572,9 +553,6 @@ export default function AdminPanel({
     }
     if (activeTab === 'license-pools' || activeTab === 'orders' || activeTab === 'settings' || activeTab === 'metrics') {
       checkMysqlStatus();
-    }
-    if (activeTab === 'b2b-resellers') {
-      checkRazorpayxStatus();
     }
   }, [activeTab]);
 
@@ -2540,62 +2518,15 @@ export default function AdminPanel({
     setSimulatedNotifyLogs([...newLogs, ...simulatedNotifyLogs]);
   };
 
-  // B2B Action Handlers
-  const handleApproveWithdrawal = (txId: string, utrOverride?: string) => {
-    const utr = (utrOverride ?? payoutUtrMap[txId] ?? '').trim();
+  // B2B Action Handlers (Store-Credit Wallet Model — no bank payouts)
+  const handleApproveWithdrawal = (txId: string) => {
     setWalletTransactions(prev => prev.map(tx => {
       if (tx.id === txId) {
-        return {
-          ...tx,
-          status: 'completed' as const,
-          paymentRef: utr || tx.paymentRef,
-          description: utr ? `${tx.description} (UTR: ${utr})` : tx.description
-        };
+        return { ...tx, status: 'completed' as const };
       }
       return tx;
     }));
-    if (utr) {
-      setPayoutUtrMap(prev => {
-        const next = { ...prev };
-        delete next[txId];
-        return next;
-      });
-    }
-    addNotification('Payout Dispatched', `Payout request ${txId} marked as completed${utr ? ` (Ref: ${utr})` : ''}.`, 'success');
-  };
-
-  const handleRazorpayxPayout = async (txId: string) => {
-    const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
-    const csrfToken = document.cookie.split('; ').find(r => r.startsWith('csrf_token='))?.split('=')[1] || '';
-    setPayoutBusyId(txId);
-    try {
-      const res = await fetch('/api/admin/payouts/razorpayx', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {})
-        },
-        body: JSON.stringify({ txId })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        addNotification('RazorpayX Payout Failed', data?.error || 'Could not process RazorpayX payout.', 'error');
-        return;
-      }
-      if (data.transaction) {
-        setWalletTransactions(prev => prev.map(tx => (tx.id === txId ? data.transaction : tx)));
-      }
-      addNotification(
-        'RazorpayX Payout Sent',
-        `Transfer initiated successfully (Ref: ${data.utr || data.payoutId || 'OK'}).`,
-        'success'
-      );
-    } catch (err: any) {
-      addNotification('Network Error', err?.message || 'Unable to reach RazorpayX payout endpoint.', 'error');
-    } finally {
-      setPayoutBusyId(null);
-    }
+    addNotification('Wallet Entry Updated', `Transaction ${txId} marked as completed.`, 'success');
   };
 
   const handleRejectWithdrawal = (txId: string) => {
@@ -9806,137 +9737,20 @@ export default function AdminPanel({
                   </div>
                 </div>
 
-                {/* 2. Payout Request Panel */}
-                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-                  <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex flex-wrap justify-between items-center gap-2">
+                {/* 2. Store-Credit Wallet Policy Card (No Bank Payouts) */}
+                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
                     <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider font-sans flex items-center gap-1.5">
-                      <CreditCard className="w-4 h-4 text-amber-500 animate-pulse" />
-                      Pending Payout Requests ({walletTransactions.filter(tx => tx.type === 'withdrawal' && tx.status === 'pending').length})
+                      <Wallet className="w-4 h-4 text-emerald-600" />
+                      Dealer Wallet Policy — Store Credit Only
                     </h4>
-                    <span className={`text-[9px] border font-mono font-bold px-2 py-0.5 rounded-full ${
-                      razorpayxStatus?.configured
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-amber-50 text-amber-700 border-amber-200'
-                    }`}>
-                      {razorpayxStatus?.configured
-                        ? `RazorpayX Auto-Payout (${razorpayxStatus.mode.toUpperCase()})`
-                        : 'Manual IMPS/UPI + UTR (RazorpayX Ready)'}
-                    </span>
+                    <p className="text-xs text-slate-600">
+                      Bank/UPI payouts disabled hain. Dealer ka prepaid wallet deposit, cashback (+2% / +3% / +4%), aur commission sirf software orders par checkout me redeem hota hai. Prepaid online orders par extra <strong>2% discount</strong> automatically lagu hota hai.
+                    </p>
                   </div>
-
-                  <div className="overflow-x-auto">
-                    {(() => {
-                      const pendingWithdrawals = walletTransactions.filter(
-                        tx => tx.type === 'withdrawal' && tx.status === 'pending'
-                      );
-
-                      if (pendingWithdrawals.length === 0) {
-                        return (
-                          <p className="p-10 text-center text-slate-400 italic text-xs">No pending payout requests await review.</p>
-                        );
-                      }
-
-                      return (
-                        <table className="w-full text-left border-collapse text-xs font-sans">
-                          <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-400 uppercase font-extrabold tracking-wider text-[9px]">
-                              <th className="px-5 py-3">Partner Details</th>
-                              <th className="px-5 py-3">Bank / UPI Payout Details</th>
-                              <th className="px-5 py-3 font-mono">Amount</th>
-                              <th className="px-5 py-3">Initiated At</th>
-                              <th className="px-5 py-3 text-right">Transfer / Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {pendingWithdrawals.map(tx => {
-                              const partner = resellers.find(r => r.userId === tx.resellerId);
-                              const pd = tx.payoutDetails;
-                              return (
-                                <tr key={tx.id} className="hover:bg-slate-50 transition-colors text-slate-700 align-top">
-                                  
-                                  {/* Reseller Details */}
-                                  <td className="px-5 py-3.5 space-y-0.5">
-                                    <div className="font-bold text-slate-800">{partner?.name || 'Dealer Partner'}</div>
-                                    <div className="text-[10px] text-slate-500">{partner?.email || tx.resellerId}</div>
-                                    {partner?.phone && <div className="text-[10px] text-slate-400 font-mono">{partner.phone}</div>}
-                                  </td>
-
-                                  {/* Full Bank / UPI Details */}
-                                  <td className="px-5 py-3.5 space-y-1">
-                                    {pd?.method === 'upi' ? (
-                                      <div className="bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-blue-900 space-y-0.5">
-                                        <p className="font-black text-[9px] uppercase text-blue-600">UPI Transfer</p>
-                                        <p className="font-bold select-all">{pd.upiId}</p>
-                                      </div>
-                                    ) : pd?.method === 'bank' ? (
-                                      <div className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-800 space-y-0.5">
-                                        <p className="font-black text-[9px] uppercase text-slate-500">Bank Transfer (IMPS/NEFT)</p>
-                                        <p><strong>{pd.bankName}</strong> • {pd.holderName}</p>
-                                        <p className="font-mono font-bold select-all">A/C: {pd.accountNo}</p>
-                                        <p className="font-mono text-[10px] select-all">IFSC: {pd.ifscCode}</p>
-                                      </div>
-                                    ) : (
-                                      <div className="font-mono text-[11px] text-slate-800 font-bold bg-slate-50 px-2 py-1 border border-slate-150 rounded-lg inline-block break-all max-w-[200px]">
-                                        {tx.description}
-                                      </div>
-                                    )}
-                                  </td>
-
-                                  {/* Amount */}
-                                  <td className="px-5 py-3.5 font-mono font-black text-slate-950 whitespace-nowrap">
-                                    ₹{tx.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                                  </td>
-
-                                  {/* Timestamp */}
-                                  <td className="px-5 py-3.5 text-slate-400 text-[11px]">
-                                    {new Date(tx.createdAt).toLocaleString()}
-                                  </td>
-
-                                  {/* Action CTA Buttons */}
-                                  <td className="px-5 py-3.5 text-right space-y-2 min-w-[220px]">
-                                    <input
-                                      type="text"
-                                      value={payoutUtrMap[tx.id] || ''}
-                                      onChange={e => setPayoutUtrMap(prev => ({ ...prev, [tx.id]: e.target.value }))}
-                                      placeholder="UTR / Bank Ref No. (optional)"
-                                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono text-slate-800 focus:outline-none focus:border-blue-600"
-                                    />
-                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                      {razorpayxStatus?.configured && (
-                                        <button
-                                          type="button"
-                                          disabled={payoutBusyId === tx.id}
-                                          onClick={() => handleRazorpayxPayout(tx.id)}
-                                          className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-extrabold rounded-lg text-[10px] uppercase transition-all cursor-pointer"
-                                        >
-                                          {payoutBusyId === tx.id ? 'Sending...' : 'Auto Pay (RazorpayX)'}
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => handleApproveWithdrawal(tx.id)}
-                                        className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg text-[10px] uppercase transition-all cursor-pointer"
-                                      >
-                                        Mark Transferred
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRejectWithdrawal(tx.id)}
-                                        className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold rounded-lg text-[10px] uppercase transition-all cursor-pointer"
-                                      >
-                                        Reject &amp; Refund
-                                      </button>
-                                    </div>
-                                  </td>
-
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      );
-                    })()}
-                  </div>
+                  <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold px-3 py-1 rounded-full whitespace-nowrap">
+                    Store Credit • No Payouts
+                  </span>
                 </div>
 
               </div>
@@ -10261,31 +10075,31 @@ export default function AdminPanel({
                           <h3 className="text-xl sm:text-2xl font-black text-blue-900 font-mono">
                             ₹{totalCredits.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </h3>
-                          <p className="text-[10px] text-blue-700 font-medium">Lifetime credited commissions</p>
+                          <p className="text-[10px] text-blue-700 font-medium">Lifetime deposits & cashback credits</p>
                         </div>
 
-                        {/* 3. Total Withdrawn Amount */}
+                        {/* 3. Total Store Credit Used */}
                         <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-2xl space-y-1">
                           <div className="flex justify-between items-center text-amber-800">
-                            <span className="text-[10px] font-black uppercase tracking-wider">Total Amount Withdrawn</span>
+                            <span className="text-[10px] font-black uppercase tracking-wider">Store Credit Redeemed</span>
                             <ArrowUpRight className="w-4 h-4 text-amber-600" />
                           </div>
                           <h3 className="text-xl sm:text-2xl font-black text-amber-950 font-mono">
                             ₹{totalWithdrawnAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </h3>
-                          <p className="text-[10px] text-amber-800 font-medium">{completedWithdrawals.length} Successful Payout Transfers</p>
+                          <p className="text-[10px] text-amber-800 font-medium">{completedWithdrawals.length} Checkout / Debit Entries</p>
                         </div>
 
-                        {/* 4. Pending Withdrawals */}
+                        {/* 4. Legacy Pending Entries */}
                         <div className="bg-purple-500/10 border border-purple-500/30 p-4 rounded-2xl space-y-1">
                           <div className="flex justify-between items-center text-purple-800">
-                            <span className="text-[10px] font-black uppercase tracking-wider">Pending Payout Requests</span>
+                            <span className="text-[10px] font-black uppercase tracking-wider">Pending Wallet Entries</span>
                             <History className="w-4 h-4 text-purple-600" />
                           </div>
                           <h3 className="text-xl sm:text-2xl font-black text-purple-950 font-mono">
                             ₹{pendingWithdrawnAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </h3>
-                          <p className="text-[10px] text-purple-800 font-medium">{pendingWithdrawals.length} Requests Pending Review</p>
+                          <p className="text-[10px] text-purple-800 font-medium">{pendingWithdrawals.length} Entries Pending Review</p>
                         </div>
 
                       </div>
@@ -10300,7 +10114,7 @@ export default function AdminPanel({
                               <FileText className="w-4 h-4 text-purple-600" />
                               Detailed Wallet Statement Ledger ({filteredTxs.length})
                             </h4>
-                            <p className="text-[11px] text-slate-500">Comprehensive chronological statement of all deposits, commission credits, and bank/UPI withdrawals.</p>
+                            <p className="text-[11px] text-slate-500">Comprehensive chronological statement of all prepaid deposits, cashback credits, and checkout store-credit redemptions.</p>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">

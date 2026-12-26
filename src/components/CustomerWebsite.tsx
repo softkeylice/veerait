@@ -569,6 +569,12 @@ export default function CustomerWebsite({
     discount += referralDiscountAmount;
   }
 
+  // Extra 2% Prepaid Order Discount (matching pcdealsindia.com model)
+  const prepaidDiscountAmount = Math.max(0, Math.round((subtotal - discount) * 0.02 * 100) / 100);
+  if (prepaidDiscountAmount > 0) {
+    discount += prepaidDiscountAmount;
+  }
+
   if (subtotal - discount < 0) discount = subtotal;
   const total = subtotal - discount;
 
@@ -6127,6 +6133,13 @@ export default function CustomerWebsite({
                       </div>
                     )}
 
+                    {prepaidDiscountAmount > 0 && (
+                      <div className="flex justify-between text-blue-700 font-bold text-xs">
+                        <span>Prepaid Order Discount (2%)</span>
+                        <span>-₹{prepaidDiscountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      </div>
+                    )}
+
                     {useWalletBalance && walletDeduction > 0 && (
                       <div className="flex justify-between text-emerald-600 font-extrabold text-xs">
                         <span className="flex items-center gap-1">
@@ -6137,7 +6150,7 @@ export default function CustomerWebsite({
                     )}
 
                     <div className="flex justify-between text-sm text-slate-900 font-bold border-t border-slate-200 pt-3">
-                      <span>{walletDeduction > 0 ? 'Net Payable Amount' : 'Total Invoice'}</span>
+                      <span>{walletDeduction > 0 ? 'Net Payable Amount' : 'Total Invoice (GST Inclusive)'}</span>
                       <span className="text-blue-600 font-mono">₹{netPayable.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
                   </div>
