@@ -573,6 +573,16 @@ export async function insertWalletTransactionInMysql(tx: any) {
   );
 }
 
+export async function updateResellerWalletInMysql(userId: string, walletBalance: number) {
+  const pool = getMysqlPool();
+  if (!pool) return;
+  const safeBalance = Math.max(0, Math.round(Number(walletBalance || 0) * 100) / 100);
+  await pool.execute(
+    "UPDATE `b2b_resellers` SET `wallet_balance` = ? WHERE `user_id` = ?",
+    [safeBalance, userId]
+  );
+}
+
 export async function writeStoreDbToMysql(state: Partial<MysqlStoreDbState>): Promise<{ updatedAt: string }> {
   const pool = getMysqlPool();
   if (!pool) throw new Error("MySQL is not configured");
@@ -728,3 +738,51 @@ export async function writeStoreDbToMysql(state: Partial<MysqlStoreDbState>): Pr
     conn.release();
   }
 }
+
+export async function readAppSettingFromMysql<T = any>(key: string): Promise<T | null> {
+  const pool = getMysqlPool();
+  if (!pool) return null;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS \`app_settings\` (
+        \`setting_key\` VARCHAR(64) NOT NULL PRIMARY KEY,
+        \`setting_json\` LONGTEXT NOT NULL,
+        \`updated_at\` DATETIME NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT `setting_json` FROM `app_settings` WHERE `setting_key` = ? LIMIT 1",
+      [key]
+    );
+    if (!rows.length) return null;
+    return safeJsonParse<T | null>(rows[0].setting_json, null);
+  } catch (err) {
+    console.error(`[MYSQL] Failed reading app setting ${key}:`, err);
+    return null;
+  }
+}
+
+export async function saveAppSettingToMysql(key: string, value: any): Promise<boolean> {
+  const pool = getMysqlPool();
+  if (!pool) return false;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS \`app_settings\` (
+        \`setting_key\` VARCHAR(64) NOT NULL PRIMARY KEY,
+        \`setting_json\` LONGTEXT NOT NULL,
+        \`updated_at\` DATETIME NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.execute(
+      `INSERT INTO \`app_settings\` (\`setting_key\`, \`setting_json\`, \`updated_at\`)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE \`setting_json\` = VALUES(\`setting_json\`), \`updated_at\` = VALUES(\`updated_at\`)`,
+      [key, JSON.stringify(value), toMysqlDateTime(new Date())]
+    );
+    return true;
+  } catch (err) {
+    console.error(`[MYSQL] Failed saving app setting ${key}:`, err);
+    return false;
+  }
+}
+

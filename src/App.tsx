@@ -4,10 +4,11 @@
  */
 
 import React, { useState, useEffect, Suspense, lazy } from 'react';
-import { Product, Order, Coupon, PromoBanner, LicenseKey, AppNotification, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction } from './types';
+import { Product, Order, Coupon, PromoBanner, LicenseKey, AppNotification, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction, DealerSettings } from './types';
 import { INITIAL_PRODUCTS, INITIAL_COUPONS, INITIAL_BANNERS, INITIAL_LICENSE_KEYS, INITIAL_CATEGORIES, CATALOG_VERSION } from './data/initialData';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { isDummyOrTestOrder } from './utils/salesFilter';
+import { DEFAULT_DEALER_SETTINGS, sanitizeDealerSettings } from './utils/dealerSettings';
 
 import CustomerHeader from './components/CustomerHeader';
 import CustomerWebsite from './components/CustomerWebsite';
@@ -674,6 +675,35 @@ export default function App() {
     }
     return [];
   });
+
+  const [dealerSettings, setDealerSettings] = useState<DealerSettings>(() => {
+    try {
+      const cached = localStorage.getItem('veerait_dealer_settings');
+      if (cached) return sanitizeDealerSettings(JSON.parse(cached));
+    } catch {}
+    return DEFAULT_DEALER_SETTINGS;
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/dealer/settings')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!cancelled && data?.settings) {
+          const clean = sanitizeDealerSettings(data.settings);
+          setDealerSettings(clean);
+          try { localStorage.setItem('veerait_dealer_settings', JSON.stringify(clean)); } catch {}
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleDealerSettingsUpdated = (next: DealerSettings) => {
+    const clean = sanitizeDealerSettings(next);
+    setDealerSettings(clean);
+    try { localStorage.setItem('veerait_dealer_settings', JSON.stringify(clean)); } catch {}
+  };
 
   const setResellers = (value: B2BReseller[] | ((prev: B2BReseller[]) => B2BReseller[])) => {
     setResellersState(prev => {
@@ -2029,59 +2059,55 @@ export default function App() {
         Authorization: `Bearer ${localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || ''}`
       },
       body: JSON.stringify({ order: compiledFinalOrder })
-    }).catch(err => console.warn('[SERVER DB] Order persistence skipped:', err));
-
-    // Apply B2B Reseller Commission and Bulk Discount to Wallet instantly if payment is PAID (gateway checkouts)
-    if (compiledFinalOrder.paymentStatus === 'paid' && compiledFinalOrder.b2bReferralCode) {
-      const partner = resellers.find(r => r.referralCode.toUpperCase() === compiledFinalOrder.b2bReferralCode?.toUpperCase());
-      if (partner && partner.status === 'active') {
-        const commissionAmt = Math.round(compiledFinalOrder.total * ((partner.commissionRate || 10) / 100));
-        const discountAmt = Math.round(compiledFinalOrder.discount || 0);
-        const totalWalletCredit = commissionAmt + discountAmt;
-        
-        // Update reseller wallet balance & lifetime earnings
-        setResellers(prev => prev.map(r => {
-          if (r.userId === partner.userId) {
-            return {
-              ...r,
-              walletBalance: r.walletBalance + totalWalletCredit,
-              lifetimeEarnings: r.lifetimeEarnings + totalWalletCredit
-            };
-          }
-          return r;
-        }));
-
-        // Append to wallet transactions ledger
-        const newTxCommission: WalletTransaction = {
-          id: `tx-comm-${compiledFinalOrder.id}-${Date.now()}`,
-          resellerId: partner.userId,
-          type: 'commission',
-          amount: commissionAmt,
-          status: 'completed',
-          description: `B2B Commission earned for Order Ref: ${compiledFinalOrder.id}`,
-          createdAt: new Date().toISOString()
-        };
-
-        const newTxDiscount: WalletTransaction = {
-          id: `tx-disc-${compiledFinalOrder.id}-${Date.now()}`,
-          resellerId: partner.userId,
-          type: 'commission',
-          amount: discountAmt,
-          status: 'completed',
-          description: `B2B Bulk Discount credited to wallet for Order Ref: ${compiledFinalOrder.id}`,
-          createdAt: new Date().toISOString()
-        };
-
-        const transactionsToAppend = [newTxCommission];
-        if (discountAmt > 0) {
-          transactionsToAppend.push(newTxDiscount);
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (typeof data?.walletBalance === 'number') {
+          const emailLower = compiledFinalOrder.customerEmail.toLowerCase().trim();
+          setResellers(prev =>
+            prev.map(r =>
+              r.email.toLowerCase().trim() === emailLower
+                ? { ...r, walletBalance: data.walletBalance }
+                : r
+            )
+          );
         }
+      })
+      .catch(err => console.warn('[SERVER DB] Order persistence skipped:', err));
 
-        setWalletTransactionsState(prev => [...transactionsToAppend, ...prev]);
-        
-        if (discountAmt > 0) {
-          addNotification('B2B Settlement Credited', `₹${commissionAmt.toLocaleString('en-IN')} commission & ₹${discountAmt.toLocaleString('en-IN')} bulk discount credited to B2B Partner "${partner.name}".`, 'success');
-        } else {
+    // Apply B2B Referral Commission ONLY when a different customer purchases via a partner's referral code.
+    // Never credit a dealer's own wholesale/prepaid discount or walletAmountUsed back into their wallet!
+    if (compiledFinalOrder.paymentStatus === 'paid' && compiledFinalOrder.b2bReferralCode && compiledFinalOrder.total > 0) {
+      const partner = resellers.find(r => r.referralCode.toUpperCase() === compiledFinalOrder.b2bReferralCode?.toUpperCase());
+      const isSelfPurchase =
+        partner && partner.email.toLowerCase().trim() === compiledFinalOrder.customerEmail.toLowerCase().trim();
+
+      if (partner && partner.status === 'active' && !isSelfPurchase) {
+        const commissionAmt = Math.round(compiledFinalOrder.total * ((partner.commissionRate || 10) / 100));
+        if (commissionAmt > 0) {
+          setResellers(prev => prev.map(r => {
+            if (r.userId === partner.userId) {
+              return {
+                ...r,
+                walletBalance: Math.round((r.walletBalance + commissionAmt) * 100) / 100,
+                lifetimeEarnings: Math.round((r.lifetimeEarnings + commissionAmt) * 100) / 100
+              };
+            }
+            return r;
+          }));
+
+          const newTxCommission: WalletTransaction = {
+            id: `tx-comm-${compiledFinalOrder.id}-${Date.now()}`,
+            resellerId: partner.userId,
+            type: 'commission',
+            amount: commissionAmt,
+            status: 'completed',
+            orderId: compiledFinalOrder.id,
+            description: `B2B Referral Commission earned for Order Ref: ${compiledFinalOrder.id}`,
+            createdAt: new Date().toISOString()
+          };
+
+          setWalletTransactionsState(prev => [newTxCommission, ...prev]);
           addNotification('B2B Commission Credited', `₹${commissionAmt.toLocaleString('en-IN')} commission credited to B2B Partner "${partner.name}".`, 'success');
         }
       }
@@ -2183,6 +2209,7 @@ export default function App() {
             setSelectedSubcategory={setSelectedSubcategory}
             selectedProduct={selectedProduct}
             setSelectedProduct={setSelectedProduct}
+            dealerSettings={dealerSettings}
           />
         )}
 
@@ -2215,6 +2242,7 @@ export default function App() {
                 }
               }}
               onOpenLogin={() => handleSetIsAuthOpen(true, false)}
+              dealerSettings={dealerSettings}
             />
           </Suspense>
         )}
@@ -2267,6 +2295,7 @@ export default function App() {
                   walletTransactions={walletTransactions}
                   setWalletTransactions={setWalletTransactions}
                   onOpenAddMoney={() => setIsWalletTopupOpen(true)}
+                  dealerSettings={dealerSettings}
                 />
               </Suspense>
             </React.Fragment>
@@ -2315,6 +2344,8 @@ export default function App() {
                 setResellers={setResellers}
                 walletTransactions={walletTransactions}
                 setWalletTransactions={setWalletTransactions}
+                dealerSettings={dealerSettings}
+                onDealerSettingsUpdated={handleDealerSettingsUpdated}
               />
             </Suspense>
           ) : (
@@ -2383,6 +2414,7 @@ export default function App() {
             setWalletTransactions={setWalletTransactions}
             addNotification={addNotification}
             onOpenB2BSignup={() => setCurrentScreen('b2b-signup')}
+            dealerSettings={dealerSettings}
           />
         )}
       </Suspense>

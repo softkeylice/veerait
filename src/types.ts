@@ -72,6 +72,7 @@ export interface Order {
   }[];
   subtotal: number;
   discount: number;
+  walletAmountUsed?: number;
   total: number;
   couponCode?: string;
   paymentId: string; // Razorpay simulated ID
@@ -136,6 +137,20 @@ export interface WalletTransaction {
     holderName?: string;
   };
   createdAt: string;
+}
+
+export interface CashbackSlab {
+  minAmount: number;
+  pct: number;
+}
+
+export interface DealerSettings {
+  dealerDiscountPct: number;
+  prepaidDiscountPct: number;
+  prepaidDiscountEnabled: boolean;
+  minWalletTopup: number;
+  cashbackSlabs: CashbackSlab[];
+  updatedAt?: string;
 }
 
 export interface Coupon {

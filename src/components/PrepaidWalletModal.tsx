@@ -3,7 +3,12 @@ import {
   X, Wallet, Coins, CheckCircle2, ShieldCheck, Building2, Smartphone,
   Clock, ArrowRight, Gift, AlertCircle
 } from 'lucide-react';
-import { B2BReseller, WalletTransaction } from '../types';
+import { B2BReseller, WalletTransaction, DealerSettings } from '../types';
+import {
+  DEFAULT_DEALER_SETTINGS,
+  buildDisplayCashbackSlabs,
+  getCashbackPercentForSettings
+} from '../utils/dealerSettings';
 
 interface PrepaidWalletModalProps {
   isOpen: boolean;
@@ -14,22 +19,13 @@ interface PrepaidWalletModalProps {
   setWalletTransactions: (value: WalletTransaction[] | ((prev: WalletTransaction[]) => WalletTransaction[])) => void;
   addNotification: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
   onOpenB2BSignup?: () => void;
+  dealerSettings?: DealerSettings;
 }
-
-const CASHBACK_SLABS = [
-  { min: 500, max: 4999, pct: 0, label: '₹500 – ₹4,999', badge: 'Standard' },
-  { min: 5000, max: 9999, pct: 2, label: '₹5,000 – ₹9,999', badge: '+2% Cashback' },
-  { min: 10000, max: 24999, pct: 3, label: '₹10,000 – ₹24,999', badge: '+3% Cashback' },
-  { min: 25000, max: Infinity, pct: 4, label: '₹25,000+', badge: '+4% Cashback' }
-];
 
 const PRESET_AMOUNTS = [2000, 5000, 10000, 25000];
 
-export function getCashbackPercent(amount: number): number {
-  if (!Number.isFinite(amount) || amount < 5000) return 0;
-  if (amount >= 25000) return 4;
-  if (amount >= 10000) return 3;
-  return 2;
+export function getCashbackPercent(amount: number, settings: DealerSettings = DEFAULT_DEALER_SETTINGS): number {
+  return getCashbackPercentForSettings(amount, settings);
 }
 
 export default function PrepaidWalletModal({
@@ -40,9 +36,10 @@ export default function PrepaidWalletModal({
   walletTransactions,
   setWalletTransactions,
   addNotification,
-  onOpenB2BSignup
+  onOpenB2BSignup,
+  dealerSettings = DEFAULT_DEALER_SETTINGS
 }: PrepaidWalletModalProps) {
-  const [amountInput, setAmountInput] = useState<string>('5000');
+  const [amountInput, setAmountInput] = useState<string>(String(Math.max(5000, dealerSettings.minWalletTopup)));
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'bank'>('upi');
   const [utrRef, setUtrRef] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
@@ -52,7 +49,8 @@ export default function PrepaidWalletModal({
     return num > 0 ? num : 0;
   }, [amountInput]);
 
-  const cashbackPct = getCashbackPercent(amount);
+  const cashbackSlabs = useMemo(() => buildDisplayCashbackSlabs(dealerSettings), [dealerSettings]);
+  const cashbackPct = getCashbackPercentForSettings(amount, dealerSettings);
   const cashbackBonus = Math.round((amount * cashbackPct) / 100);
   const totalCredit = amount + cashbackBonus;
 
@@ -93,8 +91,8 @@ export default function PrepaidWalletModal({
       addNotification('Login Required', 'Please sign in to submit a prepaid wallet top-up request.', 'warning');
       return;
     }
-    if (amount < 500) {
-      addNotification('Minimum Amount', 'Minimum prepaid wallet deposit is ₹500.', 'warning');
+    if (amount < dealerSettings.minWalletTopup) {
+      addNotification('Minimum Amount', `Minimum prepaid wallet deposit is ₹${dealerSettings.minWalletTopup.toLocaleString('en-IN')}.`, 'warning');
       return;
     }
     const cleanRef = utrRef.trim();
@@ -185,7 +183,7 @@ export default function PrepaidWalletModal({
               <div className="flex items-start gap-2 text-xs text-blue-900">
                 <AlertCircle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                 <span>
-                  Register as a <strong>B2B Partner</strong> with GSTIN to unlock <strong>20% wholesale discount</strong>, referral commissions, and instant GST invoicing.
+                  Register as a <strong>B2B Partner</strong> with GSTIN to unlock <strong>{dealerSettings.dealerDiscountPct}% wholesale discount</strong>, referral commissions, and instant GST invoicing.
                 </span>
               </div>
               {onOpenB2BSignup && (
@@ -210,7 +208,7 @@ export default function PrepaidWalletModal({
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">Extra Cashback Bonus Slabs</h4>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {CASHBACK_SLABS.map(slab => {
+              {cashbackSlabs.map(slab => {
                 const active = amount >= slab.min && amount <= slab.max;
                 return (
                   <div
@@ -234,7 +232,7 @@ export default function PrepaidWalletModal({
           {/* Top-Up Request Form */}
           <form onSubmit={handleSubmit} className="space-y-4 border-t border-slate-100 pt-4">
             <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-2">Select Deposit Amount (Min ₹500)</label>
+              <label className="block text-xs font-extrabold text-slate-700 mb-2">Select Deposit Amount (Min ₹{dealerSettings.minWalletTopup.toLocaleString('en-IN')})</label>
               <div className="grid grid-cols-4 gap-2 mb-2.5">
                 {PRESET_AMOUNTS.map(preset => (
                   <button
@@ -253,7 +251,7 @@ export default function PrepaidWalletModal({
               </div>
               <input
                 type="number"
-                min={500}
+                min={dealerSettings.minWalletTopup}
                 step={1}
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}

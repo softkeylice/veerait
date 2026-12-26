@@ -5,7 +5,8 @@ import {
   ArrowUpRight, ArrowDownRight, Download, Layers, Plus, MessageSquare,
   Tag, Clock
 } from 'lucide-react';
-import { Product, Order, B2BReseller, WalletTransaction } from '../types';
+import { Product, Order, B2BReseller, WalletTransaction, DealerSettings } from '../types';
+import { DEFAULT_DEALER_SETTINGS, formatCashbackSummary, getMaxCashbackPercent } from '../utils/dealerSettings';
 import { BRAND_CATEGORIES } from './CategoryGrid';
 import * as XLSX from 'xlsx';
 
@@ -28,6 +29,7 @@ interface B2BDashboardProps {
   onAddToCart: (product: Product, qty: number) => void;
   onOpenAddMoney: () => void;
   onOpenLogin: () => void;
+  dealerSettings?: DealerSettings;
 }
 
 const B2B_STEPS = [
@@ -71,8 +73,13 @@ export default function B2BDashboard({
   setCurrentScreen,
   onAddToCart,
   onOpenAddMoney,
-  onOpenLogin
+  onOpenLogin,
+  dealerSettings = DEFAULT_DEALER_SETTINGS
 }: B2BDashboardProps) {
+  const dealerPct = dealerSettings.dealerDiscountPct;
+  const prepaidPct = dealerSettings.prepaidDiscountEnabled ? dealerSettings.prepaidDiscountPct : 0;
+  const maxCashbackPct = getMaxCashbackPercent(dealerSettings);
+  const cashbackSummaryText = formatCashbackSummary(dealerSettings);
   const [activeSection, setActiveSection] = useState<'overview' | 'rates' | 'orders' | 'wallet' | 'guide'>('overview');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBrand, setSelectedBrand] = useState<string>('All');
@@ -133,7 +140,7 @@ export default function B2BDashboard({
 
   const getDealerUnitPrice = (p: Product, qty: number): { dealerUnit: number; source: string; savePct: number } => {
     const retail = p.price;
-    const partnerUnit = Math.round(retail * 0.8); // 20% B2B partner rate
+    const partnerUnit = Math.round(retail * (1 - dealerPct / 100)); // Admin-configured B2B partner rate
     let bulkUnit = retail;
     if (Array.isArray(p.bulkTiers) && p.bulkTiers.length > 0) {
       const qualified = [...p.bulkTiers]
@@ -147,7 +154,7 @@ export default function B2BDashboard({
     }
     const bestUnit = Math.min(partnerUnit, bulkUnit);
     const savePct = retail > 0 ? Math.round(((retail - bestUnit) / retail) * 1000) / 10 : 0;
-    const source = bulkUnit < partnerUnit ? `Bulk (${qty}u)` : 'B2B 20% Off';
+    const source = bulkUnit < partnerUnit ? `Bulk (${qty}u)` : `B2B ${dealerPct}% Off`;
     return { dealerUnit: bestUnit, source, savePct };
   };
 
@@ -204,7 +211,7 @@ export default function B2BDashboard({
                 </span>
                 {activeReseller ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Active • 20% Wholesale + {activeReseller.commissionRate}% Commission
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Active • {dealerPct}% Wholesale + {activeReseller.commissionRate}% Commission
                   </span>
                 ) : anyReseller?.status === 'pending' ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-black uppercase tracking-wider">
@@ -224,7 +231,7 @@ export default function B2BDashboard({
               <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
                 {activeReseller
                   ? `GSTIN: ${activeReseller.gstin || 'Pending'} • Referral Code: ${activeReseller.referralCode} • Manage wholesale orders, dealer rate sheet, prepaid wallet & cashback, and GST invoices.`
-                  : 'Computer dealers, IT shops aur bulk buyers ke liye wholesale rate sheet, prepaid wallet cashback (up to 4%), GST ITC invoicing, aur instant WhatsApp/Email key delivery.'}
+                  : `Computer dealers, IT shops aur bulk buyers ke liye wholesale rate sheet, prepaid wallet cashback${maxCashbackPct > 0 ? ` (up to ${maxCashbackPct}%)` : ''}, GST ITC invoicing, aur instant WhatsApp/Email key delivery.`}
               </p>
             </div>
 
@@ -339,7 +346,7 @@ export default function B2BDashboard({
                 <p className="text-2xl font-black text-slate-900 font-mono">
                   ₹{totalCashback.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </p>
-                <p className="text-[11px] text-slate-500">Extra bonus on ₹5,000+ deposits</p>
+                <p className="text-[11px] text-slate-500">{cashbackSummaryText}</p>
               </div>
 
               <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-2">
@@ -457,7 +464,7 @@ export default function B2BDashboard({
               <div>
                 <h2 className="text-base font-black text-slate-900">B2B Wholesale Dealer Rate Sheet</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Retail price vs B2B Dealer rate (auto 20% off ya better bulk slab). Quantity badha kar live margin check karein.
+                  Retail price vs B2B Dealer rate (auto {dealerPct}% off ya better bulk slab). Quantity badha kar live margin check karein.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -707,9 +714,11 @@ export default function B2BDashboard({
                 <Zap className="w-5 h-5 text-amber-500" /> B2B Dealer ke Fayde
               </h2>
               <ul className="space-y-3 text-xs text-slate-700">
-                <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Auto 20% Dealer Discount:</strong> Verified B2B login par retail price se seedha 20% kam rate ya bulk slab ka lowest rate automatically milta hai.</span></li>
-                <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Extra 2% Prepaid Order Discount:</strong> Har prepaid online software order par checkout me extra <strong>2% discount</strong> milta hai.</span></li>
-                <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Prepaid Wallet + Cashback (Store Credit):</strong> ₹5,000+ deposit par <strong>+2%</strong>, ₹10,000+ par <strong>+3%</strong>, aur ₹25,000+ par <strong>+4% extra cashback</strong>. Wallet balance sirf agle orders par checkout me redeem hota hai (non-withdrawable).</span></li>
+                <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Auto {dealerPct}% Dealer Discount:</strong> Verified B2B login par retail price se seedha {dealerPct}% kam rate ya bulk slab ka lowest rate automatically milta hai.</span></li>
+                {prepaidPct > 0 && (
+                  <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Extra {prepaidPct}% Prepaid Order Discount:</strong> Har prepaid online software order par checkout me extra <strong>{prepaidPct}% discount</strong> milta hai.</span></li>
+                )}
+                <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Prepaid Wallet + Cashback (Store Credit):</strong> {cashbackSummaryText}. Wallet balance sirf agle orders par checkout me redeem hota hai (non-withdrawable).</span></li>
                 <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>GST-Inclusive Rates &amp; ITC Invoice:</strong> Har order par GST portal-ready tax invoice milta hai jisse business buyers Input Tax Credit (ITC) claim kar sakte hain.</span></li>
                 <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Instant Key Delivery &amp; Replacement Policy:</strong> Keys WhatsApp aur Email par turant aati hain. Key delivery ke baad cancellation/return nahi hota; invalid key hone par replacement ya refund milta hai.</span></li>
               </ul>
@@ -730,9 +739,9 @@ export default function B2BDashboard({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {[
-                      ['Software Pricing', 'Standard / Unit Slab', '20% Off or Best Bulk Slab'],
-                      ['Prepaid Order Discount', '2% Extra Prepaid Off', '2% Extra Prepaid Off'],
-                      ['Wallet Cashback (Store Credit)', '—', 'Up to +4% Extra Bonus'],
+                      ['Software Pricing', 'Standard / Unit Slab', `${dealerPct}% Off or Best Bulk Slab`],
+                      ['Prepaid Order Discount', prepaidPct > 0 ? `${prepaidPct}% Extra Prepaid Off` : '—', prepaidPct > 0 ? `${prepaidPct}% Extra Prepaid Off` : '—'],
+                      ['Wallet Cashback (Store Credit)', '—', maxCashbackPct > 0 ? `Up to +${maxCashbackPct}% Extra Bonus` : '—'],
                       ['Wallet Redemption', 'At Checkout', 'At Checkout (No Bank Payout)'],
                       ['GST ITC Tax Invoice', 'GST Inclusive', 'ITC Invoice Included'],
                       ['Excel Rate Sheet Export', '—', 'Yes (One-Click)']

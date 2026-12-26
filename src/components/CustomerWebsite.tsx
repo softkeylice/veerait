@@ -6,7 +6,8 @@
 import React, { useState } from 'react';
 import { ClientQRCode } from './ClientQRCode';
 import { Search, ShoppingBag, Eye, Tag, AlertTriangle, AlertCircle, CreditCard, ChevronRight, ChevronLeft, CheckCircle2, Truck, RefreshCw, Star, Info, ShieldAlert, X, Gift, Zap, Award, Building2, QrCode, Upload, Layers, Lock, ShieldCheck, FileText, Wallet, Briefcase, Home, Key, MessageSquare, User, Share2, Headphones, Phone, Globe, HelpCircle, Send, MapPin, PackageCheck, Clock, Mail, Copy, ExternalLink } from 'lucide-react';
-import { Product, Coupon, PromoBanner, Order, LicenseKey, B2BReseller, WalletTransaction } from '../types';
+import { Product, Coupon, PromoBanner, Order, LicenseKey, B2BReseller, WalletTransaction, DealerSettings } from '../types';
+import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
 import CategoryGrid from './CategoryGrid';
 import SoftwarePromoCarousel from './SoftwarePromoCarousel';
 import { resolvePosterImage } from '../data/softwarePosterAssets';
@@ -56,6 +57,7 @@ interface CustomerWebsiteProps {
   setSelectedSubcategory?: (subcat: string | null) => void;
   selectedProduct?: Product | null;
   setSelectedProduct?: (product: Product | null) => void;
+  dealerSettings?: DealerSettings;
 }
 
 export default function CustomerWebsite({
@@ -87,7 +89,8 @@ export default function CustomerWebsite({
   selectedSubcategory: propSelectedSubcategory,
   setSelectedSubcategory: propSetSelectedSubcategory,
   selectedProduct: propSelectedProduct,
-  setSelectedProduct: propSetSelectedProduct
+  setSelectedProduct: propSetSelectedProduct,
+  dealerSettings = DEFAULT_DEALER_SETTINGS
 }: CustomerWebsiteProps) {
   const [localSelectedProduct, setLocalSelectedProduct] = useState<Product | null>(null);
   const selectedProduct = propSelectedProduct !== undefined ? propSelectedProduct : localSelectedProduct;
@@ -540,9 +543,9 @@ export default function CustomerWebsite({
       }
     }
 
-    // 2. If they are a verified active B2B reseller, they get at least 20% wholesale discount
-    if (activeReseller) {
-      const resellerDiscount = (item.product.price * item.quantity) * 0.20;
+    // 2. If they are a verified active B2B reseller, they get at least Admin-configured wholesale discount
+    if (activeReseller && dealerSettings.dealerDiscountPct > 0) {
+      const resellerDiscount = (item.product.price * item.quantity) * (dealerSettings.dealerDiscountPct / 100);
       itemDiscount = Math.max(itemDiscount, resellerDiscount);
     }
 
@@ -569,8 +572,11 @@ export default function CustomerWebsite({
     discount += referralDiscountAmount;
   }
 
-  // Extra 2% Prepaid Order Discount (matching pcdealsindia.com model)
-  const prepaidDiscountAmount = Math.max(0, Math.round((subtotal - discount) * 0.02 * 100) / 100);
+  // Extra Prepaid Order Discount (Admin-configurable, matching pcdealsindia.com model)
+  const prepaidDiscountRate = dealerSettings.prepaidDiscountEnabled ? dealerSettings.prepaidDiscountPct : 0;
+  const prepaidDiscountAmount = prepaidDiscountRate > 0
+    ? Math.max(0, Math.round((subtotal - discount) * (prepaidDiscountRate / 100) * 100) / 100)
+    : 0;
   if (prepaidDiscountAmount > 0) {
     discount += prepaidDiscountAmount;
   }
@@ -670,13 +676,61 @@ export default function CustomerWebsite({
     };
   }, [isAlternativeOpen, selectedPaymentMethod, currentUpiOrderId, netPayable, customerPhone, customerEmail, customerName, cart, upiVerifiedData, detectedUpiPayment]);
 
-  const deductWalletBalance = (amountToDeduct: number, orderId: string) => {
-    if (amountToDeduct <= 0) return;
+  const deductWalletBalance = async (
+    amountToDeduct: number,
+    orderId: string
+  ): Promise<{ ok: boolean; error?: string; serverBalance?: number }> => {
+    if (amountToDeduct <= 0) return { ok: true };
+
+    const token =
+      localStorage.getItem('customer_session_token') ||
+      localStorage.getItem('session_token') ||
+      localStorage.getItem('admin_session_token') ||
+      '';
+
+    let serverBalance: number | undefined;
+    let alreadyDeductedOnServer = false;
+
+    if (token) {
+      try {
+        const res = await fetch('/api/store/wallet-redeem', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ amount: amountToDeduct, orderId })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (typeof data?.walletBalance === 'number' && activeReseller && setResellers) {
+            setResellers(prev => prev.map(r =>
+              r.email.toLowerCase() === activeReseller.email.toLowerCase()
+                ? { ...r, walletBalance: data.walletBalance }
+                : r
+            ));
+          }
+          return { ok: false, error: data?.error || 'Could not deduct wallet balance.' };
+        }
+        if (typeof data?.walletBalance === 'number') {
+          serverBalance = data.walletBalance;
+        }
+        alreadyDeductedOnServer = Boolean(data?.alreadyDeducted);
+      } catch (err) {
+        console.warn('[WALLET] Server redemption sync warning:', err);
+      }
+    }
 
     if (activeReseller && setResellers) {
-      setResellers(prev => prev.map(r => 
+      setResellers(prev => prev.map(r =>
         r.email.toLowerCase() === activeReseller.email.toLowerCase()
-          ? { ...r, walletBalance: Math.max(0, r.walletBalance - amountToDeduct) }
+          ? {
+              ...r,
+              walletBalance:
+                serverBalance !== undefined
+                  ? serverBalance
+                  : Math.max(0, Math.round((r.walletBalance - amountToDeduct) * 100) / 100)
+            }
           : r
       ));
     } else if (user && setUser) {
@@ -685,23 +739,36 @@ export default function CustomerWebsite({
         const currentBal = prevUser.walletBalance !== undefined ? prevUser.walletBalance : 0;
         return {
           ...prevUser,
-          walletBalance: Math.max(0, currentBal - amountToDeduct)
+          walletBalance:
+            serverBalance !== undefined
+              ? serverBalance
+              : Math.max(0, Math.round((currentBal - amountToDeduct) * 100) / 100)
         };
       });
     }
 
-    if (setWalletTransactions) {
+    if (setWalletTransactions && !alreadyDeductedOnServer) {
+      const txId = `tx-wallet-${orderId}`;
       const newTx: WalletTransaction = {
-        id: `tx-wallet-${Date.now()}`,
+        id: txId,
         resellerId: activeReseller ? activeReseller.userId : (user?.email || 'customer-wallet'),
         type: 'withdrawal',
         amount: amountToDeduct,
         status: 'completed',
+        orderId,
         description: `Wallet balance redeemed on Order #${orderId}`,
         createdAt: new Date().toISOString()
       };
-      setWalletTransactions(prev => [newTx, ...(prev || [])]);
+      setWalletTransactions(prev => {
+        const list = prev || [];
+        if (list.some(t => t.id === txId || (t.orderId === orderId && t.type === 'withdrawal'))) {
+          return list;
+        }
+        return [newTx, ...list];
+      });
     }
+
+    return { ok: true, serverBalance };
   };
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
@@ -774,9 +841,27 @@ export default function CustomerWebsite({
     setIsCheckoutOpen(true);
   };
 
-  const createSuccessfulOrder = (paymentId: string, paymentMethodName: string, status: 'paid' | 'pending' | 'failed', precompiledOrder?: any) => {
+  const createSuccessfulOrder = (
+    paymentId: string,
+    paymentMethodName: string,
+    status: 'paid' | 'pending' | 'failed',
+    precompiledOrder?: any,
+    walletAlreadyDeducted?: boolean
+  ) => {
     if (precompiledOrder) {
-      onOrderPlaced(precompiledOrder);
+      const enrichedOrder: Order = {
+        ...precompiledOrder,
+        walletAmountUsed:
+          precompiledOrder.walletAmountUsed !== undefined
+            ? precompiledOrder.walletAmountUsed
+            : walletDeduction > 0
+            ? walletDeduction
+            : undefined
+      };
+      if (!walletAlreadyDeducted && walletDeduction > 0) {
+        void deductWalletBalance(walletDeduction, enrichedOrder.id);
+      }
+      onOrderPlaced(enrichedOrder);
       setCart([]);
       setAppliedCoupon(null);
       setCouponCodeInput('');
@@ -784,7 +869,7 @@ export default function CustomerWebsite({
       setIsAlternativeOpen(false);
       setPaymentReference('');
       setUploadedReceipt('');
-      addNotification('Order Completed', `Payment Verified. Order ${precompiledOrder.id} successfully registered.`, 'success');
+      addNotification('Order Completed', `Payment Verified. Order ${enrichedOrder.id} successfully registered.`, 'success');
       addNotification('Delivery Note', 'Software licenses, SMTP Invoice and WhatsApp alerts delivered instantly.', 'success');
       setCurrentScreen('dashboard');
       return;
@@ -804,6 +889,7 @@ export default function CustomerWebsite({
       })),
       subtotal,
       discount: discount + walletDeduction,
+      walletAmountUsed: walletDeduction > 0 ? walletDeduction : undefined,
       total: netPayable,
       couponCode: appliedCoupon?.code,
       paymentId: paymentId || 'pay_manual_' + Math.floor(10000000 + Math.random() * 90000000),
@@ -817,6 +903,10 @@ export default function CustomerWebsite({
         ? appliedReferral.referralCode 
         : (activeReseller ? activeReseller.referralCode : undefined)
     };
+
+    if (!walletAlreadyDeducted && walletDeduction > 0) {
+      void deductWalletBalance(walletDeduction, randomOrderId);
+    }
 
     onOrderPlaced(newOrder);
     setCart([]);
@@ -873,15 +963,42 @@ export default function CustomerWebsite({
 
     setIsCheckoutOpen(false);
 
-    // If wallet deduction applies, subtract balance
-    if (walletDeduction > 0) {
-      deductWalletBalance(walletDeduction, 'PAY-' + Math.floor(100000 + Math.random() * 900000));
-    }
-
     // If order is fully covered by Wallet balance (Net Payable is 0)
     if (netPayable === 0) {
+      const walletOrderId = 'ORD-' + Math.floor(100000 + Math.random() * 900000);
+      const isSoftwareOnly = !cart.some(item => item.product.category === 'hardware');
+      if (walletDeduction > 0) {
+        const deductResult = await deductWalletBalance(walletDeduction, walletOrderId);
+        if (!deductResult.ok) {
+          addNotification('Wallet Balance Error', deductResult.error || 'Insufficient wallet balance.', 'error');
+          setIsCheckoutOpen(true);
+          return;
+        }
+      }
+      const walletOrder: Order = {
+        id: walletOrderId,
+        customerEmail,
+        customerName,
+        customerPhone,
+        items: cart.map(item => ({ product: item.product, quantity: item.quantity })),
+        subtotal,
+        discount: discount + walletDeduction,
+        walletAmountUsed: walletDeduction > 0 ? walletDeduction : undefined,
+        total: 0,
+        couponCode: appliedCoupon?.code,
+        paymentId: 'pay_wallet_' + Date.now(),
+        paymentStatus: 'paid',
+        shippingStatus: isSoftwareOnly ? 'not_applicable' : 'pending',
+        trackingId: isSoftwareOnly ? undefined : 'TRK' + Math.floor(10000000 + Math.random() * 90000000),
+        courierName: isSoftwareOnly ? undefined : 'BlueDart Express',
+        createdAt: new Date().toISOString(),
+        optInWhatsApp,
+        b2bReferralCode: isReferralApplied && appliedReferral
+          ? appliedReferral.referralCode
+          : (activeReseller ? activeReseller.referralCode : undefined)
+      };
       addNotification('Wallet Payment Success', `₹${walletDeduction.toFixed(2)} deducted from your wallet balance. Order completed!`, 'success');
-      createSuccessfulOrder('pay_wallet_' + Date.now(), 'Store Wallet Balance', 'paid');
+      createSuccessfulOrder(walletOrder.paymentId, 'Store Wallet Balance', 'paid', walletOrder, true);
       return;
     }
 
@@ -6084,10 +6201,10 @@ export default function CustomerWebsite({
                       <span>Subtotal</span>
                       <span className="font-semibold text-slate-800">₹{subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
-                    {activeReseller && (
+                    {activeReseller && bulkAndWholesaleDiscount > 0 && (
                       <div className="flex justify-between text-emerald-600 font-semibold">
                         <span className="flex items-center gap-1">
-                          <Award className="w-3.5 h-3.5" /> B2B Reseller Discount (20%)
+                          <Award className="w-3.5 h-3.5" /> B2B Reseller Discount ({dealerSettings.dealerDiscountPct}%)
                         </span>
                         <span>-₹{bulkAndWholesaleDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
@@ -6135,7 +6252,7 @@ export default function CustomerWebsite({
 
                     {prepaidDiscountAmount > 0 && (
                       <div className="flex justify-between text-blue-700 font-bold text-xs">
-                        <span>Prepaid Order Discount (2%)</span>
+                        <span>Prepaid Order Discount ({prepaidDiscountRate}%)</span>
                         <span>-₹{prepaidDiscountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                     )}

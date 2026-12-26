@@ -13,7 +13,8 @@ import {
   Share2, ArrowUpRight, Clock, Sparkles, Briefcase, Calendar,
   Lock, LogOut, Edit3, Building, ShieldCheck, KeyRound, Building2
 } from 'lucide-react';
-import { Order, Product, B2BReseller, WalletTransaction } from '../types';
+import { Order, Product, B2BReseller, WalletTransaction, DealerSettings } from '../types';
+import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
 
 interface CustomerDashboardProps {
   orders: Order[];
@@ -40,6 +41,7 @@ interface CustomerDashboardProps {
   walletTransactions?: WalletTransaction[];
   setWalletTransactions?: (value: WalletTransaction[] | ((prev: WalletTransaction[]) => WalletTransaction[])) => void;
   onOpenAddMoney?: () => void;
+  dealerSettings?: DealerSettings;
 }
 
 export default function CustomerDashboard({
@@ -53,7 +55,8 @@ export default function CustomerDashboard({
   setResellers = () => {},
   walletTransactions = [],
   setWalletTransactions = () => {},
-  onOpenAddMoney
+  onOpenAddMoney,
+  dealerSettings = DEFAULT_DEALER_SETTINGS
 }: CustomerDashboardProps) {
   // 8 Specific Sections state + B2B tab
   const [activeTab, setActiveTab] = useState<'overview' | 'profile' | 'orders' | 'licenses' | 'hardware' | 'downloads' | 'payments' | 'whatsapp' | 'b2b'>('overview');
@@ -2182,7 +2185,7 @@ export default function CustomerDashboard({
 
                       {/* Store-Credit Wallet Policy (No Bank Payouts) */}
                       <div className="bg-blue-50/70 border border-blue-200 rounded-2xl px-4 py-3 text-xs text-blue-900">
-                        <strong>Wallet &amp; Cashback Policy:</strong> Aapka wallet aur cashback balance <strong>store credit</strong> hai — yeh bank me withdraw nahi hota, balki kisi bhi software order par checkout me seedha discount ke roop me redeem hota hai. Prepaid orders par extra <strong>2% discount</strong> bhi milta hai.
+                        <strong>Wallet &amp; Cashback Policy:</strong> Aapka wallet aur cashback balance <strong>store credit</strong> hai — yeh bank me withdraw nahi hota, balki kisi bhi software order par checkout me seedha discount ke roop me redeem hota hai.{dealerSettings.prepaidDiscountEnabled && dealerSettings.prepaidDiscountPct > 0 ? <> Prepaid orders par extra <strong>{dealerSettings.prepaidDiscountPct}% discount</strong> bhi milta hai.</> : null}
                       </div>
 
                       {/* 2-Section Grid: Left (Attributed Orders), Right (Ledger) */}

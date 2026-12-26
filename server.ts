@@ -30,8 +30,16 @@ import {
   readStoreDbFromMysql,
   writeStoreDbToMysql,
   upsertOrderInMysql,
-  insertWalletTransactionInMysql
+  insertWalletTransactionInMysql,
+  updateResellerWalletInMysql,
+  readAppSettingFromMysql,
+  saveAppSettingToMysql
 } from "./server/mysql";
+import {
+  DEFAULT_DEALER_SETTINGS,
+  sanitizeDealerSettings,
+  getCashbackPercentForSettings
+} from "./src/utils/dealerSettings";
 import { CATALOG_CATEGORIES, CATALOG_PRODUCTS } from "./src/data/pcdealsCatalog";
 
 const supabaseUrl = process.env.SUPABASE_URL || "";
@@ -77,8 +85,37 @@ const PORT: string | number = process.env.PORT
   : 3000;
 const DB_FILE = path.join(process.cwd(), "users_db.json");
 const PAYMENT_SETTINGS_FILE = path.join(process.cwd(), "payment_settings_db.json");
+const DEALER_SETTINGS_FILE = path.join(process.cwd(), "dealer_settings_db.json");
 const NOTIFICATION_SETTINGS_FILE = path.join(process.cwd(), "notification_settings_db.json");
 const PAYMENTS_DB_FILE = path.join(process.cwd(), "payments_db.json");
+
+function readDealerSettingsLocal() {
+  try {
+    if (fs.existsSync(DEALER_SETTINGS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(DEALER_SETTINGS_FILE, "utf-8"));
+      return sanitizeDealerSettings(parsed);
+    }
+  } catch (err) {
+    console.error("Error reading dealer settings:", err);
+  }
+  return { ...DEFAULT_DEALER_SETTINGS, cashbackSlabs: DEFAULT_DEALER_SETTINGS.cashbackSlabs.map(s => ({ ...s })) };
+}
+
+function writeDealerSettingsLocal(settings: any) {
+  const clean = sanitizeDealerSettings({ ...settings, updatedAt: new Date().toISOString() });
+  fs.writeFileSync(DEALER_SETTINGS_FILE, JSON.stringify(clean, null, 2), "utf-8");
+  return clean;
+}
+
+async function loadDealerSettingsUnified() {
+  if (isMysqlConfigured()) {
+    const fromMysql = await readAppSettingFromMysql("dealer_program_settings");
+    if (fromMysql && typeof fromMysql === "object") {
+      return sanitizeDealerSettings(fromMysql);
+    }
+  }
+  return readDealerSettingsLocal();
+}
 
 interface PaymentRecord {
   orderId: string;
@@ -5383,6 +5420,68 @@ app.use(async (req, res, next) => {
     });
   });
 
+  // 9.2B DEALER DISCOUNT & CASHBACK SETTINGS (Public Read / Admin Write)
+  app.get("/api/dealer/settings", async (_req, res) => {
+    try {
+      const settings = await loadDealerSettingsUnified();
+      return res.json({ success: true, settings });
+    } catch (err: any) {
+      console.error("[DEALER SETTINGS] Failed to load:", err);
+      return res.json({ success: true, settings: readDealerSettingsLocal() });
+    }
+  });
+
+  app.post("/api/dealer/settings", authenticateJwt, requireAdmin, csrfProtection, async (req, res) => {
+    try {
+      const body = req.body || {};
+      const dealerDiscountPct = Number(body.dealerDiscountPct);
+      const prepaidDiscountPct = Number(body.prepaidDiscountPct);
+      const minWalletTopup = Number(body.minWalletTopup);
+
+      if (!Number.isFinite(dealerDiscountPct) || dealerDiscountPct < 0 || dealerDiscountPct > 80) {
+        return res.status(400).json({ error: "Dealer discount must be between 0% and 80%." });
+      }
+      if (!Number.isFinite(prepaidDiscountPct) || prepaidDiscountPct < 0 || prepaidDiscountPct > 50) {
+        return res.status(400).json({ error: "Prepaid order discount must be between 0% and 50%." });
+      }
+      if (!Number.isFinite(minWalletTopup) || minWalletTopup < 100 || minWalletTopup > 1000000) {
+        return res.status(400).json({ error: "Minimum wallet top-up must be between ₹100 and ₹10,00,000." });
+      }
+
+      if (body.cashbackSlabs !== undefined) {
+        if (!Array.isArray(body.cashbackSlabs)) {
+          return res.status(400).json({ error: "Cashback slabs must be an array." });
+        }
+        for (const slab of body.cashbackSlabs) {
+          const m = Number(slab?.minAmount);
+          const p = Number(slab?.pct);
+          if (!Number.isFinite(m) || m < 100) {
+            return res.status(400).json({ error: "Each cashback slab minimum amount must be at least ₹100." });
+          }
+          if (!Number.isFinite(p) || p < 0 || p > 50) {
+            return res.status(400).json({ error: "Each cashback slab percentage must be between 0% and 50%." });
+          }
+        }
+      }
+
+      const saved = writeDealerSettingsLocal(body);
+      let savedToMysql = false;
+      if (isMysqlConfigured()) {
+        savedToMysql = await saveAppSettingToMysql("dealer_program_settings", saved);
+      }
+
+      return res.json({
+        success: true,
+        settings: saved,
+        savedToMysql,
+        message: "Dealer discount & cashback settings saved successfully."
+      });
+    } catch (err: any) {
+      console.error("[DEALER SETTINGS] Failed to save:", err);
+      return res.status(500).json({ error: "Failed to save dealer settings." });
+    }
+  });
+
   // 9.3 GET STORE PAYMENT CONFIGURATION (Publicly accessible for checkout)
   app.get("/api/payment/settings", (req, res) => {
     const settings = readPaymentSettings();
@@ -7084,10 +7183,141 @@ app.use(async (req, res, next) => {
       if (isMysqlConfigured()) {
         await upsertOrderInMysql(order, Array.isArray(assignedKeyIds) ? assignedKeyIds : undefined);
       }
-      return res.json({ ok: true, updatedAt: saved.updatedAt });
+
+      // Idempotent safety net: if order used wallet credit and user matches, persist debit on server
+      let walletResult: any = null;
+      const requestedWalletUsed = Number(order.walletAmountUsed || 0);
+      if (requestedWalletUsed > 0 && req.user?.email) {
+        const authEmail = String(req.user.email).toLowerCase().trim();
+        const orderEmail = String(order.customerEmail || "").toLowerCase().trim();
+        if (authEmail === orderEmail || req.user.role === "admin") {
+          const authUserId = String(req.user?.id || req.user?.userId || "");
+          walletResult = await applyServerWalletDeduction(orderEmail, authUserId, requestedWalletUsed, order.id);
+        }
+      }
+
+      return res.json({
+        ok: true,
+        updatedAt: saved.updatedAt,
+        walletBalance: walletResult?.walletBalance,
+        walletDeducted: walletResult?.deducted
+      });
     } catch (err: any) {
       console.error("[STORE DB] Order sync failed:", err);
       return res.status(500).json({ error: "Failed to save order to server database." });
+    }
+  });
+
+  // Helper: Atomically & idempotently deduct dealer wallet balance on purchase
+  async function applyServerWalletDeduction(
+    emailRaw: string,
+    userIdRaw: string,
+    requestedAmountRaw: number,
+    orderIdRaw: string
+  ): Promise<{
+    ok: boolean;
+    alreadyDeducted?: boolean;
+    deducted?: number;
+    walletBalance?: number;
+    transaction?: any;
+    error?: string;
+  }> {
+    const email = String(emailRaw || "").toLowerCase().trim();
+    const userId = String(userIdRaw || "").trim();
+    const orderId = String(orderIdRaw || "").trim();
+    const requestedAmount = Math.round(Number(requestedAmountRaw || 0) * 100) / 100;
+
+    if (!orderId || !Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+      return { ok: false, error: "Valid orderId and positive amount are required." };
+    }
+
+    const { db } = await loadUnifiedStoreDb();
+    const resellerIdx = db.resellers.findIndex(
+      (r: any) =>
+        (userId && String(r.userId || "") === userId) ||
+        (email && String(r.email || "").toLowerCase().trim() === email)
+    );
+    if (resellerIdx < 0) {
+      return { ok: false, error: "Wallet account not found." };
+    }
+
+    const reseller = db.resellers[resellerIdx];
+    const currentBalance = Math.round(Number(reseller.walletBalance || 0) * 100) / 100;
+
+    // Idempotency guard: prevent double deduction for the same orderId
+    const txId = `tx-wallet-${orderId}`;
+    const existingTx = db.walletTransactions.find(
+      (t: any) =>
+        t.id === txId ||
+        (t.orderId === orderId && t.type === "withdrawal" && t.status === "completed") ||
+        (t.type === "withdrawal" && t.status === "completed" && String(t.description || "").includes(`#${orderId}`))
+    );
+    if (existingTx) {
+      return {
+        ok: true,
+        alreadyDeducted: true,
+        deducted: Number(existingTx.amount || 0),
+        walletBalance: currentBalance,
+        transaction: existingTx
+      };
+    }
+
+    if (currentBalance < requestedAmount) {
+      return {
+        ok: false,
+        error: `Insufficient wallet balance (Available: ₹${currentBalance.toFixed(2)}, Required: ₹${requestedAmount.toFixed(2)}).`,
+        walletBalance: currentBalance
+      };
+    }
+
+    const nextBalance = Math.max(0, Math.round((currentBalance - requestedAmount) * 100) / 100);
+    db.resellers[resellerIdx] = {
+      ...reseller,
+      walletBalance: nextBalance
+    };
+
+    const debitTx = {
+      id: txId,
+      resellerId: reseller.userId,
+      type: "withdrawal",
+      amount: requestedAmount,
+      status: "completed",
+      orderId,
+      description: `Wallet balance redeemed on Order #${orderId}`,
+      createdAt: new Date().toISOString()
+    };
+
+    db.walletTransactions.unshift(debitTx);
+    writeStoreDb(db);
+
+    if (isMysqlConfigured()) {
+      await updateResellerWalletInMysql(reseller.userId, nextBalance);
+      await insertWalletTransactionInMysql(debitTx);
+    }
+
+    return {
+      ok: true,
+      deducted: requestedAmount,
+      walletBalance: nextBalance,
+      transaction: debitTx
+    };
+  }
+
+  // Dealer/Customer checkout wallet redemption (server-verified & persisted to MySQL/JSON)
+  app.post("/api/store/wallet-redeem", authenticateJwt, async (req: any, res: any) => {
+    try {
+      const { amount, orderId } = req.body || {};
+      const userEmail = String(req.user?.email || "").toLowerCase().trim();
+      const userId = String(req.user?.id || req.user?.userId || "");
+
+      const result = await applyServerWalletDeduction(userEmail, userId, Number(amount), String(orderId || ""));
+      if (!result.ok) {
+        return res.status(result.error?.includes("Insufficient") ? 409 : 400).json(result);
+      }
+      return res.json(result);
+    } catch (err: any) {
+      console.error("[STORE DB] Wallet redeem failed:", err);
+      return res.status(500).json({ error: "Failed to deduct wallet balance on server." });
     }
   });
 
@@ -7107,9 +7337,13 @@ app.use(async (req, res, next) => {
         return res.status(403).json({ error: "Unsupported customer wallet action." });
       }
       const amount = Number(transaction.amount);
-      if (!Number.isFinite(amount) || amount <= 0) {
-        return res.status(400).json({ error: "Amount must be positive." });
+      const dealerSettings = await loadDealerSettingsUnified();
+      if (!Number.isFinite(amount) || amount < dealerSettings.minWalletTopup) {
+        return res.status(400).json({ error: `Minimum prepaid wallet deposit is ₹${dealerSettings.minWalletTopup}.` });
       }
+
+      const cashbackPct = getCashbackPercentForSettings(amount, dealerSettings);
+      const serverCashbackBonus = Math.round((amount * cashbackPct) / 100);
 
       const { db } = await loadUnifiedStoreDb();
       const userEmail = String(req.user?.email || "").toLowerCase().trim();
@@ -7125,6 +7359,7 @@ app.use(async (req, res, next) => {
       const safeTx = {
         ...transaction,
         amount,
+        cashbackBonus: serverCashbackBonus, // Server-enforced from Admin dealer settings
         status: "pending", // Server-enforced: only Admin can approve/credit
         resellerId: matchedReseller?.userId || transaction.resellerId || req.user?.email || req.user?.id,
         createdAt: transaction.createdAt || new Date().toISOString()

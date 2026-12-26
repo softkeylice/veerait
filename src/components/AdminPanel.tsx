@@ -5,7 +5,12 @@
 
 import React, { useState, useEffect } from 'react';
 import { LayoutDashboard, ShoppingCart, Tag, Smartphone, Layers, Key, Plus, Trash2, Edit, Save, ToggleLeft, ToggleRight, Check, RefreshCw, Eye, EyeOff, MessageSquare, Mail, AlertTriangle, Package, CheckCircle2, IndianRupee, Globe, Image as ImageIcon, Star, Sparkles, ChevronDown, ChevronRight, ExternalLink, HelpCircle, X, Search, Heart, Copy, Upload, AlertCircle, FileSpreadsheet, History, UserCheck, ShieldAlert, CheckSquare, CreditCard, Users, BarChart3, Settings, Sliders, FolderTree, ClipboardList, Send, Compass, Award, Database, MapPin, Printer, Wallet, FileText, Download, ArrowUpRight, ArrowDownRight, Building2, Zap } from 'lucide-react';
-import { Product, Order, Coupon, PromoBanner, LicenseKey, CategoryType, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction } from '../types';
+import { Product, Order, Coupon, PromoBanner, LicenseKey, CategoryType, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction, DealerSettings, CashbackSlab } from '../types';
+import {
+  DEFAULT_DEALER_SETTINGS,
+  sanitizeDealerSettings,
+  formatCashbackSummary
+} from '../utils/dealerSettings';
 import {
   downloadSampleLicenseKeysExcel,
   downloadSampleLicenseKeysCsv,
@@ -55,6 +60,8 @@ interface AdminPanelProps {
   setResellers?: React.Dispatch<React.SetStateAction<B2BReseller[]>>;
   walletTransactions?: WalletTransaction[];
   setWalletTransactions?: React.Dispatch<React.SetStateAction<WalletTransaction[]>>;
+  dealerSettings?: DealerSettings;
+  onDealerSettingsUpdated?: (next: DealerSettings) => void;
 }
 
 export default function AdminPanel({
@@ -78,7 +85,9 @@ export default function AdminPanel({
   resellers = [],
   setResellers = () => {},
   walletTransactions = [],
-  setWalletTransactions = () => {}
+  setWalletTransactions = () => {},
+  dealerSettings = DEFAULT_DEALER_SETTINGS,
+  onDealerSettingsUpdated
 }: AdminPanelProps) {
   const [activeTab, setActiveTab] = useState<
     | 'metrics'
@@ -2622,6 +2631,88 @@ export default function AdminPanel({
         : t
     ));
     addNotification('Top-Up Rejected', `Prepaid wallet top-up request ${txId} has been rejected.`, 'warning');
+  };
+
+  // Dealer Discount & Cashback Settings State
+  const [dealerDraft, setDealerDraft] = useState<DealerSettings>(() => sanitizeDealerSettings(dealerSettings));
+  const [dealerSettingsSaving, setDealerSettingsSaving] = useState(false);
+
+  useEffect(() => {
+    setDealerDraft(sanitizeDealerSettings(dealerSettings));
+  }, [dealerSettings]);
+
+  const handleUpdateCashbackSlab = (index: number, field: keyof CashbackSlab, value: string) => {
+    const num = Number(value);
+    setDealerDraft(prev => ({
+      ...prev,
+      cashbackSlabs: prev.cashbackSlabs.map((slab, idx) =>
+        idx === index ? { ...slab, [field]: Number.isFinite(num) ? num : 0 } : slab
+      )
+    }));
+  };
+
+  const handleAddCashbackSlab = () => {
+    setDealerDraft(prev => {
+      const highest = prev.cashbackSlabs.reduce((m, s) => Math.max(m, s.minAmount), 0);
+      const nextMin = highest > 0 ? highest + 5000 : 5000;
+      const highestPct = prev.cashbackSlabs.reduce((m, s) => Math.max(m, s.pct), 0);
+      const nextPct = Math.min(50, highestPct > 0 ? highestPct + 1 : 2);
+      return {
+        ...prev,
+        cashbackSlabs: [...prev.cashbackSlabs, { minAmount: nextMin, pct: nextPct }]
+      };
+    });
+  };
+
+  const handleRemoveCashbackSlab = (index: number) => {
+    setDealerDraft(prev => ({
+      ...prev,
+      cashbackSlabs: prev.cashbackSlabs.filter((_, idx) => idx !== index)
+    }));
+  };
+
+  const handleSaveDealerSettings = async (overrideSettings?: DealerSettings) => {
+    const payload = sanitizeDealerSettings(overrideSettings || dealerDraft);
+    setDealerSettingsSaving(true);
+    try {
+      const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+      const csrfToken =
+        document.cookie
+          .split('; ')
+          .find(row => row.startsWith('csrf_token='))
+          ?.split('=')[1] ||
+        localStorage.getItem('csrf_token') ||
+        '';
+
+      const res = await fetch('/api/dealer/settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'X-CSRF-Token': csrfToken
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        addNotification('Save Failed', data?.error || 'Could not save dealer settings.', 'error');
+        return;
+      }
+      const saved = sanitizeDealerSettings(data.settings || payload);
+      setDealerDraft(saved);
+      if (onDealerSettingsUpdated) {
+        onDealerSettingsUpdated(saved);
+      }
+      addNotification(
+        'Dealer Settings Saved',
+        `Dealer Discount: ${saved.dealerDiscountPct}%, Prepaid: ${saved.prepaidDiscountEnabled ? saved.prepaidDiscountPct + '%' : 'OFF'}${data.savedToMysql ? ' (MySQL synced)' : ''}.`,
+        'success'
+      );
+    } catch {
+      addNotification('Network Error', 'Failed to reach server while saving dealer settings.', 'error');
+    } finally {
+      setDealerSettingsSaving(false);
+    }
   };
 
   const handleAdjustBalance = (e: React.FormEvent) => {
@@ -9737,20 +9828,187 @@ export default function AdminPanel({
                   </div>
                 </div>
 
-                {/* 2. Store-Credit Wallet Policy Card (No Bank Payouts) */}
-                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 flex flex-wrap items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider font-sans flex items-center gap-1.5">
-                      <Wallet className="w-4 h-4 text-emerald-600" />
-                      Dealer Wallet Policy — Store Credit Only
-                    </h4>
-                    <p className="text-xs text-slate-600">
-                      Bank/UPI payouts disabled hain. Dealer ka prepaid wallet deposit, cashback (+2% / +3% / +4%), aur commission sirf software orders par checkout me redeem hota hai. Prepaid online orders par extra <strong>2% discount</strong> automatically lagu hota hai.
-                    </p>
+                {/* 2. Dealer Discount & Cashback Settings Card (Store Credit Only) */}
+                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                  <div className="bg-gradient-to-r from-blue-50/90 via-indigo-50/60 to-emerald-50/70 border-b border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider font-sans flex items-center gap-1.5">
+                        <Sliders className="w-4 h-4 text-blue-600" />
+                        Dealer Discount &amp; Cashback Settings
+                      </h4>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Set wholesale dealer discount, prepaid order discount aur wallet cashback slabs. Bank payouts disabled hain (store credit only).
+                      </p>
+                    </div>
+                    <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold px-3 py-1 rounded-full whitespace-nowrap">
+                      Store Credit • Live Sync
+                    </span>
                   </div>
-                  <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold px-3 py-1 rounded-full whitespace-nowrap">
-                    Store Credit • No Payouts
-                  </span>
+
+                  <div className="p-6 space-y-5 text-xs font-sans">
+                    {/* Top Row: Dealer % , Prepaid % + Toggle, Min Topup */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="block font-extrabold text-slate-700 text-[11px]">
+                          Auto Dealer Discount (%)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={80}
+                          step={0.5}
+                          value={dealerDraft.dealerDiscountPct}
+                          onChange={(e) => setDealerDraft(prev => ({ ...prev, dealerDiscountPct: Number(e.target.value) }))}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
+                        />
+                        <p className="text-[10px] text-slate-500">Verified B2B dealers ko minimum wholesale off</p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="block font-extrabold text-slate-700 text-[11px]">
+                            Prepaid Order Discount (%)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setDealerDraft(prev => ({ ...prev, prepaidDiscountEnabled: !prev.prepaidDiscountEnabled }))}
+                            className={`text-[10px] font-black px-2 py-0.5 rounded-full border cursor-pointer transition-colors ${
+                              dealerDraft.prepaidDiscountEnabled
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                : 'bg-slate-100 text-slate-500 border-slate-300'
+                            }`}
+                          >
+                            {dealerDraft.prepaidDiscountEnabled ? 'ON' : 'OFF'}
+                          </button>
+                        </div>
+                        <input
+                          type="number"
+                          min={0}
+                          max={50}
+                          step={0.5}
+                          disabled={!dealerDraft.prepaidDiscountEnabled}
+                          value={dealerDraft.prepaidDiscountPct}
+                          onChange={(e) => setDealerDraft(prev => ({ ...prev, prepaidDiscountPct: Number(e.target.value) }))}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
+                        />
+                        <p className="text-[10px] text-slate-500">Checkout par online prepaid orders par extra off</p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block font-extrabold text-slate-700 text-[11px]">
+                          Min Wallet Top-Up (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min={100}
+                          step={100}
+                          value={dealerDraft.minWalletTopup}
+                          onChange={(e) => setDealerDraft(prev => ({ ...prev, minWalletTopup: Math.floor(Number(e.target.value) || 0) }))}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
+                        />
+                        <p className="text-[10px] text-slate-500">Prepaid wallet deposit minimum limit</p>
+                      </div>
+                    </div>
+
+                    {/* Wallet Cashback Slabs Editor */}
+                    <div className="space-y-2.5 border-t border-slate-100 pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h5 className="font-extrabold text-slate-800 text-[11px] uppercase tracking-wider">
+                            Prepaid Wallet Cashback Slabs (%)
+                          </h5>
+                          <p className="text-[10px] text-slate-500">
+                            Dealer deposit amount ke hisab se extra bonus cashback (store credit)
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddCashbackSlab}
+                          className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[10px] font-black uppercase flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add Slab
+                        </button>
+                      </div>
+
+                      {dealerDraft.cashbackSlabs.length === 0 ? (
+                        <p className="text-[11px] text-slate-500 italic bg-slate-50 border border-dashed border-slate-300 rounded-xl px-4 py-3 text-center">
+                          Koi cashback slab nahi hai. "+ Add Slab" dabakar deposit bonus set karein.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {dealerDraft.cashbackSlabs.map((slab, idx) => (
+                            <div
+                              key={idx}
+                              className="grid grid-cols-12 gap-2 items-center bg-slate-50 border border-slate-200 rounded-xl p-2.5"
+                            >
+                              <div className="col-span-6 sm:col-span-5">
+                                <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Min Deposit (₹)</label>
+                                <input
+                                  type="number"
+                                  min={100}
+                                  step={500}
+                                  value={slab.minAmount}
+                                  onChange={(e) => handleUpdateCashbackSlab(idx, 'minAmount', e.target.value)}
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono font-bold text-slate-900 text-xs outline-none focus:border-emerald-500"
+                                />
+                              </div>
+                              <div className="col-span-4 sm:col-span-5">
+                                <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Cashback (%)</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={50}
+                                  step={0.5}
+                                  value={slab.pct}
+                                  onChange={(e) => handleUpdateCashbackSlab(idx, 'pct', e.target.value)}
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono font-bold text-emerald-700 text-xs outline-none focus:border-emerald-500"
+                                />
+                              </div>
+                              <div className="col-span-2 flex justify-end pt-3">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCashbackSlab(idx)}
+                                  title="Remove slab"
+                                  className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Live Preview Summary */}
+                    <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl px-4 py-2.5 text-[11px] text-emerald-900">
+                      <strong>Live Policy:</strong> Dealer <strong>{dealerDraft.dealerDiscountPct}% off</strong> • Prepaid order{' '}
+                      <strong>{dealerDraft.prepaidDiscountEnabled ? `${dealerDraft.prepaidDiscountPct}% extra off` : 'OFF'}</strong> • Cashback:{' '}
+                      <strong>{formatCashbackSummary(dealerDraft)}</strong> • Min deposit{' '}
+                      <strong>₹{dealerDraft.minWalletTopup.toLocaleString('en-IN')}</strong>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={dealerSettingsSaving}
+                        onClick={() => handleSaveDealerSettings(DEFAULT_DEALER_SETTINGS)}
+                        className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-[11px] font-bold transition-colors cursor-pointer"
+                      >
+                        Reset Defaults
+                      </button>
+                      <button
+                        type="button"
+                        disabled={dealerSettingsSaving}
+                        onClick={() => handleSaveDealerSettings()}
+                        className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        {dealerSettingsSaving ? 'Saving...' : 'Save Dealer Settings'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
               </div>
