@@ -6,7 +6,7 @@
 
 import { Product, Category } from "../types";
 
-export const CATALOG_VERSION = "pcdeals-v1-116";
+export const CATALOG_VERSION = "pcdeals-v1-118-sample";
 
 export const CATALOG_CATEGORIES: Category[] = [
   {
@@ -158,6 +158,16 @@ export const CATALOG_CATEGORIES: Category[] = [
     "itemCount": 2,
     "totalStock": 200,
     "slug": "mcafee"
+  },
+  {
+    "id": "b2000000-0000-4000-8000-000000000016",
+    "name": "Sample",
+    "description": "Sample test software items priced at Rs. 1 for testing checkout, payment, WhatsApp alerts, and invoice flow.",
+    "type": "software",
+    "icon": "",
+    "itemCount": 2,
+    "totalStock": 200,
+    "slug": "sample"
   }
 ];
 
@@ -4950,6 +4960,76 @@ export const CATALOG_PRODUCTS: Product[] = [
         "quantity": 2,
         "discountPercentage": 2.1,
         "price": 470
+      }
+    ]
+  },
+  {
+    "id": "vc-sample-software-1",
+    "name": "Sample Software 1",
+    "description": "Test sample software license item priced at Rs. 1 for payment and order flow testing.",
+    "longDescription": "Sample Software 1 (Test Item)\n\nPrice: Rs. 1\nCategory: Sample\nDelivery: Instant Digital Test Confirmation\nPurpose: Testing Razorpay live checkout, prepaid wallet deduction, GST invoice generation, and WhatsApp order notifications.",
+    "category": "software",
+    "brandCategory": "Sample",
+    "price": 1,
+    "originalPrice": 1,
+    "image": "",
+    "rating": 5,
+    "reviewsCount": 1,
+    "stock": 100,
+    "specs": {
+      "Category": "Sample",
+      "Users / Devices": "1 User",
+      "Validity": "Test",
+      "Delivery Mode": "Instant Digital Key",
+      "GST": "Inclusive"
+    },
+    "features": [
+      "Rs. 1 Test Item",
+      "Instant Checkout Test",
+      "WhatsApp & Invoice Test"
+    ],
+    "licenseRequired": true,
+    "featured": false,
+    "bulkTiers": [
+      {
+        "quantity": 1,
+        "discountPercentage": 0,
+        "price": 1
+      }
+    ]
+  },
+  {
+    "id": "vc-sample-software-2",
+    "name": "Sample Software 2",
+    "description": "Second test sample software license item priced at Rs. 1 for payment and order flow testing.",
+    "longDescription": "Sample Software 2 (Test Item)\n\nPrice: Rs. 1\nCategory: Sample\nDelivery: Instant Digital Test Confirmation\nPurpose: Testing multi-item cart checkout, Razorpay payment, prepaid wallet, GST invoice download, and WhatsApp resend notifications.",
+    "category": "software",
+    "brandCategory": "Sample",
+    "price": 1,
+    "originalPrice": 1,
+    "image": "",
+    "rating": 5,
+    "reviewsCount": 1,
+    "stock": 100,
+    "specs": {
+      "Category": "Sample",
+      "Users / Devices": "1 User",
+      "Validity": "Test",
+      "Delivery Mode": "Instant Digital Key",
+      "GST": "Inclusive"
+    },
+    "features": [
+      "Rs. 1 Test Item",
+      "Multi-Item Cart Test",
+      "WhatsApp & Invoice Test"
+    ],
+    "licenseRequired": true,
+    "featured": false,
+    "bulkTiers": [
+      {
+        "quantity": 1,
+        "discountPercentage": 0,
+        "price": 1
       }
     ]
   }

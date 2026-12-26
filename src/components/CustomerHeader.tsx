@@ -165,6 +165,10 @@ export default function CustomerHeader({
     'McAfee': [
       'McAfee Internet Security 1 User 1 Year',
       'McAfee Total Protection 1 User 1 Year'
+    ],
+    'Sample': [
+      'Sample Software 1',
+      'Sample Software 2'
     ]
   };
 

@@ -205,6 +205,14 @@ const McAfeeIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
   </svg>
 );
 
+const SampleIcon = ({ className = 'w-8 h-8' }: { className?: string }) => (
+  <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+    <rect x="5" y="5" width="26" height="26" rx="7" fill="#0F766E" />
+    <path d="M13 11H23L20.5 18.5L23.5 24H12.5L15.5 18.5L13 11Z" fill="#CCFBF1" />
+    <circle cx="18" cy="21" r="2" fill="#0F766E" />
+  </svg>
+);
+
 /**
  * Exact 15 top-level software categories matching pcdealsindia.com and the Excel catalog.
  * Exported for CustomerHeader dropdown, tabs, mobile drawer, and CategoryGrid.
@@ -224,7 +232,8 @@ export const BRAND_CATEGORIES: BrandCategory[] = [
   { name: 'Guardian', displayLabel: 'GUARDIAN', slug: 'guardian', shortLabel: 'Net Secure · IS · Total', accentTextClass: 'group-hover:text-amber-700', logo: <GuardianIcon className="w-5 h-5" /> },
   { name: 'Kaspersky', displayLabel: 'KASPERSKY', slug: 'kaspersky', shortLabel: 'Std · Plus · Premium · TS', accentTextClass: 'group-hover:text-emerald-700', logo: <KasperskyIcon className="w-5 h-5" /> },
   { name: 'ESET', displayLabel: 'ESET', slug: 'eset', shortLabel: 'NOD32 · Internet Security', accentTextClass: 'group-hover:text-cyan-700', logo: <EsetIcon className="w-5 h-5" /> },
-  { name: 'McAfee', displayLabel: 'McAfee', slug: 'mcafee', shortLabel: 'IS · Total Protection', accentTextClass: 'group-hover:text-red-700', logo: <McAfeeIcon className="w-5 h-5" /> }
+  { name: 'McAfee', displayLabel: 'McAfee', slug: 'mcafee', shortLabel: 'IS · Total Protection', accentTextClass: 'group-hover:text-red-700', logo: <McAfeeIcon className="w-5 h-5" /> },
+  { name: 'Sample', displayLabel: 'SAMPLE', slug: 'sample', shortLabel: 'Rs. 1 Test Software', accentTextClass: 'group-hover:text-teal-700', logo: <SampleIcon className="w-5 h-5" /> }
 ];
 
 const LARGE_ICON_MAP: Record<string, React.ReactNode> = {
@@ -243,6 +252,7 @@ const LARGE_ICON_MAP: Record<string, React.ReactNode> = {
   'Kaspersky': <KasperskyIcon className="w-8 h-8" />,
   'ESET': <EsetIcon className="w-8 h-8" />,
   'McAfee': <McAfeeIcon className="w-8 h-8" />,
+  'Sample': <SampleIcon className="w-8 h-8" />,
 };
 
 export default function CategoryGrid({ onSelectSubcategory, selectedSubcategory }: CategoryGridProps) {
