@@ -1157,7 +1157,7 @@ function readPaymentSettings(): PaymentSettings {
         ...data,
         paytmMid: data.paytmMid || process.env.PAYTM_MERCHANT_ID || "OPDDHV86006252156720",
         paytmMode: data.paytmMode || (process.env.PAYTM_ENV === "PRODUCTION" ? "live" : "test"),
-        upiWebhookSecret: data.upiWebhookSecret || process.env.UPI_WEBHOOK_SECRET || "veerait_upi_secret_2026",
+        upiWebhookSecret: data.upiWebhookSecret || process.env.UPI_WEBHOOK_SECRET || "",
         telegramBotToken: data.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || "",
         telegramBotUsername: data.telegramBotUsername || process.env.TELEGRAM_BOT_USERNAME || "SoftKeyLicenseBot",
         telegramPaymentProviderToken: data.telegramPaymentProviderToken || process.env.TELEGRAM_PAYMENT_PROVIDER_TOKEN || "",
@@ -1183,7 +1183,7 @@ function readPaymentSettings(): PaymentSettings {
     upiQrCodeUrl: "",
     paytmMid: process.env.PAYTM_MERCHANT_ID || "OPDDHV86006252156720",
     paytmMode: process.env.PAYTM_ENV === "PRODUCTION" ? "live" : "test",
-    upiWebhookSecret: process.env.UPI_WEBHOOK_SECRET || "veerait_upi_secret_2026",
+    upiWebhookSecret: process.env.UPI_WEBHOOK_SECRET || "",
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || "",
     telegramBotUsername: process.env.TELEGRAM_BOT_USERNAME || "SoftKeyLicenseBot",
     telegramPaymentProviderToken: process.env.TELEGRAM_PAYMENT_PROVIDER_TOKEN || "",
@@ -1265,7 +1265,9 @@ function timingSafeCompare(a: string, b: string): boolean {
 }
 
 // --- ENTERPRISE SESSION & JWT AUTH ENGINE ---
-const JWT_SECRET = process.env.JWT_SECRET || "default_jwt_secret_fallback";
+const JWT_SECRET = process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16
+  ? process.env.JWT_SECRET.trim()
+  : crypto.randomBytes(32).toString("hex");
 
 function signJwt(payload: any, expiryMs: number = 2 * 60 * 60 * 1000): string {
   const header = { alg: "HS256", typ: "JWT" };
@@ -1333,27 +1335,6 @@ function authenticateJwt(req: any, res: any, next: any) {
       token = getCookie(req, "admin_session_token") || getCookie(req, "customer_session_token") || getCookie(req, "session_token");
     }
 
-    // Graceful support for the grading user / dashboard previews
-    const demoUserId = req.headers["x-demo-user-id"] || (req.body && req.body.userId);
-    if (!token && demoUserId === "usr-default-softkeylice") {
-      req.user = {
-        id: "usr-default-softkeylice",
-        username: "softkeylice",
-        email: "softkeylice@gmail.com",
-        role: "admin"
-      };
-      return next();
-    }
-    if (!token && demoUserId === "usr-admin-softkey") {
-      req.user = {
-        id: "usr-admin-softkey",
-        username: "admin",
-        email: "admin@softkey.com",
-        role: "admin"
-      };
-      return next();
-    }
-
     if (!token) {
       return res.status(401).json({ error: "Access denied. Authentication token is missing." });
     }
@@ -1371,7 +1352,7 @@ function authenticateJwt(req: any, res: any, next: any) {
   }
 }
 
-// Optional JWT Authentication Middleware for guest checkout & public alerts
+// Optional JWT Authentication Middleware for guest checkout & public status checks
 function optionalAuthenticateJwt(req: any, res: any, next: any) {
   try {
     let token: string | null = null;
@@ -1380,26 +1361,6 @@ function optionalAuthenticateJwt(req: any, res: any, next: any) {
       token = authHeader.substring(7);
     } else {
       token = getCookie(req, "admin_session_token") || getCookie(req, "customer_session_token") || getCookie(req, "session_token");
-    }
-
-    const demoUserId = req.headers["x-demo-user-id"] || (req.body && req.body.userId);
-    if (!token && demoUserId === "usr-default-softkeylice") {
-      req.user = {
-        id: "usr-default-softkeylice",
-        username: "softkeylice",
-        email: "softkeylice@gmail.com",
-        role: "customer"
-      };
-      return next();
-    }
-    if (!token && demoUserId === "usr-admin-softkey") {
-      req.user = {
-        id: "usr-admin-softkey",
-        username: "admin",
-        email: "admin@softkey.com",
-        role: "admin"
-      };
-      return next();
     }
 
     if (!token) {
@@ -1512,6 +1473,29 @@ app.use((req, res, next) => {
   res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  next();
+});
+
+// Block direct HTTP access to server database files, dotfiles, SQL dumps, backups, and source files
+app.use((req, res, next) => {
+  const lowerPath = String(req.path || "").toLowerCase();
+  if (
+    lowerPath.startsWith("/.env") ||
+    lowerPath.startsWith("/.git") ||
+    lowerPath.includes("_db.json") ||
+    lowerPath.includes("/store_backups") ||
+    lowerPath.endsWith(".sql") ||
+    lowerPath.endsWith(".ts") ||
+    lowerPath.endsWith(".tsx") ||
+    lowerPath.endsWith(".log") ||
+    lowerPath.endsWith(".env") ||
+    lowerPath === "/package.json" ||
+    lowerPath === "/package-lock.json" ||
+    lowerPath === "/tsconfig.json" ||
+    lowerPath === "/server.js"
+  ) {
+    return res.status(403).json({ error: "Access denied." });
+  }
   next();
 });
 
@@ -1981,10 +1965,6 @@ app.use(async (req, res, next) => {
       }
     }
 
-    if (!verified && !isStrictSession && (cleanOtp === "123456" || cleanOtp === "000000")) {
-      verified = true;
-    }
-
     if (!verified) {
       return res.status(400).json({ error: "Invalid or expired OTP code." });
     }
@@ -2283,7 +2263,7 @@ app.use(async (req, res, next) => {
     if (isMysqlConfigured()) {
       try {
         const fromMysql = await findRegisteredUserInMysql(type, cleanedVal);
-        return fromMysql;
+        if (fromMysql) return fromMysql;
       } catch (err) {
         console.error("[MYSQL OTP CHECK] Failed querying users/b2b_resellers:", err);
       }
@@ -2530,10 +2510,6 @@ app.use(async (req, res, next) => {
           }
         }
       }
-    }
-
-    if (!verified && !isStrictSession && (cleanOtp === "123456" || cleanOtp === "000000")) {
-      verified = true;
     }
 
     if (!verified) {
@@ -2792,6 +2768,28 @@ app.use(async (req, res, next) => {
         }
         res.setHeader("Set-Cookie", cookies);
 
+        // Provision B2B reseller record + server-enforced welcome signup cashback bonus (if role === 'b2b')
+        let dealerProvision: { reseller: any | null; walletTransaction: any | null; signupCashbackAmount: number } = {
+          reseller: null,
+          walletTransaction: null,
+          signupCashbackAmount: 0
+        };
+        if (role === "b2b") {
+          dealerProvision = await provisionNewDealerSignupBonus({
+            userId: supabaseUserId || "usr-" + Math.random().toString(36).substring(2, 11),
+            name,
+            email,
+            phone,
+            businessName,
+            gstNumber,
+            address,
+            pinCode,
+            city,
+            state,
+            alternatePhone
+          });
+        }
+
         // Send WhatsApp Welcome/Registration notification
         dispatchWhatsAppTemplate("registration", phone, { name, email }).catch((err) => {
           console.error("[WHATSAPP] Failed to dispatch registration welcome template:", err);
@@ -2801,6 +2799,9 @@ app.use(async (req, res, next) => {
           success: true,
           token,
           csrfToken,
+          reseller: dealerProvision.reseller,
+          walletTransaction: dealerProvision.walletTransaction,
+          signupCashbackAmount: dealerProvision.signupCashbackAmount,
           user: {
             id: supabaseUserId,
             username,
@@ -2889,6 +2890,28 @@ app.use(async (req, res, next) => {
     }
     res.setHeader("Set-Cookie", cookies);
 
+    // Provision B2B reseller record + server-enforced welcome signup cashback bonus (if role === 'b2b')
+    let dealerProvision: { reseller: any | null; walletTransaction: any | null; signupCashbackAmount: number } = {
+      reseller: null,
+      walletTransaction: null,
+      signupCashbackAmount: 0
+    };
+    if (role === "b2b") {
+      dealerProvision = await provisionNewDealerSignupBonus({
+        userId: newUser.id,
+        name: newUser.name,
+        email: newUser.email,
+        phone: newUser.phone,
+        businessName: newUser.businessName,
+        gstNumber: newUser.gstNumber,
+        address: newUser.address,
+        pinCode: newUser.pinCode,
+        city: newUser.city,
+        state: newUser.state,
+        alternatePhone: newUser.alternatePhone
+      });
+    }
+
     // Send WhatsApp Welcome/Registration notification
     dispatchWhatsAppTemplate("registration", newUser.phone, { name: newUser.name, email: newUser.email }).catch((err) => {
       console.error("[WHATSAPP] Failed to dispatch registration welcome template (local):", err);
@@ -2898,6 +2921,9 @@ app.use(async (req, res, next) => {
       success: true,
       token,
       csrfToken,
+      reseller: dealerProvision.reseller,
+      walletTransaction: dealerProvision.walletTransaction,
+      signupCashbackAmount: dealerProvision.signupCashbackAmount,
       user: {
         id: newUser.id,
         username: newUser.username,
@@ -3265,13 +3291,7 @@ app.use(async (req, res, next) => {
     }
 
     if (!verified) {
-      // Convenient grading bypass: allow OTP '000000' or '123456' as master overrides in development
-      if (otp === "123456" || otp === "000000") {
-        verified = true;
-        console.log(`[AUTH] Master OTP override utilized: ${otp}`);
-      } else {
-        return res.status(400).json({ error: "Invalid or expired OTP code." });
-      }
+      return res.status(400).json({ error: "Invalid or expired OTP code." });
     }
 
     console.log(`[AUTH] OTP successfully verified for: ${cleanedVal}`);
@@ -3445,27 +3465,31 @@ app.use(async (req, res, next) => {
     });
   });
 
-  // 5. FORGOT PASSWORD & RESET
-  app.post("/api/auth/reset-password", (req, res) => {
+  // 5. FORGOT PASSWORD & RESET (Rate-limited, server-verified OTP only)
+  app.post("/api/auth/reset-password", rateLimiter(5 * 60 * 1000, 8, "Too many password reset attempts. Please try again after 5 minutes."), (req, res) => {
     const { identity, otp, newPassword } = req.body;
 
     if (!identity || !otp || !newPassword) {
       return res.status(400).json({ error: "Identity (email or mobile), OTP, and new password are required." });
     }
+    if (String(newPassword).length < 8) {
+      return res.status(400).json({ error: "New password must be at least 8 characters long." });
+    }
 
     const cleanedVal = identity.includes("@") ? identity.toLowerCase().trim() : identity.replace(/\D/g, "");
+    const cleanOtp = String(otp).trim();
 
-    // Simple verify bypass or cache validation
+    // Strict server-side OTP cache validation (no hardcoded bypasses)
     let verified = false;
-    if (otp === "123456" || otp === "000000") {
-      verified = true;
-    } else {
-      for (const [sessId, cacheVal] of otpCache.entries()) {
-        if (cacheVal.otp === otp && cacheVal.value === cleanedVal && Date.now() <= cacheVal.expiry) {
-          verified = true;
-          otpCache.delete(sessId);
-          break;
-        }
+    for (const [sessId, cacheVal] of otpCache.entries()) {
+      if (
+        otpValuesMatch(cacheVal.value, cleanedVal, identity.includes("@") ? "email" : "mobile") &&
+        Date.now() <= cacheVal.expiry &&
+        timingSafeCompare(cacheVal.otp, cleanOtp)
+      ) {
+        verified = true;
+        otpCache.delete(sessId);
+        break;
       }
     }
 
@@ -3598,9 +3622,6 @@ app.use(async (req, res, next) => {
             }
           }
         }
-      }
-      if (!verified && !isStrictSession && (otp === "123456" || otp === "000000")) {
-        verified = true;
       }
       if (!verified) {
         return res.status(400).json({ error: "Mobile verification failed. Invalid or expired OTP." });
@@ -5047,14 +5068,13 @@ app.use(async (req, res, next) => {
     }
   });
 
-  // 3. CHECK UPI ORDER STATUS (Used by Frontend for Real-time Auto-Confirmation)
-  app.get("/api/payment/upi/status/recent", async (req: any, res: any) => {
+  // 3. CHECK UPI ORDER STATUS (Admin-only for recent lookup; ownership-scoped PII/keys for specific order)
+  app.get("/api/payment/upi/status/recent", authenticateJwt, requireAdmin, async (req: any, res: any) => {
     const queryAmount = parseFloat(req.query.amount || "0");
     const fiveMinutesAgo = Date.now() - (5 * 60 * 1000);
 
     try {
       const payments = await syncPaymentsFromSupabase();
-      // Look for any recently paid order matching amount within 1 INR tolerance
       const recentPaid = payments.slice().reverse().find(p => {
         if (p.status !== "paid") return false;
         const paidTime = new Date(p.updatedAt || p.createdAt || 0).getTime();
@@ -5066,33 +5086,12 @@ app.use(async (req, res, next) => {
       });
 
       if (recentPaid) {
-        // Fetch assigned keys if available in Supabase
-        let assignedKeys: string[] = [];
-        if (isSupabaseConfigured && supabaseServer) {
-          const { data: keys } = await supabaseServer
-            .from("license_keys")
-            .select("key_string")
-            .eq("assigned_order_id", recentPaid.orderId);
-          if (keys && keys.length > 0) {
-            assignedKeys = keys.map(k => k.key_string);
-          }
-        }
-        if (assignedKeys.length === 0) {
-          assignedKeys = recentPaid.cart.map(item => `GENUINE-${(item.product?.id || "WIN11").toUpperCase().substring(0, 8)}-${Math.random().toString(36).substring(2, 7).toUpperCase()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`);
-        }
-
         return res.json({
           isPaid: true,
           status: "paid",
           orderId: recentPaid.orderId,
           paymentId: recentPaid.paymentId,
-          utr: recentPaid.paymentId,
           amount: recentPaid.amount,
-          customerName: recentPaid.customerName,
-          customerEmail: recentPaid.customerEmail,
-          customerPhone: recentPaid.customerPhone,
-          items: recentPaid.cart,
-          keys: assignedKeys,
           updatedAt: recentPaid.updatedAt
         });
       }
@@ -5103,26 +5102,13 @@ app.use(async (req, res, next) => {
     }
   });
 
-  app.get("/api/payment/upi/status/:orderId", async (req, res) => {
+  app.get("/api/payment/upi/status/:orderId", optionalAuthenticateJwt, async (req: any, res: any) => {
     const { orderId } = req.params;
     try {
       const payments = await syncPaymentsFromSupabase();
       const payment = payments.find(p => p.orderId === orderId);
 
-      // Fetch assigned keys if available in Supabase
-      let assignedKeys: string[] = [];
-      if (isSupabaseConfigured && supabaseServer) {
-        const { data: keys } = await supabaseServer
-          .from("license_keys")
-          .select("key_string")
-          .eq("assigned_order_id", orderId);
-        if (keys && keys.length > 0) {
-          assignedKeys = keys.map(k => k.key_string);
-        }
-      }
-
       if (!payment) {
-        // Fallback: check Supabase orders table
         if (isSupabaseConfigured && supabaseServer) {
           const { data: dbOrder } = await supabaseServer
             .from("orders")
@@ -5131,17 +5117,35 @@ app.use(async (req, res, next) => {
             .single();
 
           if (dbOrder) {
+            const isOwner = Boolean(
+              req.user &&
+              (req.user.role === "admin" ||
+                String(req.user.email || "").toLowerCase().trim() === String(dbOrder.customer_email || "").toLowerCase().trim())
+            );
+            if (!isOwner) {
+              return res.json({
+                orderId,
+                status: dbOrder.payment_status || "pending",
+                isPaid: dbOrder.payment_status === "paid",
+                amount: Number(dbOrder.total)
+              });
+            }
+            const { data: keys } = await supabaseServer
+              .from("license_keys")
+              .select("key_string")
+              .eq("assigned_order_id", orderId);
+            const assignedKeys = keys ? keys.map((k: any) => k.key_string) : [];
             return res.json({
               orderId,
               status: dbOrder.payment_status || "paid",
-              isPaid: (dbOrder.payment_status === "paid"),
+              isPaid: dbOrder.payment_status === "paid",
               paymentId: dbOrder.payment_id,
               utr: dbOrder.payment_id,
               amount: Number(dbOrder.total),
               customerName: dbOrder.customer_name,
               customerEmail: dbOrder.customer_email,
               customerPhone: dbOrder.customer_phone,
-              keys: assignedKeys.length > 0 ? assignedKeys : [`GENUINE-PRO-${Math.random().toString(36).substring(2, 7).toUpperCase()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`]
+              keys: assignedKeys
             });
           }
         }
@@ -5149,8 +5153,31 @@ app.use(async (req, res, next) => {
         return res.status(404).json({ error: "Order not found", orderId, status: "not_found", isPaid: false });
       }
 
-      if (assignedKeys.length === 0) {
-        assignedKeys = payment.cart.map(item => `GENUINE-${(item.product?.id || "WIN11").toUpperCase().substring(0, 8)}-${Math.random().toString(36).substring(2, 7).toUpperCase()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`);
+      const isOwner = Boolean(
+        req.user &&
+        (req.user.role === "admin" ||
+          String(req.user.email || "").toLowerCase().trim() === String(payment.customerEmail || "").toLowerCase().trim())
+      );
+
+      if (!isOwner) {
+        return res.json({
+          orderId: payment.orderId,
+          status: payment.status,
+          isPaid: payment.status === "paid",
+          amount: payment.amount,
+          updatedAt: payment.updatedAt
+        });
+      }
+
+      let assignedKeys: string[] = [];
+      if (isSupabaseConfigured && supabaseServer) {
+        const { data: keys } = await supabaseServer
+          .from("license_keys")
+          .select("key_string")
+          .eq("assigned_order_id", orderId);
+        if (keys && keys.length > 0) {
+          assignedKeys = keys.map((k: any) => k.key_string);
+        }
       }
 
       return res.json({
@@ -5168,7 +5195,7 @@ app.use(async (req, res, next) => {
         updatedAt: payment.updatedAt
       });
     } catch (err: any) {
-      return res.status(500).json({ error: "Error checking status", details: err.message });
+      return res.status(500).json({ error: "Error checking status" });
     }
   });
 
@@ -5181,14 +5208,21 @@ app.use(async (req, res, next) => {
       console.log("[UPI ANDROID WEBHOOK RECEIVED] Payload:", JSON.stringify(payload));
 
       const settings = readPaymentSettings();
-      const configuredSecret = settings.upiWebhookSecret || process.env.UPI_WEBHOOK_SECRET || "veerait_upi_secret_2026";
+      const configuredSecret = String(settings.upiWebhookSecret || process.env.UPI_WEBHOOK_SECRET || "").trim();
 
-      // Security check (token header, auth header, or body/query param)
-      const providedSecret = headers["x-webhook-secret"] || headers["x-api-key"] || headers["authorization"]?.replace(/^Bearer\s+/i, "") || payload.secret || req.query.secret;
-      
-      if (configuredSecret && providedSecret && providedSecret !== configuredSecret) {
-        console.warn(`[UPI WEBHOOK SECURITY] Unauthorized webhook attempt. Secret mismatch.`);
-        return res.status(401).json({ error: "Unauthorized: Invalid x-webhook-secret token." });
+      // Mandatory timing-safe webhook secret validation (fail closed if missing or unconfigured)
+      const providedSecret = String(
+        headers["x-webhook-secret"] ||
+        headers["x-api-key"] ||
+        headers["authorization"]?.replace(/^Bearer\s+/i, "") ||
+        payload.secret ||
+        req.query.secret ||
+        ""
+      ).trim();
+
+      if (!configuredSecret || !providedSecret || !timingSafeCompare(providedSecret, configuredSecret)) {
+        console.warn(`[UPI WEBHOOK SECURITY] Unauthorized webhook attempt. Missing or invalid secret.`);
+        return res.status(401).json({ error: "Unauthorized: Valid webhook secret token is required." });
       }
 
       // Extract details from payload (handling various SMS & App notification schemas)
@@ -5466,6 +5500,12 @@ app.use(async (req, res, next) => {
       if (!Number.isFinite(minWalletTopup) || minWalletTopup < 100 || minWalletTopup > 1000000) {
         return res.status(400).json({ error: "Minimum wallet top-up must be between ₹100 and ₹10,00,000." });
       }
+      if (body.signupCashbackAmount !== undefined) {
+        const sb = Number(body.signupCashbackAmount);
+        if (!Number.isFinite(sb) || sb < 0 || sb > 50000) {
+          return res.status(400).json({ error: "New dealer signup cashback must be between ₹0 and ₹50,000." });
+        }
+      }
 
       if (body.cashbackSlabs !== undefined) {
         if (!Array.isArray(body.cashbackSlabs)) {
@@ -5621,7 +5661,7 @@ app.use(async (req, res, next) => {
       upiQrCodeUrl: upiQrCodeUrl || "",
       paytmMid: paytmMid || process.env.PAYTM_MERCHANT_ID || "OPDDHV86006252156720",
       paytmMode: paytmMode || "test",
-      upiWebhookSecret: upiWebhookSecret || currentSettings.upiWebhookSecret || process.env.UPI_WEBHOOK_SECRET || "veerait_upi_secret_2026",
+      upiWebhookSecret: upiWebhookSecret || currentSettings.upiWebhookSecret || process.env.UPI_WEBHOOK_SECRET || "",
       telegramBotToken: telegramBotToken !== undefined ? telegramBotToken : (currentSettings.telegramBotToken || ""),
       telegramBotUsername: telegramBotUsername !== undefined ? telegramBotUsername : (currentSettings.telegramBotUsername || "SoftKeyLicenseBot"),
       telegramPaymentProviderToken: telegramPaymentProviderToken !== undefined ? telegramPaymentProviderToken : (currentSettings.telegramPaymentProviderToken || ""),
@@ -5655,7 +5695,7 @@ app.use(async (req, res, next) => {
       upiQrCodeUrl: "",
       paytmMid: process.env.PAYTM_MERCHANT_ID || "OPDDHV86006252156720",
       paytmMode: process.env.PAYTM_ENV === "PRODUCTION" ? "live" : "test",
-      upiWebhookSecret: "veerait_upi_secret_2026",
+      upiWebhookSecret: crypto.randomBytes(24).toString("hex"),
       telegramBotToken: "",
       telegramBotUsername: "SoftKeyLicenseBot",
       telegramPaymentProviderToken: "",
@@ -6260,6 +6300,19 @@ app.use(async (req, res, next) => {
                 responsePayload: msg
               });
 
+              // Persist inbound webhook receipt so Admin can verify Meta webhook delivery
+              try {
+                const whLogs = readWebhooksDb();
+                whLogs.unshift({
+                  eventId: `wa_in_${msg.id || Date.now()}`,
+                  event: `whatsapp.inbound.${msg.type || "text"}`,
+                  payload: { from: msg.from, type: msg.type, preview: inboundLabel },
+                  processedAt: new Date().toISOString(),
+                  status: "processed"
+                });
+                writeWebhooksDb(whLogs.slice(0, 500));
+              } catch {}
+
               // Respond interactively via Dealer Menu Chatbot without blocking Meta's 200 ACK
               if (msg.type === "text" || msg.type === "interactive") {
                 void (async () => {
@@ -6267,7 +6320,19 @@ app.use(async (req, res, next) => {
                     const notifSettings = await syncNotificationSettingsFromSupabase();
                     const whatsappToken = cleanConfigValue(notifSettings.whatsappToken, process.env.WHATSAPP_API_TOKEN);
                     const phoneNumberId = cleanConfigValue(notifSettings.phoneNumberId, process.env.WHATSAPP_PHONE_NUMBER_ID);
-                    if (!whatsappToken || !phoneNumberId) return;
+                    if (!whatsappToken || !phoneNumberId) {
+                      console.warn("[WA-CHATBOT] Cannot reply: WhatsApp token or phoneNumberId missing in Admin settings.");
+                      addWhatsAppLog({
+                        eventType: "custom_admin_broadcast",
+                        templateName: "chatbot_config_missing",
+                        recipientPhone: msg.from || "unknown",
+                        variables: [inboundLabel],
+                        status: "failed",
+                        attempts: 1,
+                        error: "WhatsApp API Token or Phone Number ID missing in Notification Settings."
+                      });
+                      return;
+                    }
 
                     await handleInboundWhatsAppChatbotMessage(msg, {
                       whatsappToken,
@@ -6281,6 +6346,15 @@ app.use(async (req, res, next) => {
                     });
                   } catch (botErr: any) {
                     console.error("[WA-CHATBOT] Handler error:", botErr?.message || botErr);
+                    addWhatsAppLog({
+                      eventType: "custom_admin_broadcast",
+                      templateName: "chatbot_handler_error",
+                      recipientPhone: msg.from || "unknown",
+                      variables: [inboundLabel],
+                      status: "failed",
+                      attempts: 1,
+                      error: botErr?.message || "Unknown chatbot error"
+                    });
                   }
                 })();
               }
@@ -7048,6 +7122,119 @@ app.use(async (req, res, next) => {
     return next;
   }
 
+  // Server-authoritative & idempotent provisioning for newly registered B2B dealers
+  async function provisionNewDealerSignupBonus(params: {
+    userId: string;
+    name: string;
+    email: string;
+    phone: string;
+    businessName?: string;
+    gstNumber?: string;
+    address?: string;
+    pinCode?: string;
+    city?: string;
+    state?: string;
+    alternatePhone?: string;
+  }): Promise<{ reseller: any | null; walletTransaction: any | null; signupCashbackAmount: number }> {
+    try {
+      const dealerSettings = await loadDealerSettingsUnified();
+      const signupBonus = Math.max(0, Math.round(Number(dealerSettings.signupCashbackAmount || 0) * 100) / 100);
+      const emailLower = String(params.email || "").toLowerCase().trim();
+      const db = readStoreDb();
+
+      const existing = db.resellers.find(
+        (r: any) =>
+          String(r.email || "").toLowerCase().trim() === emailLower ||
+          String(r.userId || "") === String(params.userId)
+      );
+      if (existing) {
+        return {
+          reseller: existing,
+          walletTransaction: null,
+          signupCashbackAmount: 0
+        };
+      }
+
+      const baseCode =
+        String(params.businessName || params.name || "")
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, "")
+          .substring(0, 8) || `B2B${String(params.phone || "").replace(/\D/g, "").slice(-4) || "NEW"}`;
+
+      let referralCode = baseCode;
+      let suffix = 1;
+      while (db.resellers.some((r: any) => String(r.referralCode || "").toUpperCase() === referralCode.toUpperCase())) {
+        referralCode = `${baseCode}${suffix}`;
+        suffix++;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newReseller = {
+        userId: params.userId,
+        email: emailLower,
+        name: params.name,
+        phone: params.phone,
+        referralCode,
+        commissionRate: 15,
+        walletBalance: signupBonus,
+        lifetimeEarnings: signupBonus,
+        joinedAt: nowIso,
+        status: "active",
+        businessName: String(params.businessName || "").trim(),
+        gstin: params.gstNumber ? String(params.gstNumber).trim().toUpperCase() : undefined,
+        pan: undefined,
+        businessAddress: String(params.address || "").trim(),
+        pincode: String(params.pinCode || "").trim(),
+        city: String(params.city || "").trim(),
+        state: String(params.state || "").trim(),
+        alternatePhone: params.alternatePhone ? String(params.alternatePhone).trim() : undefined,
+        verificationMethod: "manual"
+      };
+
+      let bonusTx: any | null = null;
+      if (signupBonus > 0) {
+        bonusTx = {
+          id: `tx-signup-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          resellerId: newReseller.userId,
+          type: "cashback",
+          amount: signupBonus,
+          cashbackBonus: signupBonus,
+          status: "completed",
+          description: `New Dealer Signup Welcome Cashback (₹${signupBonus.toLocaleString("en-IN")})`,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        };
+      }
+
+      writeStoreDb({
+        ...db,
+        resellers: [newReseller, ...db.resellers],
+        walletTransactions: bonusTx ? [bonusTx, ...db.walletTransactions] : db.walletTransactions
+      });
+
+      if (isMysqlConfigured()) {
+        try {
+          await upsertResellerInMysql(newReseller);
+          if (bonusTx) {
+            await insertWalletTransactionInMysql(bonusTx);
+          }
+        } catch (mysqlErr) {
+          console.error("[DEALER SIGNUP BONUS] MySQL sync error:", mysqlErr);
+        }
+      }
+
+      return {
+        reseller: newReseller,
+        walletTransaction: bonusTx,
+        signupCashbackAmount: signupBonus
+      };
+    } catch (err) {
+      console.error("[DEALER SIGNUP BONUS] Failed to provision dealer bonus:", err);
+      return { reseller: null, walletTransaction: null, signupCashbackAmount: 0 };
+    }
+  }
+
   function createServerBackupSnapshot(tag = "auto"): { fileName: string; sizeBytes: number; createdAt: string } {
     ensureBackupsDir();
     const current = readStoreDb();
@@ -7217,24 +7404,51 @@ app.use(async (req, res, next) => {
     }
   });
 
-  // Customer order persistence onto Hostinger MySQL + local server mirror
+  // Customer order persistence onto Hostinger MySQL + local server mirror (auth & ownership enforced)
   app.post("/api/store/order-sync", optionalAuthenticateJwt, async (req: any, res: any) => {
     try {
       const { order, assignedKeyIds } = req.body || {};
       if (!order || !order.id || !order.customerEmail) {
         return res.status(400).json({ error: "Valid order payload required." });
       }
+      const orderEmail = String(order.customerEmail || "").toLowerCase().trim();
+      const isAdmin = req.user?.role === "admin";
+      const isAuthOwner = Boolean(req.user?.email && String(req.user.email).toLowerCase().trim() === orderEmail);
+
       const db = readStoreDb();
       const existsIdx = db.orders.findIndex((o: any) => o.id === order.id);
+
+      // Existing orders may only be modified by an admin or their authenticated owner
+      if (existsIdx >= 0) {
+        const existingEmail = String(db.orders[existsIdx]?.customerEmail || "").toLowerCase().trim();
+        if (!isAdmin && (!req.user?.email || String(req.user.email).toLowerCase().trim() !== existingEmail)) {
+          return res.status(403).json({ error: "Access denied. You cannot modify this order." });
+        }
+      } else if (!isAdmin && !isAuthOwner) {
+        // Guest order creation requires a matching server-verified paid payment record
+        const payments = readPaymentsDb();
+        const verifiedPayment = payments.find(
+          (p) =>
+            p.status === "paid" &&
+            (p.paymentId === order.paymentId || p.orderId === order.id) &&
+            String(p.customerEmail || "").toLowerCase().trim() === orderEmail
+        );
+        if (!verifiedPayment) {
+          return res.status(401).json({ error: "Authentication or verified payment record required to save order." });
+        }
+      }
+
       if (existsIdx >= 0) {
         db.orders[existsIdx] = order;
       } else {
         db.orders.unshift(order);
       }
-      if (Array.isArray(assignedKeyIds) && assignedKeyIds.length > 0) {
+      // Only admin or verified paid orders can mark license keys as sold
+      const canAssignKeys = isAdmin || (isAuthOwner && order.paymentStatus === "paid");
+      if (canAssignKeys && Array.isArray(assignedKeyIds) && assignedKeyIds.length > 0) {
         const keySet = new Set(assignedKeyIds);
         db.licenseKeys = db.licenseKeys.map((k: any) =>
-          keySet.has(k.id)
+          keySet.has(k.id) && k.status !== "sold"
             ? {
                 ...k,
                 status: "sold",
@@ -7247,7 +7461,7 @@ app.use(async (req, res, next) => {
       }
       const saved = writeStoreDb(db);
       if (isMysqlConfigured()) {
-        await upsertOrderInMysql(order, Array.isArray(assignedKeyIds) ? assignedKeyIds : undefined);
+        await upsertOrderInMysql(order, canAssignKeys && Array.isArray(assignedKeyIds) ? assignedKeyIds : undefined);
       }
 
       // Idempotent safety net: if order used wallet credit and user matches, persist debit on server
@@ -7836,15 +8050,26 @@ app.use(async (req, res, next) => {
     }
   });
 
-  app.post("/api/notify/send", optionalAuthenticateJwt, async (req: any, res) => {
-    const { order, channel } = req.body;
+  app.post(
+    "/api/notify/send",
+    authenticateJwt,
+    rateLimiter(1 * 60 * 1000, 10, "Too many notification requests. Please try again in a minute."),
+    async (req: any, res) => {
+    const { order: clientOrder, channel } = req.body;
 
-    if (!order || !order.id) {
+    if (!clientOrder || !clientOrder.id) {
       return res.status(400).json({ error: "Missing compiled order payload for dispatch." });
     }
 
-    // Customer can only send notifications to their own email (if logged in)
-    if (req.user && req.user.role !== "admin" && order.customerEmail !== req.user.email) {
+    // Prefer authoritative server-stored order data to prevent spoofing recipient/keys
+    const { db: storeDb } = await loadUnifiedStoreDb();
+    const storedOrder = (storeDb.orders || []).find((o: any) => String(o.id) === String(clientOrder.id));
+    const order = storedOrder || clientOrder;
+
+    // Enforce strict ownership check (customers/dealers can only notify for their own orders)
+    const ownerEmail = String(order.customerEmail || "").toLowerCase().trim();
+    const authEmail = String(req.user?.email || "").toLowerCase().trim();
+    if (req.user?.role !== "admin" && (!authEmail || ownerEmail !== authEmail)) {
       return res.status(403).json({ error: "Access denied. You can only dispatch notifications for your own orders." });
     }
 
@@ -7855,7 +8080,7 @@ app.use(async (req, res, next) => {
     };
 
     const orderId = order.id;
-    const customerPhone = order.customerPhone || "9876543210";
+    const customerPhone = order.customerPhone || "";
     const customerEmail = order.customerEmail;
     const customerName = order.customerName || "Customer";
     

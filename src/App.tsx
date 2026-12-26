@@ -2080,6 +2080,8 @@ export default function App() {
               addNotification={addNotification}
               resellers={resellers}
               setResellers={setResellers}
+              setWalletTransactions={setWalletTransactions}
+              dealerSettings={dealerSettings}
               onLoginSuccess={handleLoginSuccess}
               setIsAuthOpen={handleSetIsAuthOpen}
               setCurrentScreen={(screen) => setCurrentScreen(screen)}

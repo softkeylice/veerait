@@ -29,7 +29,7 @@ export interface ChatbotContext {
     attempts: number;
     requestPayload?: any;
     responsePayload?: any;
-    errorMessage?: string;
+    error?: string;
   }) => void;
 }
 
@@ -106,7 +106,7 @@ async function sendMetaMessage(
         attempts: 1,
         requestPayload: body,
         responsePayload: data,
-        errorMessage: data?.error?.message || `HTTP ${resp.status}`
+        error: data?.error?.message || `HTTP ${resp.status}`
       });
       return false;
     }
@@ -166,7 +166,7 @@ async function sendMainMenu(
   isDealer: boolean
 ) {
   const roleLabel = isDealer ? "B2B Dealer" : "Customer";
-  return sendMetaMessage(
+  const listSent = await sendMetaMessage(
     ctx,
     toWaId,
     {
@@ -235,6 +235,29 @@ async function sendMainMenu(
     },
     "main_menu"
   );
+
+  if (!listSent) {
+    await sendMetaMessage(
+      ctx,
+      toWaId,
+      {
+        type: "text",
+        text: {
+          body:
+            `Namaste ${displayName || "Partner"}! (${roleLabel})\n` +
+            `*Veera Computers Menu*\n\n` +
+            `1️⃣ Wallet & Cashback\n` +
+            `2️⃣ Recent Orders & Keys\n` +
+            `3️⃣ Track Order by ID\n` +
+            `4️⃣ Discounts & Slabs\n` +
+            `5️⃣ Add Prepaid Balance\n` +
+            `6️⃣ Contact Owner\n\n` +
+            `Number (1–6) ya *MENU* reply karein.`
+        }
+      },
+      "main_menu_text_fallback"
+    );
+  }
 }
 
 function findMatchingReseller(db: any, user: any, phoneLast10: string): any | null {

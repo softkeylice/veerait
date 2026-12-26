@@ -149,6 +149,7 @@ export interface DealerSettings {
   prepaidDiscountPct: number;
   prepaidDiscountEnabled: boolean;
   minWalletTopup: number;
+  signupCashbackAmount: number;
   cashbackSlabs: CashbackSlab[];
   updatedAt?: string;
 }

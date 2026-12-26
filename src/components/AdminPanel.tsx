@@ -141,8 +141,8 @@ export default function AdminPanel({
   const [razorpayConfigured, setRazorpayConfigured] = useState(false);
   const [paytmMid, setPaytmMid] = useState('OPDDHV86006252156720');
   const [paytmMode, setPaytmMode] = useState<'test' | 'live'>('test');
-  const [upiWebhookSecret, setUpiWebhookSecret] = useState('veerait_upi_secret_2026');
-  const [razorpayWebhookSecret, setRazorpayWebhookSecret] = useState('veerait_razorpay_secret');
+  const [upiWebhookSecret, setUpiWebhookSecret] = useState('');
+  const [razorpayWebhookSecret, setRazorpayWebhookSecret] = useState('');
   const [telegramBotToken, setTelegramBotToken] = useState('');
   const [telegramBotUsername, setTelegramBotUsername] = useState('SoftKeyLicenseBot');
   const [telegramPaymentProviderToken, setTelegramPaymentProviderToken] = useState('');
@@ -9863,8 +9863,8 @@ export default function AdminPanel({
                   </div>
 
                   <div className="p-6 space-y-5 text-xs font-sans">
-                    {/* Top Row: Dealer % , Prepaid % + Toggle, Min Topup */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {/* Top Row: Dealer % , Prepaid % + Toggle, Min Topup, Signup Cashback */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                       <div className="space-y-1.5">
                         <label className="block font-extrabold text-slate-700 text-[11px]">
                           Auto Dealer Discount (%)
@@ -9924,6 +9924,22 @@ export default function AdminPanel({
                           className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
                         />
                         <p className="text-[10px] text-slate-500">Prepaid wallet deposit minimum limit</p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block font-extrabold text-slate-700 text-[11px]">
+                          New Dealer Signup Cashback (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={50000}
+                          step={50}
+                          value={dealerDraft.signupCashbackAmount ?? 0}
+                          onChange={(e) => setDealerDraft(prev => ({ ...prev, signupCashbackAmount: Math.max(0, Number(e.target.value) || 0) }))}
+                          className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50/40 font-mono font-bold text-emerald-800 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none"
+                        />
+                        <p className="text-[10px] text-slate-500">Naye B2B dealer signup par welcome cashback</p>
                       </div>
                     </div>
 
@@ -10002,7 +10018,8 @@ export default function AdminPanel({
                       <strong>Live Policy:</strong> Dealer <strong>{dealerDraft.dealerDiscountPct}% off</strong> • Prepaid order{' '}
                       <strong>{dealerDraft.prepaidDiscountEnabled ? `${dealerDraft.prepaidDiscountPct}% extra off` : 'OFF'}</strong> • Cashback:{' '}
                       <strong>{formatCashbackSummary(dealerDraft)}</strong> • Min deposit{' '}
-                      <strong>₹{dealerDraft.minWalletTopup.toLocaleString('en-IN')}</strong>
+                      <strong>₹{dealerDraft.minWalletTopup.toLocaleString('en-IN')}</strong> • Signup bonus{' '}
+                      <strong>₹{(dealerDraft.signupCashbackAmount ?? 0).toLocaleString('en-IN')}</strong>
                     </div>
 
                     {/* Actions */}

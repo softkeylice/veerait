@@ -3,7 +3,8 @@ import {
   ShieldCheck, Mail, Smartphone, User, Lock, Eye, EyeOff, ArrowRight, Loader2, 
   CheckCircle2, Award, FileText, MapPin, Building2, MessageSquare, ChevronLeft, ChevronRight, Home
 } from 'lucide-react';
-import { B2BReseller } from '../types';
+import { B2BReseller, DealerSettings, WalletTransaction } from '../types';
+import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
 
 interface B2bSignupProps {
   onClose: () => void;
@@ -11,6 +12,8 @@ interface B2bSignupProps {
   addNotification: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
   resellers: B2BReseller[];
   setResellers: (resellers: B2BReseller[] | ((prev: B2BReseller[]) => B2BReseller[])) => void;
+  setWalletTransactions?: (txs: WalletTransaction[] | ((prev: WalletTransaction[]) => WalletTransaction[])) => void;
+  dealerSettings?: DealerSettings;
   onLoginSuccess: (user: any, serverCart: any[]) => void;
   setIsAuthOpen: (isOpen: boolean, isAdmin?: boolean) => void;
   setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup') => void;
@@ -49,10 +52,13 @@ export default function B2bSignup({
   addNotification,
   resellers,
   setResellers,
+  setWalletTransactions,
+  dealerSettings = DEFAULT_DEALER_SETTINGS,
   onLoginSuccess,
   setIsAuthOpen,
   setCurrentScreen
 }: B2bSignupProps) {
+  const signupCashback = Math.max(0, Number(dealerSettings?.signupCashbackAmount || 0));
   // Form states
   const [fullName, setFullName] = useState('');
   const [mobileNo, setMobileNo] = useState('');
@@ -158,7 +164,7 @@ export default function B2bSignup({
         suffix++;
       }
 
-      // 2. Perform API request to register customer
+      // 2. Perform API request to register B2B dealer (server enforces signup cashback amount from Admin settings)
       const response = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -168,7 +174,14 @@ export default function B2bSignup({
           email: emailId,
           phone: mobileNo,
           password: password,
-          role: 'b2b'
+          role: 'b2b',
+          businessName: businessName.trim(),
+          gstNumber: gstNumber.trim().toUpperCase(),
+          address: address.trim(),
+          pinCode: pinCode.trim(),
+          city: city.trim(),
+          state: state.trim(),
+          alternatePhone: alternateMobileNo.trim()
         })
       });
 
@@ -185,16 +198,18 @@ export default function B2bSignup({
         throw new Error(data.error || 'B2B Registration failed.');
       }
 
-      // 3. Save B2B reseller profile
-      const newB2bReseller: B2BReseller = {
+      const creditedBonus = Math.max(0, Number(data.signupCashbackAmount ?? 0));
+
+      // 3. Save server-authoritative B2B reseller profile
+      const newB2bReseller: B2BReseller = data.reseller || {
         userId: data.user?.id || `reseller-${Date.now()}`,
         email: emailId.toLowerCase(),
         name: fullName,
         phone: mobileNo,
         referralCode: cleanCode,
-        commissionRate: 15, // special starting rate for signup
-        walletBalance: 0,
-        lifetimeEarnings: 0,
+        commissionRate: 15,
+        walletBalance: creditedBonus,
+        lifetimeEarnings: creditedBonus,
         joinedAt: new Date().toISOString(),
         status: 'active',
         businessName: businessName.trim(),
@@ -208,10 +223,28 @@ export default function B2bSignup({
         verificationMethod: 'manual'
       };
 
-      setResellers(prev => [...prev, newB2bReseller]);
+      setResellers(prev => {
+        const exists = prev.some(r => r.email.toLowerCase() === newB2bReseller.email.toLowerCase());
+        return exists
+          ? prev.map(r => (r.email.toLowerCase() === newB2bReseller.email.toLowerCase() ? newB2bReseller : r))
+          : [...prev, newB2bReseller];
+      });
+
+      if (data.walletTransaction && setWalletTransactions) {
+        setWalletTransactions(prev => {
+          const exists = prev.some(t => t.id === data.walletTransaction.id);
+          return exists ? prev : [data.walletTransaction, ...prev];
+        });
+      }
 
       // 4. Update state and notify
-      addNotification('B2B Account Created', `Welcome B2B Partner ${fullName}! Your referral code is "${cleanCode}".`, 'success');
+      addNotification(
+        'B2B Account Created',
+        creditedBonus > 0
+          ? `Welcome ${fullName}! Aapke wallet me ₹${creditedBonus.toLocaleString('en-IN')} signup cashback credit ho gaya hai. Referral code: "${newB2bReseller.referralCode}".`
+          : `Welcome B2B Partner ${fullName}! Your referral code is "${newB2bReseller.referralCode}".`,
+        'success'
+      );
       
       // Auto sign-in
       const loggedInUser = {
@@ -276,6 +309,15 @@ export default function B2bSignup({
               <p className="text-sm text-slate-500 font-semibold leading-relaxed">
                 Instant Delivery on WhatsApp & Email
               </p>
+              {signupCashback > 0 && (
+                <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 shadow-xs">
+                  <Award className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <div className="text-left">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700">New Dealer Welcome Cashback</p>
+                    <p className="text-sm font-black font-mono">₹{signupCashback.toLocaleString('en-IN')} Instant Wallet Credit</p>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Feature lists */}
