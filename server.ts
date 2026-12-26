@@ -8194,6 +8194,27 @@ app.use(async (req, res, next) => {
     }
   }
 
+  // Serve B2B Hindi PDF Guide with forced attachment header for reliable cross-browser download
+  const serveB2BHindiPdf = (_req: express.Request, res: express.Response) => {
+    const candidates = [
+      path.join(process.cwd(), "public", "Veera_Computers_B2B_System_Hindi.pdf"),
+      path.join(process.cwd(), "dist", "Veera_Computers_B2B_System_Hindi.pdf"),
+    ];
+    const pdfPath = candidates.find((p) => fs.existsSync(p));
+    if (!pdfPath) {
+      return res.status(404).json({ error: "Hindi PDF guide file not found on server." });
+    }
+    const pdfBuffer = fs.readFileSync(pdfPath);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", 'attachment; filename="Veera_Computers_B2B_System_Hindi.pdf"');
+    res.setHeader("Content-Length", String(pdfBuffer.length));
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.status(200).send(pdfBuffer);
+  };
+  app.get("/api/b2b/hindi-guide-pdf", serveB2BHindiPdf);
+  app.get("/Veera_Computers_B2B_System_Hindi.pdf", serveB2BHindiPdf);
+
   if (!isNetlify) {
     const distPath = path.join(process.cwd(), "dist");
     const distIndex = path.join(distPath, "index.html");

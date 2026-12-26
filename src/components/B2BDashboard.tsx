@@ -85,6 +85,37 @@ export default function B2BDashboard({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBrand, setSelectedBrand] = useState<string>('All');
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
+  const handleDownloadHindiPdf = async () => {
+    if (isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    try {
+      let resp = await fetch('/api/b2b/hindi-guide-pdf', { cache: 'no-store' });
+      if (!resp.ok) {
+        resp = await fetch('/Veera_Computers_B2B_System_Hindi.pdf', { cache: 'no-store' });
+      }
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const rawBlob = await resp.blob();
+      const pdfBlob = new Blob([rawBlob], { type: 'application/pdf' });
+      const blobUrl = window.URL.createObjectURL(pdfBlob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = 'Veera_Computers_B2B_System_Hindi.pdf';
+      link.rel = 'noopener';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 4000);
+      addNotification('PDF Downloaded', 'Veera Computers B2B System Hindi PDF download ho gayi hai.', 'success');
+    } catch (err: any) {
+      addNotification('Download Failed', err?.message || 'PDF download nahi ho payi. Kripya dobara try karein.', 'error');
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
   const activeReseller = useMemo(() => {
     if (!user) return null;
@@ -280,6 +311,15 @@ export default function B2BDashboard({
                 className="px-4 py-2.5 bg-white/5 hover:bg-white/15 border border-white/15 text-slate-200 font-bold text-xs rounded-xl cursor-pointer transition-colors"
               >
                 Browse Store
+              </button>
+              <button
+                type="button"
+                disabled={isDownloadingPdf}
+                onClick={handleDownloadHindiPdf}
+                className="px-4 py-2.5 bg-white/10 hover:bg-white/20 disabled:opacity-60 border border-white/25 text-amber-200 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                {isDownloadingPdf ? 'Downloading...' : 'हिंदी PDF गाइड'}
               </button>
             </div>
           </div>
