@@ -10,8 +10,8 @@ import { BRAND_CATEGORIES } from './CategoryGrid';
 import VeeraitLogo from './VeeraitLogo';
 
 interface CustomerHeaderProps {
-  currentScreen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund';
-  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund') => void;
+  currentScreen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund';
+  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund') => void;
   cart: { product: Product; quantity: number }[];
   setCart?: (cart: { product: Product; quantity: number }[]) => void;
   isCartOpen?: boolean;
@@ -435,8 +435,11 @@ export default function CustomerHeader({
                 </div>
               </div>
 
-              {/* Box 3: Prepaid Balance */}
-              <div className="bg-slate-50/70 border border-slate-100/90 rounded-xl p-2.5 sm:p-3 flex items-center justify-between gap-2">
+              {/* Box 3: Prepaid Balance (click card to open Prepaid Card Statement) */}
+              <div
+                onClick={() => setCurrentScreen('prepaid-wallet')}
+                className="bg-slate-50/70 border border-slate-100/90 hover:border-emerald-200 hover:bg-emerald-50/30 rounded-xl p-2.5 sm:p-3 flex items-center justify-between gap-2 cursor-pointer transition-all"
+              >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-full bg-emerald-100/80 text-emerald-600 flex items-center justify-center shrink-0">
                     <Wallet className="w-5 h-5 text-emerald-600" />
@@ -450,11 +453,12 @@ export default function CustomerHeader({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     if (onOpenAddMoney) {
                       onOpenAddMoney();
                     } else {
-                      setCurrentScreen('dashboard');
+                      setCurrentScreen('prepaid-wallet');
                     }
                   }}
                   className="border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-extrabold text-[10px] px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md transition-all shadow-2xs cursor-pointer shrink-0"

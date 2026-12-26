@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { ClientQRCode } from './ClientQRCode';
+import { RazorpayGatewayModal, GatewayPaymentOption } from './RazorpayGatewayModal';
 import { Search, ShoppingBag, Eye, Tag, AlertTriangle, AlertCircle, CreditCard, ChevronRight, ChevronLeft, CheckCircle2, Truck, RefreshCw, Star, Info, ShieldAlert, X, Gift, Zap, Award, Building2, QrCode, Upload, Layers, Lock, ShieldCheck, FileText, Wallet, Briefcase, Home, Key, MessageSquare, User, Share2, Headphones, Phone, Globe, HelpCircle, Send, MapPin, PackageCheck, Clock, Mail, Copy, ExternalLink } from 'lucide-react';
 import { Product, Coupon, PromoBanner, Order, LicenseKey, B2BReseller, WalletTransaction, DealerSettings } from '../types';
 import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
@@ -368,6 +369,7 @@ export default function CustomerWebsite({
   });
   const [razorpayPublicId, setRazorpayPublicId] = useState('');
   const [isRazorpayReal, setIsRazorpayReal] = useState(false);
+  const [razorpayMode, setRazorpayMode] = useState<'live' | 'test'>('test');
 
   React.useEffect(() => {
     if (isCheckoutOpen) {
@@ -384,8 +386,9 @@ export default function CustomerWebsite({
             setStorePaymentSettings(data.settings);
           }
           if (data.razorpay) {
-            setIsRazorpayReal(data.razorpay.configured);
-            setRazorpayPublicId(data.razorpay.keyId);
+            setIsRazorpayReal(Boolean(data.razorpay.configured));
+            setRazorpayPublicId(data.razorpay.keyId || '');
+            setRazorpayMode(data.razorpay.mode === 'live' ? 'live' : 'test');
           }
         })
         .catch(err => console.error("Could not fetch store payment configurations", err));
@@ -1032,27 +1035,16 @@ export default function CustomerWebsite({
           })
         });
         const data = await response.json();
+        if (!response.ok && data?.error) {
+          throw new Error(data.error);
+        }
         const orderId = data.orderId || ('sim_order_' + Math.floor(100000 + Math.random() * 900000));
         setCurrentRazorpayOrderId(orderId);
         setRazorpayOrderData(data);
+        setRazorpaySuccessOrder(null);
         setIsCheckoutOpen(false);
-        setIsRazorpayOpen(false);
-
-        // Auto-launch official Razorpay Checkout popup
-        if (typeof (window as any).Razorpay === 'function') {
-          launchOfficialRazorpayPopup(data);
-        } else {
-          const script = document.createElement('script');
-          script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-          script.onload = () => {
-            launchOfficialRazorpayPopup(data);
-          };
-          script.onerror = () => {
-            addNotification('Payment Gateway Error', 'Unable to load Razorpay checkout script. Please check your internet connection.', 'error');
-            setIsCheckoutOpen(true);
-          };
-          document.body.appendChild(script);
-        }
+        setRazorpayStep('checkout');
+        setIsRazorpayOpen(true);
       } catch (err: any) {
         console.warn('Razorpay order fallback:', err);
         addNotification('Payment Gateway Error', err?.message || 'Unable to connect to Razorpay. Please try again.', 'error');
@@ -1236,7 +1228,10 @@ export default function CustomerWebsite({
     }
   };
 
-  const launchOfficialRazorpayPopup = (orderDataOverride?: any) => {
+  const launchOfficialRazorpayPopup = (
+    orderDataOverride?: any,
+    methodOpts?: { method: GatewayPaymentOption; bankCode?: string; bankName?: string }
+  ) => {
     const activeData = orderDataOverride || razorpayOrderData;
     const key = activeData?.keyId || razorpayPublicId || 'rzp_test_1DP5mmOlF5G5ag';
     const orderId = activeData?.orderId || currentRazorpayOrderId;
@@ -1245,21 +1240,23 @@ export default function CustomerWebsite({
       const script = document.createElement('script');
       script.src = 'https://checkout.razorpay.com/v1/checkout.js';
       script.onload = () => {
-        launchOfficialRazorpayPopup(orderDataOverride);
+        launchOfficialRazorpayPopup(orderDataOverride, methodOpts);
       };
       script.onerror = () => {
         addNotification('Payment Gateway Error', 'Unable to load Razorpay checkout script. Please check your internet connection.', 'error');
-        setIsRazorpayOpen(false);
+        setRazorpayStep('checkout');
+        setIsRazorpayOpen(true);
       };
       document.body.appendChild(script);
       return;
     }
     try {
-      const options = {
+      const preferredBlock = methodOpts?.method;
+      const options: any = {
         key: key,
         amount: Math.round(netPayable * 100),
         currency: 'INR',
-        name: 'VeeraIT Sales & Licensing',
+        name: 'Veera Computers',
         description: 'Software & Digital License Purchase',
         image: 'https://veerait.com/favicon.ico',
         order_id: (orderId && orderId.startsWith('order_')) ? orderId : undefined,
@@ -1298,32 +1295,50 @@ export default function CustomerWebsite({
         prefill: {
           name: customerName,
           email: customerEmail,
-          contact: customerPhone
+          contact: customerPhone,
+          ...(preferredBlock ? { method: preferredBlock } : {}),
+          ...(preferredBlock === 'netbanking' && methodOpts?.bankCode ? { bank: methodOpts.bankCode } : {}),
         },
+        ...(preferredBlock
+          ? {
+              config: {
+                display: {
+                  sequence: [`block.${preferredBlock}`],
+                  preferences: {
+                    show_default_blocks: true,
+                  },
+                },
+              },
+            }
+          : {}),
         notes: {
-          store: 'VeeraIT SoftKey Store',
-          customer_phone: customerPhone
+          store: 'Veera Computers',
+          customer_phone: customerPhone,
+          selected_method: preferredBlock || 'checkout',
         },
         theme: {
-          color: '#2563eb'
+          color: '#0f4c9c'
         },
         modal: {
           ondismiss: function () {
-            addNotification('Payment Cancelled', 'Razorpay checkout window was closed. Payment was cancelled.', 'info');
-            setIsRazorpayOpen(false);
+            addNotification('Payment Cancelled', 'Razorpay checkout window was closed. You can pick another payment option.', 'info');
+            setRazorpayStep('checkout');
+            setIsRazorpayOpen(true);
           }
         }
       };
       const rzp = new (window as any).Razorpay(options);
       rzp.on('payment.failed', function (resp: any) {
         addNotification('Payment Failed', resp.error?.description || 'Payment was not completed on Razorpay.', 'error');
-        setIsRazorpayOpen(false);
+        setRazorpayStep('checkout');
+        setIsRazorpayOpen(true);
       });
       rzp.open();
     } catch (popupErr: any) {
       console.warn('Could not launch Razorpay popup:', popupErr);
-      addNotification('Payment Cancelled', 'Razorpay checkout window was closed.', 'info');
-      setIsRazorpayOpen(false);
+      addNotification('Payment Cancelled', 'Could not launch Razorpay checkout popup.', 'info');
+      setRazorpayStep('checkout');
+      setIsRazorpayOpen(true);
     }
   };
 
@@ -6734,148 +6749,52 @@ export default function CustomerWebsite({
         </div>
       )}
 
-      {/* Razorpay Payment Status & Key Delivery Modal (Only for Success & Verification) */}
-      {isRazorpayOpen && (razorpayStep === 'success' || razorpayStep === 'processing') && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 sm:p-5 backdrop-blur-md font-sans animate-in fade-in duration-200" id="razorpay-pg-gateway-modal">
-          <div className="bg-white border border-slate-300 rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden text-slate-900 animate-in zoom-in-95 duration-200 flex flex-col max-h-[92vh]">
-            
-            {/* Razorpay Header */}
-            <div className="bg-gradient-to-r from-[#0c2340] via-[#0284c7] to-[#2563eb] text-white p-5 flex items-center justify-between shadow-sm shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-white/15 backdrop-blur-sm rounded-2xl flex items-center justify-center text-white shadow-xs">
-                  <CreditCard className="w-5 h-5 text-white" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-                    <span>Razorpay Secure</span>
-                    <span className="bg-white/20 text-white text-[9px] px-2 py-0.5 rounded-full font-bold">
-                      PCI-DSS Level 1
-                    </span>
-                  </h3>
-                  <p className="text-[10px] text-white/80 font-mono">Order ID: {currentRazorpayOrderId}</p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsRazorpayOpen(false)}
-                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-all cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Status & Amount Bar */}
-            <div className="bg-emerald-50/80 px-6 py-3.5 border-b border-emerald-200/60 flex items-center justify-between shrink-0">
-              <div>
-                <span className="text-[10px] text-emerald-800 font-bold uppercase tracking-wider block">Payment Verification</span>
-                <strong className="text-xs font-black text-emerald-950 flex items-center gap-1">
-                  {razorpayStep === 'processing' ? 'Verifying with Razorpay...' : 'Payment Successful'}
-                </strong>
-              </div>
-              <div className="text-right">
-                <span className="text-[10px] text-emerald-800 font-bold uppercase tracking-wider block">Amount Paid</span>
-                <strong className="text-lg font-mono font-black text-emerald-700">₹{netPayable.toFixed(2)}</strong>
-              </div>
-            </div>
-
-            {/* Content Body (Strictly Processing & License Key Delivery) */}
-            <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
-              {razorpayStep === 'processing' ? (
-                /* Processing Spinner */
-                <div className="py-12 flex flex-col items-center justify-center space-y-3 text-center">
-                  <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                  <h4 className="text-sm font-bold text-slate-800">Verifying Transaction with Razorpay...</h4>
-                  <p className="text-xs text-slate-500">Allocating genuine license key and creating cryptographic receipt.</p>
-                </div>
-              ) : (
-                /* SUCCESS STATE */
-                <div className="space-y-5 text-center py-2 animate-in zoom-in-95 duration-200">
-                  <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto shadow-inner">
-                    <CheckCircle2 className="w-8 h-8" />
-                  </div>
-                  <div>
-                    <h4 className="text-lg font-black text-slate-900">Payment Confirmed by Razorpay!</h4>
-                    <p className="text-xs text-slate-500 font-mono mt-0.5">Order ID: {currentRazorpayOrderId}</p>
-                  </div>
-
-                  <p className="text-xs text-slate-600 leading-relaxed max-w-sm mx-auto">
-                    Aapka payment safaltapoorvak receive ho gaya hai. Aapki license keys niche generate ho chuki hain aur WhatsApp par bhej di gayi hain.
-                  </p>
-
-                  {/* License Keys Display */}
-                  {razorpaySuccessOrder?.items && (
-                    <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl text-left space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
-                          <Key className="w-4 h-4 text-emerald-700" />
-                          Purchased License Key(s):
-                        </span>
-                        <span className="text-[10px] bg-emerald-200/80 text-emerald-900 font-extrabold px-2 py-0.5 rounded-full">
-                          Activated
-                        </span>
-                      </div>
-
-                      <div className="space-y-2">
-                        {razorpaySuccessOrder.items.map((it: any, idx: number) => (
-                          <div key={idx} className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs space-y-1.5">
-                            <span className="text-[11px] font-bold text-slate-800 block truncate">{it.product?.name || 'Software License'}</span>
-                            {it.assignedKeys && it.assignedKeys.length > 0 ? (
-                              it.assignedKeys.map((k: string, kIdx: number) => (
-                                <div key={kIdx} className="flex items-center justify-between gap-2 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200">
-                                  <code className="text-xs font-mono font-black text-blue-900 select-all">{k}</code>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      navigator.clipboard.writeText(k);
-                                      setCopiedRazorpayKeyId(k);
-                                      addNotification('Key Copied', 'License key copied to clipboard.', 'success');
-                                      setTimeout(() => setCopiedRazorpayKeyId(null), 2000);
-                                    }}
-                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-md transition-all cursor-pointer shrink-0 flex items-center gap-1"
-                                  >
-                                    <Copy className="w-3 h-3" />
-                                    {copiedRazorpayKeyId === k ? 'Copied!' : 'Copy'}
-                                  </button>
-                                </div>
-                              ))
-                            ) : (
-                              <span className="text-[10px] text-slate-500 italic">Dispatched to WhatsApp & Account Dashboard</span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="pt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsRazorpayOpen(false);
-                        setCurrentScreen('dashboard');
-                      }}
-                      className="w-full py-3.5 bg-slate-900 hover:bg-black text-white font-black rounded-2xl text-xs transition-all shadow-md cursor-pointer"
-                    >
-                      Done & View in My Orders
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer Assurance */}
-            <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-500 font-semibold shrink-0">
-              <span className="flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                Razorpay Certified Gateway
-              </span>
-              <span>100% Secure Checkout</span>
-            </div>
-
-          </div>
-        </div>
-      )}
+      {/* Paytm-Style 3-Column Razorpay Checkout Modal */}
+      <RazorpayGatewayModal
+        isOpen={isRazorpayOpen}
+        step={razorpayStep}
+        orderId={currentRazorpayOrderId}
+        amount={netPayable}
+        subtotal={subtotal}
+        discount={discount}
+        walletDeduction={walletDeduction}
+        items={cart.map((item) => ({
+          name: item.product.name,
+          quantity: item.quantity,
+          price: item.product.price,
+        }))}
+        storeName="Veera Computers"
+        upiId={storePaymentSettings.upiId}
+        customerName={customerName}
+        customerEmail={customerEmail}
+        customerPhone={customerPhone}
+        isLiveConfigured={Boolean(isRazorpayReal && !razorpayOrderData?.simulation)}
+        razorpayMode={razorpayMode}
+        isVerifying={isVerifyingRazorpay}
+        successOrder={razorpaySuccessOrder}
+        copiedKeyId={copiedRazorpayKeyId}
+        onCopyKey={(k) => {
+          navigator.clipboard.writeText(k);
+          setCopiedRazorpayKeyId(k);
+          addNotification('Key Copied', 'License key copied to clipboard.', 'success');
+          setTimeout(() => setCopiedRazorpayKeyId(null), 2000);
+        }}
+        onClose={() => {
+          setIsRazorpayOpen(false);
+          setRazorpayStep('checkout');
+        }}
+        onDoneSuccess={() => {
+          setIsRazorpayOpen(false);
+          setRazorpayStep('checkout');
+          setCurrentScreen('dashboard');
+        }}
+        onLaunchOfficialRazorpay={(opts) => {
+          launchOfficialRazorpayPopup(razorpayOrderData, opts);
+        }}
+        onCompleteSimulatedPayment={(methodLabel) => {
+          void completeRazorpayPayment(methodLabel);
+        }}
+      />
 
       {/* FOOTER INTERACTIVE MODALS */}
       {footerModalType && (

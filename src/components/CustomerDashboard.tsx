@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Order, Product, B2BReseller, WalletTransaction, DealerSettings } from '../types';
 import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
+import MyOrdersView from './MyOrdersView';
 
 interface CustomerDashboardProps {
   orders: Order[];
@@ -1315,193 +1316,15 @@ export default function CustomerDashboard({
             )}
           </div>
         )}
-            {/* 3. ORDERS SECTION (History, details, printable invoice) */}
+            {/* 3. ORDERS SECTION (Screenshot-Matched My Orders & Order Information View) */}
             {activeTab === 'orders' && (
-              <div className="space-y-6 animate-in fade-in duration-200">
-                <div className="flex justify-between items-center border-b border-slate-200 pb-3">
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <History className="w-5 h-5 text-blue-600" />
-                    Purchase History & Receipts
-                  </h3>
-                  <span className="text-[10px] text-slate-400 font-mono">Total {userOrders.length} records</span>
-                </div>
-
-                {userOrders.length === 0 ? (
-                  <div className="p-12 text-center bg-white border border-slate-200 rounded-3xl space-y-4 shadow-sm">
-                    <ShoppingCart className="w-12 h-12 text-slate-300 mx-auto" />
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-800">No transactions recorded</h4>
-                      <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Complete checkout from our software catalog or hardware items to register your orders instantly.</p>
-                    </div>
-                    <button
-                      onClick={() => setCurrentScreen('store')}
-                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 mx-auto transition-colors"
-                    >
-                      Browse Catalog Catalog
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                    
-                    {/* Master List Column */}
-                    <div className="lg:col-span-5 space-y-3">
-                      <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider px-1">Select Order Record</p>
-                      {userOrders.map(order => {
-                        const isSelected = selectedOrderForDetails?.id === order.id;
-                        return (
-                          <button
-                            key={order.id}
-                            onClick={() => {
-                              setSelectedOrderForDetails(order);
-                            }}
-                            className={`w-full text-left p-4 rounded-2xl border transition-all text-xs space-y-2 relative cursor-pointer ${
-                              isSelected
-                                ? 'bg-blue-50 border-blue-500 shadow-sm'
-                                : 'bg-white border-slate-200 hover:border-slate-300'
-                            }`}
-                          >
-                            <div className="flex justify-between items-start">
-                              <div>
-                                <p className="font-mono font-bold text-blue-600 text-[10px]">{order.id}</p>
-                                <p className="text-[10px] text-slate-450 mt-0.5 font-mono">Time: {new Date(order.createdAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}</p>
-                              </div>
-                              <span className="font-bold font-mono text-slate-950">₹{order.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                            </div>
-
-                            <div className="flex justify-between items-center pt-1 border-t border-slate-100">
-                              <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wide ${
-                                order.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700 border border-emerald-150' : 'bg-amber-50 text-amber-700 border border-amber-150'
-                              }`}>
-                                {order.paymentStatus}
-                              </span>
-                              <span className="text-[9px] text-slate-400 font-medium">
-                                {order.items.length} items purchased
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Details and Invoice trigger column */}
-                    <div className="lg:col-span-7">
-                      {!selectedOrderForDetails ? (
-                        <div className="h-full flex flex-col items-center justify-center p-8 bg-white border border-dashed border-slate-300 rounded-3xl text-center text-slate-400">
-                          <FileText className="w-10 h-10 text-slate-350 mb-3" />
-                          <h4 className="text-xs font-bold text-slate-600">Select an order</h4>
-                          <p className="text-[10px] text-slate-400 mt-1 max-w-xs leading-relaxed">Select an order row from the left panel to display transactional details, items breakdown, courier dispatch waybills, and print-ready invoices.</p>
-                        </div>
-                      ) : (
-                        <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-5 animate-in fade-in duration-200">
-                          <div className="flex justify-between items-start border-b border-slate-150 pb-4">
-                            <div>
-                              <span className="text-[9px] font-bold font-mono text-blue-600">ORDER DETAILS</span>
-                              <h4 className="text-sm font-extrabold text-slate-900 font-mono mt-0.5">{selectedOrderForDetails.id}</h4>
-                              <p className="text-[10px] text-slate-450">{new Date(selectedOrderForDetails.createdAt).toLocaleString()}</p>
-                            </div>
-                            <button
-                              onClick={() => setShowInvoiceModal(selectedOrderForDetails)}
-                              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-xl flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              View & Print Invoice
-                            </button>
-                          </div>
-
-                          {/* Items Breakdown list */}
-                          <div className="space-y-3">
-                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Purchased Items Breakdown</span>
-                            {selectedOrderForDetails.items.map((item, idx) => (
-                              <div key={idx} className="flex justify-between items-center bg-slate-50 border border-slate-200 p-3 rounded-2xl text-xs font-medium text-slate-800">
-                                <div className="space-y-0.5 max-w-[70%]">
-                                  <p className="font-bold text-slate-950 truncate">{item.product.name}</p>
-                                  <p className="text-[10px] text-slate-450">Category: <span className="capitalize">{item.product.category}</span> • Qty: {item.quantity}</p>
-                                </div>
-                                <span className="font-bold font-mono text-slate-950">₹{(item.product.price * item.quantity).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                              </div>
-                            ))}
-                          </div>
-
-                          {/* Math Calculations breakdown */}
-                          <div className="border-t border-slate-150 pt-4 space-y-2 text-xs">
-                            <div className="flex justify-between text-slate-500">
-                              <span>Subtotal Amount</span>
-                              <span className="font-mono font-semibold">₹{selectedOrderForDetails.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                            </div>
-                            {selectedOrderForDetails.discount > 0 && (
-                              <div className="flex justify-between text-emerald-600">
-                                <span>Coupon Discount {selectedOrderForDetails.couponCode ? `[${selectedOrderForDetails.couponCode}]` : ''}</span>
-                                <span className="font-mono font-semibold">-₹{selectedOrderForDetails.discount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                              </div>
-                            )}
-                            <div className="flex justify-between text-slate-950 font-extrabold text-sm pt-2 border-t border-dashed border-slate-200">
-                              <span>Total Amount Paid</span>
-                              <span className="font-mono text-blue-600">₹{selectedOrderForDetails.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                            </div>
-                          </div>
-
-                          {/* Audit Logging information */}
-                          <div className="bg-slate-50 border border-slate-150 p-4 rounded-2xl space-y-3 font-mono text-[9px] text-slate-500">
-                            <div>
-                              <p className="text-[10px] font-bold text-slate-700 uppercase mb-1 font-sans">Receipt & Notification Audit Trail</p>
-                              <p>✔ Payment Reference: {selectedOrderForDetails.paymentId}</p>
-                              <p>✔ Notification dispatch verified: +91 {selectedOrderForDetails.customerPhone}</p>
-                              <p>✔ Invoicing dispatched: {selectedOrderForDetails.customerEmail}</p>
-                            </div>
-
-                            {selectedOrderForDetails.paymentStatus === 'paid' && (
-                              <div className="pt-2.5 border-t border-slate-200">
-                                {(() => {
-                                  const productsList = selectedOrderForDetails.items.map((it: any) => `${it.product?.name || "Product"} (x${it.quantity})`).join(", ");
-                                  const keysList = selectedOrderForDetails.items
-                                    .filter((it: any) => it.assignedKeys && it.assignedKeys.length > 0)
-                                    .map((it: any) => `${it.product?.name || "Product"}: ${it.assignedKeys.join(", ")}`)
-                                    .join("\n") || "No software keys in this order (Hardware items pending dispatch)";
-                                  const formattedPhone = (selectedOrderForDetails.customerPhone || '9876543210').replace(/\D/g, '');
-                                  const cleanedPhone = formattedPhone.startsWith('91') && formattedPhone.length > 10 ? formattedPhone : `91${formattedPhone}`;
-                                  const waText = `🛒 *Veera Computers Order Confirmation!*\n\n*Order ID:* ${selectedOrderForDetails.id}\n*Products:* ${productsList}\n*Total Paid:* ₹${selectedOrderForDetails.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\n\n*Your License Key(s):*\n${keysList}\n\nThank you for shopping with us! If you need support, visit your Customer Dashboard.`;
-                                  
-                                  return (
-                                    <div className="space-y-2.5">
-                                      <a
-                                        href={`https://wa.me/${cleanedPhone}?text=${encodeURIComponent(waText)}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-100 cursor-pointer font-sans text-xs text-center"
-                                      >
-                                        <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                                          <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946C.06 5.348 5.397.01 12.008.01c3.202.001 6.212 1.246 8.477 3.513 2.262 2.268 3.507 5.28 3.505 8.484-.004 6.657-5.34 11.997-11.953 11.997-2.005-.001-3.973-.502-5.717-1.456L0 24zm6.59-4.846c1.6.95 3.188 1.449 4.825 1.451 5.436 0 9.86-4.42 9.863-9.864.001-2.63-1.019-5.101-2.875-6.958-1.855-1.855-4.329-2.876-6.962-2.877-5.438 0-9.863 4.42-9.866 9.864a9.79 9.79 0 0 0 1.502 5.125L1.914 21.8l4.733-1.241zm11.365-7.31c-.304-.153-1.8-.886-2.077-.988-.278-.102-.48-.153-.68.153-.2.304-.778 1.017-.953 1.22-.175.203-.35.229-.654.076-.304-.153-1.284-.473-2.446-1.51-1.002-.894-1.533-1.921-1.73-2.226-.197-.305-.02-.47.132-.622.137-.137.304-.355.457-.533.153-.178.203-.305.304-.508.102-.203.051-.381-.025-.533-.076-.153-.68-1.637-.932-2.246-.247-.591-.497-.512-.68-.521-.177-.009-.38-.011-.583-.011-.203 0-.533.076-.813.381-.28.305-1.067 1.042-1.067 2.541s1.092 2.946 1.244 3.149c.152.203 2.15 3.284 5.21 4.601.727.314 1.294.502 1.737.643.731.233 1.396.2 1.922.121.587-.088 1.8-.737 2.054-1.448.254-.711.254-1.321.178-1.448-.076-.127-.278-.203-.583-.356z" />
-                                        </svg>
-                                        Receive License Keys on WhatsApp App/Web
-                                      </a>
-
-                                      <button
-                                        type="button"
-                                        disabled={isResendingEmail}
-                                        onClick={() => handleResendEmailForOrder(selectedOrderForDetails.id)}
-                                        className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-blue-100 cursor-pointer font-sans text-xs text-center"
-                                      >
-                                        {isResendingEmail ? (
-                                          <RefreshCw className="w-4 h-4 animate-spin" />
-                                        ) : (
-                                          <Mail className="w-4 h-4" />
-                                        )}
-                                        Send Order Details to My Email (Invoicing)
-                                      </button>
-                                    </div>
-                                  );
-                                })()}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                  </div>
-                )}
-              </div>
+              <MyOrdersView
+                orders={userOrders}
+                user={user}
+                addNotification={addNotification}
+                onDownloadInvoice={(order) => setShowInvoiceModal(order)}
+                onBrowseStore={() => setCurrentScreen('store')}
+              />
             )}
 
             {/* 4. SOFTWARE LICENSE KEYS SECTION */}

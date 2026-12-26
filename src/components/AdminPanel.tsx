@@ -258,6 +258,7 @@ export default function AdminPanel({
 
   // New WhatsApp Integration States
   const [adminPhone, setAdminPhone] = useState('');
+  const [adminPhone2, setAdminPhone2] = useState('');
   const [whatsappLanguage, setWhatsappLanguage] = useState('en');
   const [whatsappWebhookVerifyToken, setWhatsappWebhookVerifyToken] = useState('veerait_whatsapp_verify_2026');
   const [whatsappTemplates, setWhatsappTemplates] = useState<Record<string, string>>({});
@@ -610,6 +611,7 @@ export default function AdminPanel({
           setTwoFactorApiKey(data.settings.twoFactorApiKey || '');
           setTwoFactorTemplateName(data.settings.twoFactorTemplateName || '');
           setAdminPhone(data.settings.adminPhone || '');
+          setAdminPhone2(data.settings.adminPhone2 || '');
         }
       })
       .catch(err => {
@@ -627,6 +629,7 @@ export default function AdminPanel({
         .then(data => {
           if (data.success) {
             setAdminPhone(data.settings?.adminPhone || '');
+            setAdminPhone2(data.settings?.adminPhone2 || '');
             setWhatsappLanguage(data.settings?.whatsappLanguage || 'en');
             setWhatsappWebhookVerifyToken(data.settings?.whatsappWebhookVerifyToken || 'veerait_whatsapp_verify_2026');
             setWhatsappTemplates(data.templates || {});
@@ -817,6 +820,7 @@ export default function AdminPanel({
           whatsappBusinessId,
           phoneNumberId,
           adminPhone,
+          adminPhone2,
           whatsappLanguage,
           whatsappWebhookVerifyToken,
           whatsappTemplates
@@ -3324,6 +3328,7 @@ export default function AdminPanel({
           whatsappBusinessId,
           phoneNumberId,
           adminPhone,
+          adminPhone2,
           whatsappLanguage,
           whatsappTemplates: updatedTemplates
         })
@@ -6716,17 +6721,29 @@ export default function AdminPanel({
                         </div>
                       </div>
 
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase font-mono mb-1">Admin Alert Phone Number</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. 919876543210"
-                          value={adminPhone}
-                          onChange={(e) => setAdminPhone(e.target.value)}
-                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-600"
-                        />
-                        <div className="text-[9px] text-slate-400 mt-1 font-mono">
-                          🚨 Receives administrative notifications such as low product stock alerts and new customer orders.
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase font-mono mb-1">Admin / Owner Phone 1 (New Order Alert)</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 919876543210"
+                            value={adminPhone}
+                            onChange={(e) => setAdminPhone(e.target.value)}
+                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase font-mono mb-1">Admin / Owner Phone 2 (New Order Alert)</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 919876543211 (Optional)"
+                            value={adminPhone2}
+                            onChange={(e) => setAdminPhone2(e.target.value)}
+                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-600"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 text-[9px] text-slate-400 font-mono">
+                          🚨 Dono mobile numbers par har naye customer order aur low stock ka WhatsApp message automatically jayega.
                         </div>
                       </div>
 

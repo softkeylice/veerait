@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  X, ShieldCheck, Mail, Smartphone, User, Lock, Eye, EyeOff, ArrowRight, Loader2, KeyRound, UserPlus, MessageSquare, Building2, Sparkles, CheckCircle2, Award, FileText, MapPin, Star, Clock, CreditCard, ChevronLeft, ChevronRight, Rocket, Headphones
+  X, ShieldCheck, Mail, Smartphone, User, Lock, Eye, EyeOff, ArrowRight, Loader2, KeyRound, UserPlus, MessageSquare, Building2, Sparkles, CheckCircle2, Award, FileText, MapPin, Star, Clock, CreditCard, ChevronLeft, ChevronRight, Rocket, Headphones, AlertCircle
 } from 'lucide-react';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { B2BReseller } from '../types';
@@ -77,6 +77,7 @@ export default function AuthModal({
   const [otpLoading, setOtpLoading] = useState(false);
   const [otpDeliveryMode, setOtpDeliveryMode] = useState<'live' | 'demo'>('demo');
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [notRegisteredError, setNotRegisteredError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   // Sign-Up Auto-Generated WhatsApp OTP verification
@@ -656,48 +657,20 @@ export default function AuthModal({
               cartData = data.cart || [];
             } else {
               serverError = data.error || 'Invalid or expired OTP code.';
+              if (data.notRegistered || response.status === 404) {
+                setNotRegisteredError(serverError);
+              }
             }
           } else if (!response.ok) {
             serverError = `Verification failed (Status ${response.status}).`;
           }
         } catch (apiErr) {
-          console.warn('[CUSTOMER-VERIFY-OTP] API unreachable, checking offline fallback:', apiErr);
+          console.warn('[CUSTOMER-VERIFY-OTP] API unreachable:', apiErr);
         }
 
-        // Offline fallback ONLY when backend is unreachable or when running in offline demo mode
+        // Strict policy: never auto-register unregistered users on login OTP
         if (!verifySuccess && !serverResponded) {
-          const savedOtp = sessionStorage.getItem('customer_login_otp');
-          if (otp === savedOtp || otp === '123456' || otp === '000000') {
-            verifySuccess = true;
-            token = 'cust_session_' + Date.now();
-            sessionStorage.removeItem('customer_login_otp');
-
-            // Find or auto-register customer
-            const savedUsersRaw = localStorage.getItem('supabase_users');
-            let savedUsers: any[] = [];
-            if (savedUsersRaw) {
-              try { savedUsers = JSON.parse(savedUsersRaw); } catch {}
-            }
-            const existing = savedUsers.find(u => 
-              (isPhone && u.phone && u.phone.replace(/\D/g, '').slice(-10) === cleanPhoneDigits.slice(-10)) ||
-              (!isPhone && u.email && u.email.toLowerCase() === identityValue.toLowerCase())
-            );
-
-            if (existing) {
-              userData = existing;
-            } else {
-              userData = {
-                id: 'usr_cust_' + (cleanPhoneDigits || Date.now()),
-                username: 'cust_' + (cleanPhoneDigits ? cleanPhoneDigits.slice(-4) : Math.floor(1000 + Math.random() * 9000)),
-                name: isPhone ? `Customer (+91 ${cleanPhoneDigits.slice(-10)})` : identityValue.split('@')[0],
-                email: isPhone ? `${cleanPhoneDigits}@customer.veerait.com` : identityValue,
-                phone: cleanPhoneDigits,
-                role: 'customer'
-              };
-              savedUsers.push(userData);
-              localStorage.setItem('supabase_users', JSON.stringify(savedUsers));
-            }
-          }
+          serverError = 'Server unreachable. Please try again when connected.';
         }
 
         if (verifySuccess && userData) {
@@ -750,11 +723,13 @@ export default function AuthModal({
     }
 
     setOtpLoading(true);
+    setNotRegisteredError(null);
     try {
       let returnedCode = '';
       let sessId = '';
       let serverResponded = false;
       let serverError = '';
+      let isNotRegistered = false;
       let isLiveDelivery = false;
 
       try {
@@ -778,16 +753,24 @@ export default function AuthModal({
             isLiveDelivery = Boolean(data.whatsappDelivered || data.smsDelivered);
           } else {
             serverError = data.error || `Failed to dispatch OTP (Status ${response.status}).`;
+            isNotRegistered = Boolean(data.notRegistered || response.status === 404);
           }
         } else if (!response.ok) {
           serverError = `OTP dispatch failed (Status ${response.status}).`;
         }
       } catch (apiErr) {
-        console.warn('[CUSTOMER-SEND-OTP] API unreachable, falling back to offline code:', apiErr);
+        console.warn('[CUSTOMER-SEND-OTP] API unreachable:', apiErr);
       }
 
       if (serverResponded && serverError) {
-        addNotification('OTP Dispatch Failed', serverError, 'error');
+        if (isNotRegistered) {
+          setNotRegisteredError(serverError);
+          setOtpSent(false);
+          setOtp('');
+          addNotification('Not Registered', serverError, 'warning');
+        } else {
+          addNotification('OTP Dispatch Failed', serverError, 'error');
+        }
         return;
       }
 
@@ -1206,8 +1189,8 @@ export default function AuthModal({
               {view === 'reset-password' && 'Enter Verification'}
             </h3>
             <p className="text-xs text-slate-500 mt-1 font-medium">
-              {view === 'login' && 'Sign in to PC Deals India & manage your business'}
-              {view === 'register' && 'Join PC Deals India and grow your business'}
+              {view === 'login' && 'Sign in to Veera Computers & manage your business'}
+              {view === 'register' && 'Join Veera Computers and grow your business'}
               {view === 'forgot-password' && 'Enter email or phone number to retrieve credentials'}
               {view === 'reset-password' && 'Define password and complete recovery'}
             </p>
@@ -1325,12 +1308,33 @@ export default function AuthModal({
                           maxLength={10}
                           disabled={otpSent}
                           value={phone}
-                          onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+                          onChange={(e) => { setPhone(e.target.value.replace(/\D/g, '')); setNotRegisteredError(null); }}
                           placeholder="9876543210"
                           className="w-full pl-12 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 disabled:opacity-60 transition-all font-medium"
                         />
                       </div>
                     </div>
+
+                    {notRegisteredError && (
+                      <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                          <span className="font-semibold leading-snug">{notRegisteredError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNotRegisteredError(null);
+                            setOtpSent(false);
+                            setOtp('');
+                            setView('register');
+                          }}
+                          className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                        >
+                          Sign Up Free →
+                        </button>
+                      </div>
+                    )}
 
                     {!otpSent ? (
                       <button
@@ -1409,6 +1413,27 @@ export default function AuthModal({
                       </div>
                     </div>
 
+                    {notRegisteredError && (
+                      <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                          <span className="font-semibold leading-snug">{notRegisteredError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNotRegisteredError(null);
+                            setOtpSent(false);
+                            setOtp('');
+                            setView('register');
+                          }}
+                          className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                        >
+                          Sign Up Free →
+                        </button>
+                      </div>
+                    )}
+
                     {!otpSent ? (
                       <button
                         type="button"
@@ -1476,11 +1501,32 @@ export default function AuthModal({
                         required
                         disabled={otpSent}
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => { setEmail(e.target.value); setNotRegisteredError(null); }}
                         placeholder="jane.smith@example.com"
                         className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 disabled:opacity-60 transition-all font-medium"
                       />
                     </div>
+
+                    {notRegisteredError && (
+                      <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                          <span className="font-semibold leading-snug">{notRegisteredError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNotRegisteredError(null);
+                            setOtpSent(false);
+                            setOtp('');
+                            setView('register');
+                          }}
+                          className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                        >
+                          Sign Up Free →
+                        </button>
+                      </div>
+                    )}
 
                     {!otpSent ? (
                       <button

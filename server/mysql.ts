@@ -583,6 +583,44 @@ export async function updateResellerWalletInMysql(userId: string, walletBalance:
   );
 }
 
+export async function upsertResellerInMysql(r: any) {
+  const pool = getMysqlPool();
+  if (!pool) return;
+  await pool.execute(
+    `INSERT INTO \`b2b_resellers\` (
+      \`user_id\`, \`email\`, \`name\`, \`phone\`, \`alternate_phone\`, \`referral_code\`,
+      \`commission_rate\`, \`wallet_balance\`, \`lifetime_earnings\`, \`status\`,
+      \`business_name\`, \`gstin\`, \`pan\`, \`business_address\`, \`pincode\`, \`city\`, \`state\`,
+      \`verification_method\`, \`auto_verified_details_json\`, \`joined_at\`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      \`name\`=VALUES(\`name\`), \`phone\`=VALUES(\`phone\`), \`wallet_balance\`=VALUES(\`wallet_balance\`),
+      \`lifetime_earnings\`=VALUES(\`lifetime_earnings\`), \`status\`=VALUES(\`status\`)`,
+    [
+      r.userId,
+      r.email,
+      r.name,
+      r.phone || null,
+      r.alternatePhone || null,
+      r.referralCode,
+      Number(r.commissionRate || 10),
+      Math.max(0, Math.round(Number(r.walletBalance || 0) * 100) / 100),
+      Number(r.lifetimeEarnings || 0),
+      ["active", "pending", "suspended"].includes(r.status) ? r.status : "active",
+      r.businessName || null,
+      r.gstin || null,
+      r.pan || null,
+      r.businessAddress || null,
+      r.pincode || null,
+      r.city || null,
+      r.state || null,
+      r.verificationMethod === "gst_auto" ? "gst_auto" : "manual",
+      r.autoVerifiedDetails ? JSON.stringify(r.autoVerifiedDetails) : null,
+      toMysqlDateTime(r.joinedAt)
+    ]
+  );
+}
+
 export async function writeStoreDbToMysql(state: Partial<MysqlStoreDbState>): Promise<{ updatedAt: string }> {
   const pool = getMysqlPool();
   if (!pool) throw new Error("MySQL is not configured");
@@ -782,6 +820,169 @@ export async function saveAppSettingToMysql(key: string, value: any): Promise<bo
     return true;
   } catch (err) {
     console.error(`[MYSQL] Failed saving app setting ${key}:`, err);
+    return false;
+  }
+}
+
+export async function findRegisteredUserInMysql(
+  type: "email" | "mobile" | "whatsapp",
+  cleanedVal: string
+): Promise<any | null> {
+  const pool = getMysqlPool();
+  if (!pool) return null;
+
+  if (type === "email") {
+    const emailLower = String(cleanedVal || "").toLowerCase().trim();
+    if (!emailLower) return null;
+
+    const [userRows] = await pool.query<RowDataPacket[]>(
+      "SELECT * FROM `users` WHERE LOWER(`email`) = ? LIMIT 1",
+      [emailLower]
+    );
+    if (userRows.length > 0) {
+      const u = userRows[0];
+      return {
+        id: u.id,
+        username: u.username || String(u.email || "").split("@")[0],
+        name: u.name || "",
+        email: u.email,
+        phone: u.phone || "",
+        role: u.role || "customer",
+        address: u.address || "",
+        businessName: u.company || "",
+        gstNumber: u.gst_no || "",
+        alternatePhone: u.alternate_mobile || "",
+        city: u.city || "",
+        state: u.state || "",
+        pinCode: u.pin || "",
+        cart: safeJsonParse<any[]>(u.cart_json, [])
+      };
+    }
+
+    const [resellerRows] = await pool.query<RowDataPacket[]>(
+      "SELECT * FROM `b2b_resellers` WHERE LOWER(`email`) = ? LIMIT 1",
+      [emailLower]
+    );
+    if (resellerRows.length > 0) {
+      const r = resellerRows[0];
+      return {
+        id: r.user_id,
+        username: String(r.email || "").split("@")[0],
+        name: r.name || r.business_name || "",
+        email: r.email,
+        phone: r.phone || "",
+        role: "b2b",
+        address: r.business_address || "",
+        businessName: r.business_name || "",
+        gstNumber: r.gstin || "",
+        alternatePhone: "",
+        city: r.city || "",
+        state: r.state || "",
+        pinCode: r.pincode || "",
+        cart: []
+      };
+    }
+    return null;
+  }
+
+  // Mobile / WhatsApp lookup by last 10 digits
+  const digits = String(cleanedVal || "").replace(/\D/g, "");
+  if (digits.length < 10) return null;
+  const last10 = digits.slice(-10);
+
+  const [userRows] = await pool.query<RowDataPacket[]>(
+    "SELECT * FROM `users` WHERE `phone` IS NOT NULL AND `phone` <> '' AND RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(`phone`, '+', ''), '-', ''), ' ', ''), '(', ''), 10) = ? LIMIT 1",
+    [last10]
+  );
+  if (userRows.length > 0) {
+    const u = userRows[0];
+    return {
+      id: u.id,
+      username: u.username || String(u.email || "").split("@")[0],
+      name: u.name || "",
+      email: u.email,
+      phone: u.phone || "",
+      role: u.role || "customer",
+      address: u.address || "",
+      businessName: u.company || "",
+      gstNumber: u.gst_no || "",
+      alternatePhone: u.alternate_mobile || "",
+      city: u.city || "",
+      state: u.state || "",
+      pinCode: u.pin || "",
+      cart: safeJsonParse<any[]>(u.cart_json, [])
+    };
+  }
+
+  const [resellerRows] = await pool.query<RowDataPacket[]>(
+    "SELECT * FROM `b2b_resellers` WHERE `phone` IS NOT NULL AND `phone` <> '' AND RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(`phone`, '+', ''), '-', ''), ' ', ''), '(', ''), 10) = ? LIMIT 1",
+    [last10]
+  );
+  if (resellerRows.length > 0) {
+    const r = resellerRows[0];
+    return {
+      id: r.user_id,
+      username: String(r.email || "").split("@")[0],
+      name: r.name || r.business_name || "",
+      email: r.email,
+      phone: r.phone || "",
+      role: "b2b",
+      address: r.business_address || "",
+      businessName: r.business_name || "",
+      gstNumber: r.gstin || "",
+      alternatePhone: "",
+      city: r.city || "",
+      state: r.state || "",
+      pinCode: r.pincode || "",
+      cart: []
+    };
+  }
+
+  return null;
+}
+
+export async function upsertUserInMysql(user: any): Promise<boolean> {
+  const pool = getMysqlPool();
+  if (!pool || !user?.id || !user?.email) return false;
+  try {
+    await pool.execute(
+      `INSERT INTO \`users\` (
+        \`id\`, \`username\`, \`name\`, \`email\`, \`phone\`, \`password_hash\`,
+        \`role\`, \`address\`, \`company\`, \`gst_no\`, \`alternate_mobile\`,
+        \`city\`, \`state\`, \`pin\`, \`cart_json\`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        \`name\` = VALUES(\`name\`),
+        \`phone\` = VALUES(\`phone\`),
+        \`role\` = VALUES(\`role\`),
+        \`address\` = VALUES(\`address\`),
+        \`company\` = VALUES(\`company\`),
+        \`gst_no\` = VALUES(\`gst_no\`),
+        \`alternate_mobile\` = VALUES(\`alternate_mobile\`),
+        \`city\` = VALUES(\`city\`),
+        \`state\` = VALUES(\`state\`),
+        \`pin\` = VALUES(\`pin\`)`,
+      [
+        user.id,
+        user.username || null,
+        user.name || "",
+        String(user.email).toLowerCase().trim(),
+        user.phone || null,
+        user.passwordHash || "",
+        ["customer", "b2b", "admin"].includes(user.role) ? user.role : "customer",
+        user.address || null,
+        user.businessName || user.company || null,
+        user.gstNumber || user.gstNo || null,
+        user.alternatePhone || null,
+        user.city || null,
+        user.state || null,
+        user.pinCode || user.pin || null,
+        JSON.stringify(Array.isArray(user.cart) ? user.cart : [])
+      ]
+    );
+    return true;
+  } catch (err) {
+    console.error("[MYSQL] Failed to upsert registered user:", err);
     return false;
   }
 }

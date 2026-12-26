@@ -50,24 +50,26 @@ class RootErrorBoundary extends Component<{children: ReactNode}, ErrorBoundarySt
 }
 
 async function init() {
-  // One-time cleanup of legacy Supabase browser caches (keeps user/admin login tokens intact)
+  // Clear all store/transactional browser caches on load — server/MySQL is the single source of truth
+  // (keeps user/admin login session tokens and CSRF token intact)
   try {
-    if (localStorage.getItem('veerait_cleared_supabase_v1') !== '1') {
-      [
-        'supabase_orders',
-        'supabase_license_keys',
-        'supabase_license_history',
-        'supabase_b2b_resellers',
-        'supabase_b2b_transactions',
-        'supabase_whatsapp_alerts',
-        'supabase_simulated_notify_logs',
-        'supabase_coupons',
-        'supabase_products',
-        'supabase_categories',
-        'supabase_banners',
-      ].forEach((k) => localStorage.removeItem(k));
-      localStorage.setItem('veerait_cleared_supabase_v1', '1');
-    }
+    [
+      'supabase_orders',
+      'supabase_license_keys',
+      'supabase_license_history',
+      'supabase_b2b_resellers',
+      'supabase_b2b_transactions',
+      'supabase_whatsapp_alerts',
+      'supabase_simulated_notify_logs',
+      'supabase_coupons',
+      'supabase_products',
+      'supabase_categories',
+      'supabase_banners',
+      'supabase_users',
+      'veerait_dealer_settings',
+      'vc_catalog_version',
+      'veerait_cleared_supabase_v1',
+    ].forEach((k) => localStorage.removeItem(k));
   } catch {
     // Ignore storage errors in restricted contexts
   }

@@ -32,9 +32,13 @@ import {
   upsertOrderInMysql,
   insertWalletTransactionInMysql,
   updateResellerWalletInMysql,
+  upsertResellerInMysql,
   readAppSettingFromMysql,
-  saveAppSettingToMysql
+  saveAppSettingToMysql,
+  findRegisteredUserInMysql,
+  upsertUserInMysql
 } from "./server/mysql";
+import { handleInboundWhatsAppChatbotMessage } from "./server/whatsappChatbot";
 import {
   DEFAULT_DEALER_SETTINGS,
   sanitizeDealerSettings,
@@ -137,6 +141,9 @@ interface PaymentRecord {
   discount?: number;
   subtotal?: number;
   b2bReferralCode?: string;
+  purpose?: "order" | "wallet_topup";
+  walletUserId?: string;
+  walletCashbackBonus?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -640,10 +647,8 @@ async function dispatchOrderNotifications(order: any) {
         }).catch(err => console.error("[NOTIFY-ENGINE] order_confirmation dispatch err:", err));
       }
 
-      // Only send a separate Admin WhatsApp alert if a dedicated admin template is approved on Meta
-      // (never fallback to customer order_confirmation, and never double-send to the same customer number)
-      const adminNum = (settings.adminPhone || "").trim();
-      const adminDigits = adminNum.replace(/\D/g, "").slice(-10);
+      // Only send separate Admin/Owner WhatsApp alerts if a dedicated admin template is approved on Meta
+      // (supports up to 2 owner numbers; deduplicates & never double-sends to the same customer number)
       const custDigits = customerPhone.replace(/\D/g, "").slice(-10);
       const adminTemplateName = settings.whatsappTemplates?.new_order_notifications || DEFAULT_TEMPLATES.new_order_notifications;
       const isDedicatedAdminApproved =
@@ -652,17 +657,30 @@ async function dispatchOrderNotifications(order: any) {
           (t: any) => t.name === adminTemplateName && (t.status === "APPROVED" || t.status === "ACTIVE")
         );
 
-      if (adminDigits.length >= 10 && adminDigits !== custDigits && isDedicatedAdminApproved) {
+      if (isDedicatedAdminApproved) {
+        const seenAdminDigits = new Set<string>();
+        const ownerNumbers = [settings.adminPhone || "", settings.adminPhone2 || ""]
+          .map((n) => n.trim())
+          .filter((raw) => {
+            const d = raw.replace(/\D/g, "").slice(-10);
+            if (d.length < 10 || d === custDigits || seenAdminDigits.has(d)) return false;
+            seenAdminDigits.add(d);
+            return true;
+          });
+
         const cleanSingleLine = (val: string) =>
           String(val || "").replace(/[\r\n\t]+/g, " | ").replace(/\s{2,}/g, " ").trim() || "N/A";
-        dispatchWhatsAppTemplate("new_order_notifications", adminNum, {
-          orderId,
-          customerName,
-          customerPhone: `+91 ${custDigits || customerPhone}`,
-          items: cleanSingleLine(productsList),
-          amount,
-          licenseKeys: cleanSingleLine(keysList)
-        }).catch(err => console.error("[NOTIFY-ENGINE] new_order_notifications dispatch err:", err));
+
+        for (const adminNum of ownerNumbers) {
+          dispatchWhatsAppTemplate("new_order_notifications", adminNum, {
+            orderId,
+            customerName,
+            customerPhone: `+91 ${custDigits || customerPhone}`,
+            items: cleanSingleLine(productsList),
+            amount,
+            licenseKeys: cleanSingleLine(keysList)
+          }).catch(err => console.error(`[NOTIFY-ENGINE] new_order_notifications dispatch err (${adminNum}):`, err));
+        }
       }
 
       results.whatsapp = "dispatched_templates_initiated";
@@ -916,6 +934,7 @@ interface NotificationSettings {
   twoFactorApiKey?: string;
   twoFactorTemplateName?: string;
   adminPhone?: string;
+  adminPhone2?: string;
   whatsappLanguage?: string;
   whatsappWebhookVerifyToken?: string;
   whatsappTemplates?: Record<string, string>;
@@ -939,6 +958,7 @@ function readNotificationSettings(): NotificationSettings {
     twoFactorApiKey: "",
     twoFactorTemplateName: "",
     adminPhone: "",
+    adminPhone2: "",
     whatsappLanguage: "en",
     whatsappWebhookVerifyToken: "veerait_whatsapp_verify_2026",
     whatsappTemplates: {}
@@ -2256,6 +2276,65 @@ app.use(async (req, res, next) => {
     });
   });
 
+  async function findRegisteredCustomerOrDealer(
+    type: "email" | "mobile" | "whatsapp",
+    cleanedVal: string
+  ): Promise<any | null> {
+    if (isMysqlConfigured()) {
+      try {
+        const fromMysql = await findRegisteredUserInMysql(type, cleanedVal);
+        return fromMysql;
+      } catch (err) {
+        console.error("[MYSQL OTP CHECK] Failed querying users/b2b_resellers:", err);
+      }
+    }
+
+    const matchesPhone = (raw: string | undefined) => {
+      if (!raw) return false;
+      const pClean = String(raw).replace(/\D/g, "");
+      if (pClean.length >= 10 && cleanedVal.length >= 10) {
+        return pClean.slice(-10) === cleanedVal.slice(-10);
+      }
+      return pClean === cleanedVal;
+    };
+
+    const users = readUsers();
+    const matchedUser = users.find(u => {
+      if (type === "email") return u.email && u.email.toLowerCase() === cleanedVal;
+      return matchesPhone(u.phone);
+    });
+    if (matchedUser) return matchedUser;
+
+    // Also check registered B2B dealers in store_db.json
+    try {
+      const storeDb = readStoreDb();
+      const matchedDealer = (storeDb.resellers || []).find((r: any) => {
+        if (type === "email") return r.email && String(r.email).toLowerCase().trim() === cleanedVal;
+        return matchesPhone(r.phone);
+      });
+      if (matchedDealer) {
+        return {
+          id: matchedDealer.userId,
+          username: String(matchedDealer.email || "").split("@")[0],
+          name: matchedDealer.name || matchedDealer.businessName || "",
+          email: matchedDealer.email,
+          phone: matchedDealer.phone || "",
+          role: "b2b",
+          address: matchedDealer.businessAddress || "",
+          businessName: matchedDealer.businessName || "",
+          gstNumber: matchedDealer.gstin || "",
+          alternatePhone: "",
+          city: matchedDealer.city || "",
+          state: matchedDealer.state || "",
+          pinCode: matchedDealer.pincode || "",
+          cart: []
+        };
+      }
+    } catch {}
+
+    return null;
+  }
+
   app.post("/api/auth/customer/send-otp", rateLimiter(5 * 60 * 1000, 10, "Too many OTP dispatch requests. Please try again after 5 minutes."), async (req, res) => {
     const { type, value, purpose } = req.body;
 
@@ -2265,69 +2344,28 @@ app.use(async (req, res, next) => {
 
     const cleanedVal = type === "email" ? value.toLowerCase().trim() : value.replace(/\D/g, "");
 
-    let userExists = false;
-    let isAdmin = false;
-
-    if (isSupabaseConfigured && supabaseServer) {
-      try {
-        if (type === "mobile" || type === "whatsapp") {
-          const { data: profiles } = await supabaseServer
-            .from("profiles")
-            .select("id, email, phone_number, role");
-
-          if (profiles) {
-            const found = profiles.find((p: any) => {
-              if (!p.phone_number) return false;
-              const pClean = p.phone_number.replace(/\D/g, "");
-              const loginClean = cleanedVal;
-              if (pClean.length >= 10 && loginClean.length >= 10) {
-                return pClean.slice(-10) === loginClean.slice(-10);
-              }
-              return pClean === loginClean;
-            });
-            if (found) {
-              userExists = true;
-              if (found.role === "admin") isAdmin = true;
-            }
-          }
-        } else {
-          const { data: profile } = await supabaseServer
-            .from("profiles")
-            .select("role")
-            .eq("email", cleanedVal)
-            .maybeSingle();
-          if (profile) {
-            userExists = true;
-            if (profile.role === "admin") isAdmin = true;
-          }
-        }
-      } catch (err) {
-        console.error("[SUPABASE OTP CHECK] Error checking profile:", err);
-      }
-    } else {
-      const users = readUsers();
-      const u = users.find(u => {
-        if (type === "email") return u.email && u.email.toLowerCase() === cleanedVal;
-        if (!u.phone) return false;
-        const uClean = u.phone.replace(/\D/g, "");
-        const loginClean = cleanedVal;
-        if (uClean.length >= 10 && loginClean.length >= 10) {
-          return uClean.slice(-10) === loginClean.slice(-10);
-        }
-        return uClean === loginClean;
-      });
-      if (u) {
-        userExists = true;
-        if (u.role === "admin") isAdmin = true;
-      }
+    if (type !== "email" && cleanedVal.length < 10) {
+      return res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
     }
+
+    const foundAccount = await findRegisteredCustomerOrDealer(
+      type === "whatsapp" ? "whatsapp" : type === "mobile" ? "mobile" : "email",
+      cleanedVal
+    );
+    const userExists = Boolean(foundAccount);
+    const isAdmin = foundAccount?.role === "admin";
 
     if (isAdmin) {
       return res.status(403).json({ error: "Access denied. Admin profiles cannot use Customer OTP authentication. Please log in through the Admin Portal." });
     }
 
-    if (type !== "email" && cleanedVal.length < 10) {
-      return res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
+    // Strict Login Rule: Do NOT send OTP to unregistered customers/dealers on Login
+    const isSignupFlow = purpose === "signup";
+    if (!isSignupFlow && !userExists) {
+      return res.status(404).json({
+        notRegistered: true,
+        error: "Aap register nahi hain. Login OTP sirf registered customer/dealer ko hi bheja jata hai. Kripya pehle Sign Up karein."
+      });
     }
 
     const otp = crypto.randomInt(100000, 1000000).toString();
@@ -2605,39 +2643,16 @@ app.use(async (req, res, next) => {
       }
     }
 
-    const users = readUsers();
-    let userLocal = users.find(u => {
-      if (type === "email") return u.email && u.email.toLowerCase() === cleanedVal;
-      if (!u.phone) return false;
-      const uClean = u.phone.replace(/\D/g, "");
-      const loginClean = cleanedVal;
-      if (uClean.length >= 10 && loginClean.length >= 10) {
-        return uClean.slice(-10) === loginClean.slice(-10);
-      }
-      return uClean === loginClean;
-    });
+    const userLocal = await findRegisteredCustomerOrDealer(
+      type === "whatsapp" ? "whatsapp" : type === "mobile" ? "mobile" : "email",
+      cleanedVal
+    );
 
     if (!userLocal) {
-      const cleanPhone = type === "email" ? "" : cleanedVal;
-      userLocal = {
-        id: "usr-cust-" + (cleanPhone ? cleanPhone.slice(-10) : Date.now()),
-        username: type === "email" ? cleanedVal.split("@")[0] : `user_${cleanPhone.slice(-4)}`,
-        name: type === "email" ? cleanedVal.split("@")[0] : `Customer (+91 ${cleanPhone.slice(-10)})`,
-        email: type === "email" ? cleanedVal : `${cleanPhone.slice(-10)}@customer.veerait.com`,
-        phone: cleanPhone,
-        address: "",
-        businessName: "",
-        gstNumber: "",
-        pinCode: "",
-        city: "",
-        state: "",
-        alternatePhone: "",
-        passwordHash: hashPassword(crypto.randomBytes(8).toString("hex")),
-        cart: [],
-        role: "customer"
-      };
-      users.push(userLocal);
-      writeUsers(users);
+      return res.status(404).json({
+        notRegistered: true,
+        error: "Aap register nahi hain. Login OTP sirf registered customer/dealer ke liye hai. Kripya pehle Sign Up karein."
+      });
     }
 
     const role = userLocal.role || "customer";
@@ -2847,6 +2862,10 @@ app.use(async (req, res, next) => {
 
     users.push(newUser);
     writeUsers(users);
+
+    if (isMysqlConfigured()) {
+      await upsertUserInMysql(newUser);
+    }
 
     console.log(`[AUTH] Registered new user: ${username} (${email}) as ${role}`);
     
@@ -5705,7 +5724,7 @@ app.use(async (req, res, next) => {
 
   // 9.6 SAVE NOTIFICATION SETTINGS
   app.post("/api/notification/settings", authenticateJwt, requireAdmin, csrfProtection, async (req, res) => {
-    const { whatsappToken, whatsappBusinessId, phoneNumberId, smtpHost, smtpUser, smtpPassword, twoFactorApiKey, twoFactorTemplateName } = req.body;
+    const { whatsappToken, whatsappBusinessId, phoneNumberId, smtpHost, smtpUser, smtpPassword, twoFactorApiKey, twoFactorTemplateName, adminPhone, adminPhone2 } = req.body;
     
     try {
       const existing = await syncNotificationSettingsFromSupabase();
@@ -5719,7 +5738,9 @@ app.use(async (req, res, next) => {
         smtpUser: (smtpUser !== undefined && smtpUser !== "") ? smtpUser : existing.smtpUser,
         smtpPassword: (smtpPassword !== undefined && smtpPassword !== "") ? smtpPassword : existing.smtpPassword,
         twoFactorApiKey: (twoFactorApiKey !== undefined && twoFactorApiKey !== "") ? twoFactorApiKey : existing.twoFactorApiKey,
-        twoFactorTemplateName: (twoFactorTemplateName !== undefined && twoFactorTemplateName !== "") ? twoFactorTemplateName : existing.twoFactorTemplateName
+        twoFactorTemplateName: (twoFactorTemplateName !== undefined && twoFactorTemplateName !== "") ? twoFactorTemplateName : existing.twoFactorTemplateName,
+        adminPhone: adminPhone !== undefined ? String(adminPhone).trim() : (existing.adminPhone || ""),
+        adminPhone2: adminPhone2 !== undefined ? String(adminPhone2).trim() : (existing.adminPhone2 || "")
       };
 
       writeNotificationSettings(settings);
@@ -5754,6 +5775,7 @@ app.use(async (req, res, next) => {
         twoFactorApiKey: "",
         twoFactorTemplateName: "",
         adminPhone: "",
+        adminPhone2: "",
         whatsappLanguage: "en",
         whatsappTemplates: {}
       };
@@ -5834,6 +5856,7 @@ app.use(async (req, res, next) => {
           whatsappBusinessId: settings.whatsappBusinessId,
           phoneNumberId: settings.phoneNumberId,
           adminPhone: settings.adminPhone || "",
+          adminPhone2: settings.adminPhone2 || "",
           whatsappLanguage: settings.whatsappLanguage || "en",
           whatsappWebhookVerifyToken: settings.whatsappWebhookVerifyToken || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || "veerait_whatsapp_verify_2026",
         },
@@ -5847,7 +5870,7 @@ app.use(async (req, res, next) => {
   });
 
   app.post("/api/admin/whatsapp-settings/save", authenticateJwt, requireAdmin, csrfProtection, async (req, res) => {
-    const { whatsappToken, whatsappBusinessId, phoneNumberId, adminPhone, whatsappLanguage, whatsappWebhookVerifyToken, whatsappTemplates } = req.body;
+    const { whatsappToken, whatsappBusinessId, phoneNumberId, adminPhone, adminPhone2, whatsappLanguage, whatsappWebhookVerifyToken, whatsappTemplates } = req.body;
     
     try {
       const settings = await syncNotificationSettingsFromSupabase();
@@ -5862,7 +5885,10 @@ app.use(async (req, res, next) => {
         settings.phoneNumberId = phoneNumberId;
       }
       if (adminPhone !== undefined) {
-        settings.adminPhone = adminPhone;
+        settings.adminPhone = String(adminPhone).trim();
+      }
+      if (adminPhone2 !== undefined) {
+        settings.adminPhone2 = String(adminPhone2).trim();
       }
       if (whatsappLanguage !== undefined) {
         settings.whatsappLanguage = whatsappLanguage;
@@ -6218,16 +6244,46 @@ app.use(async (req, res, next) => {
             }
 
             for (const msg of messages) {
-              console.log(`[META-WHATSAPP-WEBHOOK] Inbound message from ${msg.from}:`, msg.text?.body || msg.type);
+              const inboundLabel =
+                msg.text?.body ||
+                msg.interactive?.list_reply?.title ||
+                msg.interactive?.button_reply?.title ||
+                `[${msg.type || "media"}]`;
+              console.log(`[META-WHATSAPP-WEBHOOK] Inbound message from ${msg.from}:`, inboundLabel);
               addWhatsAppLog({
                 eventType: "custom_admin_broadcast",
                 templateName: `inbound_${msg.type || "text"}`,
                 recipientPhone: msg.from || "unknown",
-                variables: [msg.text?.body || `[${msg.type || "media"}]`],
+                variables: [inboundLabel],
                 status: "success",
                 attempts: 1,
                 responsePayload: msg
               });
+
+              // Respond interactively via Dealer Menu Chatbot without blocking Meta's 200 ACK
+              if (msg.type === "text" || msg.type === "interactive") {
+                void (async () => {
+                  try {
+                    const notifSettings = await syncNotificationSettingsFromSupabase();
+                    const whatsappToken = cleanConfigValue(notifSettings.whatsappToken, process.env.WHATSAPP_API_TOKEN);
+                    const phoneNumberId = cleanConfigValue(notifSettings.phoneNumberId, process.env.WHATSAPP_PHONE_NUMBER_ID);
+                    if (!whatsappToken || !phoneNumberId) return;
+
+                    await handleInboundWhatsAppChatbotMessage(msg, {
+                      whatsappToken,
+                      phoneNumberId,
+                      adminPhone: notifSettings.adminPhone || "",
+                      storeUrl: "https://veerait.com",
+                      findRegisteredUser: (t, phone10) => findRegisteredCustomerOrDealer(t, phone10),
+                      loadStoreDb: () => loadUnifiedStoreDb(),
+                      loadDealerSettings: () => loadDealerSettingsUnified(),
+                      logOutbound: (entry) => addWhatsAppLog(entry)
+                    });
+                  } catch (botErr: any) {
+                    console.error("[WA-CHATBOT] Handler error:", botErr?.message || botErr);
+                  }
+                })();
+              }
             }
           }
         }
@@ -6885,16 +6941,26 @@ app.use(async (req, res, next) => {
 
       if (currentStock <= th) {
         const settings = readNotificationSettings();
-        const adminNum = settings.adminPhone || "9876543210";
-        await dispatchWhatsAppTemplate("low_stock_alerts", adminNum, {
-          productName: product.name,
-          currentStock,
-          threshold: th
-        });
+        const seen = new Set<string>();
+        const targets = [settings.adminPhone || "", settings.adminPhone2 || ""]
+          .map((n) => n.trim())
+          .filter((n) => {
+            const d = n.replace(/\D/g, "").slice(-10);
+            if (d.length < 10 || seen.has(d)) return false;
+            seen.add(d);
+            return true;
+          });
+        for (const adminNum of targets) {
+          await dispatchWhatsAppTemplate("low_stock_alerts", adminNum, {
+            productName: product.name,
+            currentStock,
+            threshold: th
+          });
+        }
         return res.json({
           success: true,
           lowStock: true,
-          message: `Product stock is low (${currentStock}). Low stock alert WhatsApp template successfully dispatched to Admin.`
+          message: `Product stock is low (${currentStock}). Low stock alert WhatsApp template dispatched to ${targets.length} admin number(s).`
         });
       }
 
@@ -7381,6 +7447,285 @@ app.use(async (req, res, next) => {
     } catch (err: any) {
       console.error("[STORE DB] Wallet request failed:", err);
       return res.status(500).json({ error: "Failed to submit wallet request." });
+    }
+  });
+
+  // Prepaid wallet instant UPI top-up via Razorpay (server-authoritative order creation)
+  app.post("/api/wallet/razorpay/order", authenticateJwt, rateLimiter(1 * 60 * 1000, 15, "Too many wallet top-up requests. Please try again in a minute."), async (req: any, res: any) => {
+    try {
+      const dealerSettings = await loadDealerSettingsUnified();
+      const rawAmount = Number(req.body?.amount);
+      const minTopup = Math.max(1, Number(dealerSettings.minWalletTopup || 1));
+
+      if (!Number.isFinite(rawAmount) || rawAmount < minTopup || rawAmount > 500000) {
+        return res.status(400).json({
+          error: `Please enter a valid amount between ₹${minTopup.toLocaleString("en-IN")} and ₹5,00,000.`
+        });
+      }
+
+      const amount = Math.round(rawAmount * 100) / 100;
+      const cashbackPct = getCashbackPercentForSettings(amount, dealerSettings);
+      const cashbackBonus = Math.round((amount * cashbackPct) / 100);
+
+      const userEmail = String(req.user?.email || "").toLowerCase().trim();
+      const userId = String(req.user?.id || req.user?.userId || userEmail || "");
+      const userName = String(req.user?.name || userEmail.split("@")[0] || "Customer");
+      const userPhone = String(req.user?.phone || "");
+
+      const settings = readPaymentSettings();
+      const keyId = settings.razorpayKeyId || process.env.RAZORPAY_KEY_ID || "";
+      const keySecret = settings.razorpayKeySecret || process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET || "";
+      const isPlaceholder =
+        !keyId ||
+        !keySecret ||
+        keyId.startsWith("YOUR_") ||
+        keySecret.startsWith("YOUR_") ||
+        keyId === "rzp_test_1DP5mmOlF5G5ag" ||
+        keySecret === "sX78jKLm910aBcDeFgHiJkLm";
+
+      const payments = await syncPaymentsFromSupabase();
+      const simOrderId = "sim_wallet_" + Math.random().toString(36).substring(2, 10);
+
+      const record: PaymentRecord = {
+        orderId: simOrderId,
+        amount,
+        currency: "INR",
+        status: "created",
+        signatureVerified: false,
+        attempts: 1,
+        customerEmail: userEmail,
+        customerName: userName,
+        customerPhone: userPhone,
+        cart: [],
+        subtotal: amount,
+        discount: 0,
+        purpose: "wallet_topup",
+        walletUserId: userId,
+        walletCashbackBonus: cashbackBonus,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      if (isPlaceholder) {
+        payments.push(record);
+        writePaymentsDb(payments);
+        await savePaymentsToSupabase(payments);
+        return res.json({
+          success: true,
+          simulation: true,
+          orderId: simOrderId,
+          amount,
+          currency: "INR",
+          keyId: "",
+          cashbackPct,
+          cashbackBonus,
+          upiId: settings.upiId || ""
+        });
+      }
+
+      const rzp = new Razorpay({ key_id: keyId, key_secret: keySecret });
+      const order = await rzp.orders.create({
+        amount: Math.round(amount * 100),
+        currency: "INR",
+        receipt: `wlt_${Date.now()}`,
+        payment_capture: true,
+        notes: {
+          purpose: "wallet_topup",
+          user_email: userEmail
+        }
+      });
+
+      record.orderId = order.id;
+      payments.push(record);
+      writePaymentsDb(payments);
+      await savePaymentsToSupabase(payments);
+
+      return res.json({
+        success: true,
+        simulation: false,
+        orderId: order.id,
+        amount,
+        amountPaise: order.amount,
+        currency: order.currency,
+        keyId,
+        cashbackPct,
+        cashbackBonus,
+        upiId: settings.upiId || ""
+      });
+    } catch (err: any) {
+      console.error("[WALLET TOPUP] Order creation failed:", err);
+      return res.status(500).json({ error: err?.error?.description || err?.message || "Failed to initiate UPI wallet top-up." });
+    }
+  });
+
+  // Prepaid wallet instant UPI verification & automatic balance credit
+  app.post("/api/wallet/razorpay/verify", authenticateJwt, rateLimiter(1 * 60 * 1000, 20, "Too many verification attempts."), async (req: any, res: any) => {
+    try {
+      const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
+      const orderId = String(razorpay_order_id || "").trim();
+      const paymentId = String(razorpay_payment_id || "").trim();
+      const signature = String(razorpay_signature || "").trim();
+
+      if (!orderId || !paymentId) {
+        return res.status(400).json({ error: "Missing payment order or payment ID." });
+      }
+
+      const payments = await syncPaymentsFromSupabase();
+      const paymentIndex = payments.findIndex((p) => p.orderId === orderId && p.purpose === "wallet_topup");
+      if (paymentIndex === -1) {
+        return res.status(404).json({ error: "Pending wallet top-up transaction not found." });
+      }
+
+      const payment = payments[paymentIndex];
+      const callerEmail = String(req.user?.email || "").toLowerCase().trim();
+      const callerId = String(req.user?.id || req.user?.userId || "");
+      const ownerMatches =
+        (callerEmail && payment.customerEmail.toLowerCase().trim() === callerEmail) ||
+        (callerId && payment.walletUserId === callerId);
+
+      if (!ownerMatches) {
+        return res.status(403).json({ error: "You are not authorized to verify this wallet top-up." });
+      }
+
+      const isSimulatedOrder = orderId.startsWith("sim_wallet_");
+      if (isSimulatedOrder) {
+        if (signature !== "simulated_wallet_verification_token") {
+          return res.status(400).json({ error: "Invalid simulated verification token." });
+        }
+      } else {
+        const settings = readPaymentSettings();
+        const keySecret = settings.razorpayKeySecret || process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET || "";
+        if (!keySecret) {
+          return res.status(400).json({ error: "Razorpay credentials are not configured on the server." });
+        }
+        const hmac = crypto.createHmac("sha256", keySecret);
+        hmac.update(`${orderId}|${paymentId}`);
+        const expected = hmac.digest("hex");
+        if (!signature || !timingSafeCompare(expected, signature)) {
+          payment.status = "failed";
+          payment.errorMessage = "Signature verification failed.";
+          payment.updatedAt = new Date().toISOString();
+          writePaymentsDb(payments);
+          await savePaymentsToSupabase(payments);
+          return res.status(400).json({ error: "Payment signature verification failed." });
+        }
+      }
+
+      payment.status = "paid";
+      payment.paymentId = paymentId;
+      payment.signatureVerified = true;
+      payment.updatedAt = new Date().toISOString();
+      writePaymentsDb(payments);
+      await savePaymentsToSupabase(payments);
+
+      const { db } = await loadUnifiedStoreDb();
+      const txId = `wallet_rzp_${orderId}`;
+      const existingTx = db.walletTransactions.find((t: any) => t.id === txId);
+
+      let resellerIdx = db.resellers.findIndex(
+        (r: any) =>
+          (payment.customerEmail && String(r.email || "").toLowerCase().trim() === payment.customerEmail.toLowerCase().trim()) ||
+          (payment.walletUserId && r.userId === payment.walletUserId)
+      );
+
+      const amount = Math.round(Number(payment.amount || 0) * 100) / 100;
+      const cashbackBonus = Math.max(0, Math.round(Number(payment.walletCashbackBonus || 0) * 100) / 100);
+      const totalCredit = Math.round((amount + cashbackBonus) * 100) / 100;
+
+      if (existingTx) {
+        const existingReseller = resellerIdx >= 0 ? db.resellers[resellerIdx] : null;
+        return res.json({
+          ok: true,
+          alreadyCredited: true,
+          simulation: isSimulatedOrder,
+          walletBalance: Number(existingReseller?.walletBalance || 0),
+          addedAmount: amount,
+          cashbackBonus,
+          totalCredit,
+          reseller: existingReseller,
+          transaction: existingTx
+        });
+      }
+
+      let targetReseller: any;
+      if (resellerIdx >= 0) {
+        const current = db.resellers[resellerIdx];
+        const nextBalance = Math.round((Number(current.walletBalance || 0) + totalCredit) * 100) / 100;
+        targetReseller = {
+          ...current,
+          walletBalance: nextBalance
+        };
+        db.resellers[resellerIdx] = targetReseller;
+      } else {
+        const refSuffix = (payment.customerName || "USER").replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 4) || "USER";
+        const refCode = `${refSuffix}${Math.floor(1000 + Math.random() * 9000)}`;
+        targetReseller = {
+          userId: payment.walletUserId || payment.customerEmail || `usr_${Date.now()}`,
+          email: payment.customerEmail,
+          name: payment.customerName || "Customer",
+          phone: payment.customerPhone || "",
+          referralCode: refCode,
+          commissionRate: 5,
+          walletBalance: totalCredit,
+          lifetimeEarnings: 0,
+          status: "active",
+          joinedAt: new Date().toISOString()
+        };
+        db.resellers.unshift(targetReseller);
+      }
+
+      const topupTx = {
+        id: txId,
+        resellerId: targetReseller.userId,
+        type: "topup",
+        amount,
+        cashbackBonus,
+        paymentRef: paymentId,
+        status: "completed",
+        description: `Prepaid Wallet Top-Up via UPI (Razorpay ${paymentId})${cashbackBonus > 0 ? ` + ₹${cashbackBonus} cashback` : ""}`,
+        createdAt: new Date().toISOString()
+      };
+      db.walletTransactions.unshift(topupTx);
+
+      let cashbackTx: any = null;
+      if (cashbackBonus > 0) {
+        cashbackTx = {
+          id: `wallet_cb_${orderId}`,
+          resellerId: targetReseller.userId,
+          type: "cashback",
+          amount: cashbackBonus,
+          status: "completed",
+          paymentRef: paymentId,
+          description: `Prepaid top-up cashback bonus on ₹${amount.toLocaleString("en-IN")} deposit`,
+          createdAt: new Date().toISOString()
+        };
+        db.walletTransactions.unshift(cashbackTx);
+      }
+
+      writeStoreDb(db);
+
+      if (isMysqlConfigured()) {
+        await upsertResellerInMysql(targetReseller);
+        await insertWalletTransactionInMysql(topupTx);
+        if (cashbackTx) {
+          await insertWalletTransactionInMysql(cashbackTx);
+        }
+      }
+
+      return res.json({
+        ok: true,
+        simulation: isSimulatedOrder,
+        walletBalance: targetReseller.walletBalance,
+        addedAmount: amount,
+        cashbackBonus,
+        totalCredit,
+        reseller: targetReseller,
+        transaction: topupTx,
+        cashbackTransaction: cashbackTx
+      });
+    } catch (err: any) {
+      console.error("[WALLET TOPUP] Verification failed:", err);
+      return res.status(500).json({ error: err?.message || "Failed to verify wallet top-up." });
     }
   });
 

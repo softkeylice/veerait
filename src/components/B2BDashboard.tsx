@@ -8,6 +8,7 @@ import {
 import { Product, Order, B2BReseller, WalletTransaction, DealerSettings } from '../types';
 import { DEFAULT_DEALER_SETTINGS, formatCashbackSummary, getMaxCashbackPercent } from '../utils/dealerSettings';
 import { BRAND_CATEGORIES } from './CategoryGrid';
+import MyOrdersView from './MyOrdersView';
 import * as XLSX from 'xlsx';
 
 interface B2BDashboardProps {
@@ -574,63 +575,25 @@ export default function B2BDashboard({
           </div>
         )}
 
-        {/* 3. B2B ORDERS */}
+        {/* 3. B2B ORDERS (Screenshot-Matched My Orders & Order Information View) */}
         {activeSection === 'orders' && (
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-hidden">
-            <div className="p-5 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-black text-slate-900">B2B Orders &amp; Invoices</h2>
-                <p className="text-xs text-slate-500 mt-0.5">Aapke direct dealer orders aur referral code se hue sabhi orders.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCurrentScreen('dashboard')}
-                className="text-xs font-bold text-blue-600 hover:text-blue-700 cursor-pointer"
-              >
-                Print GST Invoices in My Account →
-              </button>
-            </div>
-            {myOrders.length === 0 ? (
-              <div className="p-10 text-center text-xs text-slate-400">
-                {user ? 'Abhi koi B2B order nahi hai. Rate sheet se wholesale order start karein.' : 'Apne B2B orders dekhne ke liye Dealer account se login karein.'}
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                      <th className="px-4 py-3">Order ID</th>
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Customer</th>
-                      <th className="px-4 py-3 text-right">Amount</th>
-                      <th className="px-4 py-3 text-center">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {myOrders.map(o => (
-                      <tr key={o.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 font-mono font-bold text-slate-900">{o.id}</td>
-                        <td className="px-4 py-3 text-slate-600">{new Date(o.createdAt).toLocaleDateString()}</td>
-                        <td className="px-4 py-3 text-slate-700">{o.customerName || o.customerEmail}</td>
-                        <td className="px-4 py-3 text-right font-mono font-black text-slate-900">₹{Number(o.total || 0).toLocaleString('en-IN')}</td>
-                        <td className="px-4 py-3 text-center">
-                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
-                            o.paymentStatus === 'paid'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : o.paymentStatus === 'pending'
-                              ? 'bg-amber-100 text-amber-700'
-                              : 'bg-red-100 text-red-700'
-                          }`}>
-                            {o.paymentStatus}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+          <MyOrdersView
+            orders={myOrders}
+            user={user}
+            addNotification={addNotification}
+            title="My Orders"
+            subtitle="Track B2B orders, download invoices, export Excel, and manage reorders."
+            onDownloadInvoice={() => {
+              setCurrentScreen('dashboard');
+              addNotification('Invoice Ready', 'My Account → My Orders se GST invoice print/download karein.', 'info');
+            }}
+            onBrowseStore={() => setActiveSection('rates')}
+            onBuyAgain={(order) => {
+              order.items.forEach((it) => {
+                if (it.product) onAddToCart(it.product, it.quantity || 1);
+              });
+            }}
+          />
         )}
 
         {/* 4. WALLET & CASHBACK LEDGER */}

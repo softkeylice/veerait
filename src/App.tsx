@@ -23,6 +23,7 @@ const AdminAuthModal = lazy(() => import('./components/AdminAuthModal'));
 const B2bSignup = lazy(() => import('./components/B2bSignup'));
 const B2BDashboard = lazy(() => import('./components/B2BDashboard'));
 const PrepaidWalletModal = lazy(() => import('./components/PrepaidWalletModal'));
+const PrepaidCardStatement = lazy(() => import('./components/PrepaidCardStatement'));
 
 function ToastItem({ notif, onClose }: { notif: AppNotification; onClose: () => void; key?: string }) {
   useEffect(() => {
@@ -67,7 +68,7 @@ function parseStateFromUrl(productList: Product[] = []) {
     const rawHash = window.location.hash.toLowerCase().replace(/^#+/, '');
     const params = new URLSearchParams(window.location.search);
     
-    let screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund' = 'store';
+    let screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund' = 'store';
     let category: 'all' | 'software' = 'all';
     let subcategory: string | null = null;
     let selectedProduct: Product | null = null;
@@ -164,6 +165,16 @@ function parseStateFromUrl(productList: Product[] = []) {
       pageParam === 'tracking' || pageParam === 'track' ||
       params.has('tracking');
 
+    // Prepaid Card Statement detection
+    const isPrepaidWallet =
+      rawPath === 'prepaid-wallet-transactions' ||
+      rawPath === 'prepaid-wallet' ||
+      rawPath === 'wallet-statement' ||
+      rawHash === 'prepaid-wallet-transactions' ||
+      rawHash === 'prepaid-wallet' ||
+      pageParam === 'prepaid-wallet-transactions' ||
+      pageParam === 'prepaid-wallet';
+
     // Dashboard detection
     const isDashboard = rawPath === 'dashboard' || rawHash === 'dashboard' || pageParam === 'dashboard' || params.has('dashboard');
 
@@ -173,6 +184,7 @@ function parseStateFromUrl(productList: Product[] = []) {
     else if (isShipping) screen = 'shipping';
     else if (isAbout) screen = 'about';
     else if (isContact) screen = 'contact';
+    else if (isPrepaidWallet) screen = 'prepaid-wallet';
     else if (isB2BDashboard) screen = 'b2b-dashboard';
     else if (isB2B) screen = 'b2b-signup';
     else if (isTracking) screen = 'tracking';
@@ -213,7 +225,7 @@ function parseStateFromUrl(productList: Product[] = []) {
 export default function App() {
   const initialParsed = parseStateFromUrl(INITIAL_PRODUCTS);
 
-  const [currentScreen, setCurrentScreen] = useState<'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund'>(() => {
+  const [currentScreen, setCurrentScreen] = useState<'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund'>(() => {
     return initialParsed.screen;
   });
   const [user, setUserState] = useState<{ email: string; name: string; phone?: string; id?: string; address?: string; role?: string; gstNo?: string; company?: string; alternateMobile?: string; city?: string; state?: string; pin?: string } | null>(() => {
@@ -338,49 +350,8 @@ export default function App() {
     return initialParsed.selectedProduct;
   });
 
-  // Core database states (Dual mode: local cache fallback vs Live Supabase)
-  const [products, setProductsState] = useState<Product[]>(() => {
-    const savedVer = localStorage.getItem('vc_catalog_version');
-    if (savedVer !== CATALOG_VERSION) {
-      localStorage.setItem('vc_catalog_version', CATALOG_VERSION);
-      localStorage.setItem('supabase_products', JSON.stringify(INITIAL_PRODUCTS));
-      return INITIAL_PRODUCTS;
-    }
-    const saved = localStorage.getItem('supabase_products');
-    if (saved) {
-      try {
-        const rawParsed = JSON.parse(saved);
-        const parsed = (Array.isArray(rawParsed) ? rawParsed : []).filter(
-          (item: any) => item && item.category === 'software' && typeof item.id === 'string' && item.id.startsWith('vc-')
-        );
-        const byId = new Map(parsed.map(item => [item.id, item]));
-        const merged: Product[] = INITIAL_PRODUCTS.map(p => {
-          const existing = byId.get(p.id);
-          if (!existing) return p;
-          return {
-            ...p,
-            price: typeof existing.price === 'number' && existing.price > 0 ? existing.price : p.price,
-            originalPrice: typeof existing.originalPrice === 'number' && existing.originalPrice > 0 ? existing.originalPrice : p.originalPrice,
-            stock: typeof existing.stock === 'number' ? existing.stock : p.stock,
-            featured: existing.featured ?? p.featured,
-            bulkTiers: (Array.isArray(existing.bulkTiers) && existing.bulkTiers.length > 0) ? existing.bulkTiers : p.bulkTiers,
-            b2bOnly: existing.b2bOnly ?? p.b2bOnly
-          };
-        });
-        // Preserve any Admin-created custom vc- software products
-        for (const extra of parsed) {
-          if (!INITIAL_PRODUCTS.some(p => p.id === extra.id)) {
-            merged.push(extra);
-          }
-        }
-        localStorage.setItem('supabase_products', JSON.stringify(merged));
-        return merged;
-      } catch (e) {
-        return INITIAL_PRODUCTS;
-      }
-    }
-    return INITIAL_PRODUCTS;
-  });
+  // Core database states (Server/MySQL is the sole source of truth — no localStorage persistence)
+  const [products, setProductsState] = useState<Product[]>(INITIAL_PRODUCTS);
 
   // Ensure currently opened selectedProduct stays synchronized with products array price updates
   useEffect(() => {
@@ -392,16 +363,7 @@ export default function App() {
     }
   }, [products]);
 
-  const [coupons, setCouponsState] = useState<Coupon[]>(() => {
-    try {
-      const saved = localStorage.getItem('supabase_coupons');
-      if (!saved) return INITIAL_COUPONS;
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed : INITIAL_COUPONS;
-    } catch {
-      return INITIAL_COUPONS;
-    }
-  });
+  const [coupons, setCouponsState] = useState<Coupon[]>(INITIAL_COUPONS);
 
   // History & Back/Forward Navigation tracking
   const isPopStateRef = React.useRef(false);
@@ -516,6 +478,7 @@ export default function App() {
       else if (currentScreen === 'refund') pageVal = 'refund_policy';
       else if (currentScreen === 'privacy') pageVal = 'privacy_policy';
       else if (currentScreen === 'shipping') pageVal = 'shipping_policy';
+      else if (currentScreen === 'prepaid-wallet') pageVal = 'prepaid-wallet-transactions';
       searchParams.set('page', pageVal);
       newHash = `#${pageVal}`;
     } else {
@@ -575,114 +538,14 @@ export default function App() {
     };
   }, [products]);
 
-  const [banners, setBannersState] = useState<PromoBanner[]>(() => {
-    try {
-      const saved = localStorage.getItem('supabase_banners');
-      if (!saved) return INITIAL_BANNERS;
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed : INITIAL_BANNERS;
-    } catch {
-      return INITIAL_BANNERS;
-    }
-  });
-
-  const [licenseKeys, setLicenseKeysState] = useState<LicenseKey[]>(() => {
-    try {
-      const saved = localStorage.getItem('supabase_license_keys');
-      if (!saved) return INITIAL_LICENSE_KEYS;
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed : INITIAL_LICENSE_KEYS;
-    } catch {
-      return INITIAL_LICENSE_KEYS;
-    }
-  });
-
-  const [licenseHistory, setLicenseHistoryState] = useState<LicenseHistoryEntry[]>(() => {
-    try {
-      const saved = localStorage.getItem('supabase_license_history');
-      if (!saved) return [];
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [orders, setOrdersState] = useState<Order[]>(() => {
-    try {
-      const saved = localStorage.getItem('supabase_orders');
-      if (!saved) return [];
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed)
-        ? parsed.filter((o: any) => !isDummyOrTestOrder(o) && o.paymentStatus !== 'failed' && o.paymentStatus !== 'created')
-        : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [categories, setCategoriesState] = useState<Category[]>(() => {
-    const deprecatedSlugs = new Set(['operating-systems', 'office-productivity', 'security-antivirus', 'super-saver-combos']);
-    const saved = localStorage.getItem('supabase_categories');
-    if (saved) {
-      try {
-        const parsed = (JSON.parse(saved) as Category[]).filter(
-          c => c.type !== 'hardware' && !deprecatedSlugs.has(c.slug)
-        );
-        const bySlug = new Map(parsed.map(c => [c.slug, c]));
-        const merged: Category[] = INITIAL_CATEGORIES.map(c => {
-          const existing = bySlug.get(c.slug);
-          return existing ? { ...c, itemCount: existing.itemCount, totalStock: existing.totalStock } : c;
-        });
-        for (const extra of parsed) {
-          if (!INITIAL_CATEGORIES.some(c => c.slug === extra.slug)) {
-            merged.push(extra);
-          }
-        }
-        localStorage.setItem('supabase_categories', JSON.stringify(merged));
-        return merged;
-      } catch {
-        return INITIAL_CATEGORIES;
-      }
-    }
-    return INITIAL_CATEGORIES;
-  });
-
-  const [resellers, setResellersState] = useState<B2BReseller[]>(() => {
-    const demoIds = new Set(['reseller-ravi', 'reseller-amit', 'reseller-anushka']);
-    const saved = localStorage.getItem('supabase_b2b_resellers');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return Array.isArray(parsed) ? parsed.filter((r: any) => !demoIds.has(r.userId)) : [];
-      } catch (e) {
-        return [];
-      }
-    }
-    return [];
-  });
-
-  const [walletTransactions, setWalletTransactionsState] = useState<WalletTransaction[]>(() => {
-    const demoTxIds = new Set(['tx-1', 'tx-2', 'tx-3', 'tx-4']);
-    const saved = localStorage.getItem('supabase_b2b_transactions');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return Array.isArray(parsed) ? parsed.filter((tx: any) => !demoTxIds.has(tx.id)) : [];
-      } catch (e) {
-        return [];
-      }
-    }
-    return [];
-  });
-
-  const [dealerSettings, setDealerSettings] = useState<DealerSettings>(() => {
-    try {
-      const cached = localStorage.getItem('veerait_dealer_settings');
-      if (cached) return sanitizeDealerSettings(JSON.parse(cached));
-    } catch {}
-    return DEFAULT_DEALER_SETTINGS;
-  });
+  const [banners, setBannersState] = useState<PromoBanner[]>(INITIAL_BANNERS);
+  const [licenseKeys, setLicenseKeysState] = useState<LicenseKey[]>(INITIAL_LICENSE_KEYS);
+  const [licenseHistory, setLicenseHistoryState] = useState<LicenseHistoryEntry[]>([]);
+  const [orders, setOrdersState] = useState<Order[]>([]);
+  const [categories, setCategoriesState] = useState<Category[]>(INITIAL_CATEGORIES);
+  const [resellers, setResellersState] = useState<B2BReseller[]>([]);
+  const [walletTransactions, setWalletTransactionsState] = useState<WalletTransaction[]>([]);
+  const [dealerSettings, setDealerSettings] = useState<DealerSettings>(DEFAULT_DEALER_SETTINGS);
 
   useEffect(() => {
     let cancelled = false;
@@ -690,9 +553,7 @@ export default function App() {
       .then(res => (res.ok ? res.json() : null))
       .then(data => {
         if (!cancelled && data?.settings) {
-          const clean = sanitizeDealerSettings(data.settings);
-          setDealerSettings(clean);
-          try { localStorage.setItem('veerait_dealer_settings', JSON.stringify(clean)); } catch {}
+          setDealerSettings(sanitizeDealerSettings(data.settings));
         }
       })
       .catch(() => {});
@@ -700,15 +561,12 @@ export default function App() {
   }, []);
 
   const handleDealerSettingsUpdated = (next: DealerSettings) => {
-    const clean = sanitizeDealerSettings(next);
-    setDealerSettings(clean);
-    try { localStorage.setItem('veerait_dealer_settings', JSON.stringify(clean)); } catch {}
+    setDealerSettings(sanitizeDealerSettings(next));
   };
 
   const setResellers = (value: B2BReseller[] | ((prev: B2BReseller[]) => B2BReseller[])) => {
     setResellersState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
-      localStorage.setItem('supabase_b2b_resellers', JSON.stringify(next));
 
       // Sync with Supabase if configured
       if (isSupabaseConfigured) {
@@ -750,7 +608,6 @@ export default function App() {
   const setWalletTransactions = (value: WalletTransaction[] | ((prev: WalletTransaction[]) => WalletTransaction[])) => {
     setWalletTransactionsState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
-      localStorage.setItem('supabase_b2b_transactions', JSON.stringify(next));
 
       // Sync with Supabase if configured
       if (isSupabaseConfigured) {
@@ -803,7 +660,6 @@ export default function App() {
   const setProducts: React.Dispatch<React.SetStateAction<Product[]>> = (value) => {
     setProductsState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
-      localStorage.setItem('supabase_products', JSON.stringify(next));
       if (isSupabaseConfigured && supabase) {
         const nextIds = new Set(next.map(p => p.id));
         prev.filter(p => !nextIds.has(p.id)).forEach(async p => {
@@ -850,7 +706,6 @@ export default function App() {
   const setCoupons: React.Dispatch<React.SetStateAction<Coupon[]>> = (value) => {
     setCouponsState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
-      localStorage.setItem('supabase_coupons', JSON.stringify(next));
       if (isSupabaseConfigured && supabase) {
         const nextCodes = new Set(next.map(c => c.code));
         prev.filter(c => !nextCodes.has(c.code)).forEach(async c => {
@@ -881,7 +736,6 @@ export default function App() {
   const setBanners: React.Dispatch<React.SetStateAction<PromoBanner[]>> = (value) => {
     setBannersState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
-      localStorage.setItem('supabase_banners', JSON.stringify(next));
       if (isSupabaseConfigured && supabase) {
         const nextIds = new Set(next.map(b => b.id));
         prev.filter(b => !nextIds.has(b.id)).forEach(async b => {
@@ -917,7 +771,6 @@ export default function App() {
   const setLicenseKeys: React.Dispatch<React.SetStateAction<LicenseKey[]>> = (value) => {
     setLicenseKeysState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
-      localStorage.setItem('supabase_license_keys', JSON.stringify(next));
       if (isSupabaseConfigured && supabase) {
         const nextIds = new Set(next.map(k => k.id));
         prev.filter(k => !nextIds.has(k.id)).forEach(async k => {
@@ -963,17 +816,13 @@ export default function App() {
       if (keysToAdd.length > 0) {
         setLicenseKeysState(prev => {
           const existingIds = new Set(prev.map(k => k.id));
-          const merged = [...prev, ...keysToAdd.filter(k => !existingIds.has(k.id))];
-          localStorage.setItem('supabase_license_keys', JSON.stringify(merged));
-          return merged;
+          return [...prev, ...keysToAdd.filter(k => !existingIds.has(k.id))];
         });
       }
       if (historyToAdd.length > 0) {
         setLicenseHistoryState(prev => {
           const existingIds = new Set(prev.map(h => h.id));
-          const merged = [...historyToAdd.filter(h => !existingIds.has(h.id)), ...prev];
-          localStorage.setItem('supabase_license_history', JSON.stringify(merged));
-          return merged;
+          return [...historyToAdd.filter(h => !existingIds.has(h.id)), ...prev];
         });
       }
     };
@@ -1097,7 +946,6 @@ export default function App() {
   const setLicenseHistory: React.Dispatch<React.SetStateAction<LicenseHistoryEntry[]>> = (value) => {
     setLicenseHistoryState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
-      localStorage.setItem('supabase_license_history', JSON.stringify(next));
       if (isSupabaseConfigured && supabase) {
         const nextIds = new Set(next.map(h => h.id));
         prev.filter(h => !nextIds.has(h.id)).forEach(async h => {
@@ -1125,13 +973,11 @@ export default function App() {
 
   const replaceOrdersFromServer = (serverOrders: Order[]) => {
     setOrdersState(serverOrders);
-    localStorage.setItem('supabase_orders', JSON.stringify(serverOrders));
   };
 
   const setOrders: React.Dispatch<React.SetStateAction<Order[]>> = (value) => {
     setOrdersState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
-      localStorage.setItem('supabase_orders', JSON.stringify(next));
       if (isSupabaseConfigured && supabase) {
         const nextIds = new Set(next.map(o => o.id));
         prev.filter(o => !nextIds.has(o.id)).forEach(async o => {
@@ -1183,7 +1029,6 @@ export default function App() {
   const setCategories: React.Dispatch<React.SetStateAction<Category[]>> = (value) => {
     setCategoriesState(prev => {
       const next = typeof value === 'function' ? value(prev) : value;
-      localStorage.setItem('supabase_categories', JSON.stringify(next));
       if (isSupabaseConfigured && supabase) {
         const nextIds = new Set(next.map(c => c.id));
         
@@ -1334,12 +1179,10 @@ export default function App() {
           if (mergedCount > 0) {
             console.log(`[SUPABASE] Merged ${mergedCount} new INITIAL_PRODUCTS into Supabase list.`);
           }
-          localStorage.setItem('supabase_products', JSON.stringify(merged));
           setProductsState(merged);
         } else {
           // No products in DB, seed everything
           setProductsState(INITIAL_PRODUCTS);
-          localStorage.setItem('supabase_products', JSON.stringify(INITIAL_PRODUCTS));
           for (const p of INITIAL_PRODUCTS) {
             await supabase.from('products').upsert({
               id: p.id,
@@ -1461,7 +1304,6 @@ export default function App() {
           }
         }
         setCategoriesState(mergedCats);
-        localStorage.setItem('supabase_categories', JSON.stringify(mergedCats));
       } catch (err) {
         console.warn('[SUPABASE] Failed to load categories:', err);
       }
@@ -1487,7 +1329,6 @@ export default function App() {
             };
           });
           setLicenseKeysState(mappedKeys);
-          localStorage.setItem('supabase_license_keys', JSON.stringify(mappedKeys));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load license keys:', err);
@@ -1509,7 +1350,6 @@ export default function App() {
             timestamp: h.created_at || new Date().toISOString()
           }));
           setLicenseHistoryState(mappedHistory);
-          localStorage.setItem('supabase_license_history', JSON.stringify(mappedHistory));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load license key history:', err);
@@ -1558,7 +1398,6 @@ export default function App() {
             };
           }).filter(o => !isDummyOrTestOrder(o) && o.paymentStatus !== 'failed' && o.paymentStatus !== 'created');
           setOrdersState(mappedOrders);
-          localStorage.setItem('supabase_orders', JSON.stringify(mappedOrders));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load orders:', err);
@@ -1591,7 +1430,6 @@ export default function App() {
               autoVerifiedDetails: r.auto_verified_details || undefined
             }));
           setResellersState(mappedResellers);
-          localStorage.setItem('supabase_b2b_resellers', JSON.stringify(mappedResellers));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load B2B resellers:', err);
@@ -1617,7 +1455,6 @@ export default function App() {
               createdAt: tx.created_at
             }));
           setWalletTransactionsState(mappedTx);
-          localStorage.setItem('supabase_b2b_transactions', JSON.stringify(mappedTx));
         }
       } catch (err) {
         console.warn('[SUPABASE] Failed to load wallet transactions:', err);
@@ -1684,28 +1521,22 @@ export default function App() {
         const hasAuthoritativeState = isMysqlLive || Boolean(data.updatedAt);
         if (Array.isArray(data.orders) && (data.orders.length > 0 || hasAuthoritativeState)) {
           setOrdersState(data.orders);
-          localStorage.setItem('supabase_orders', JSON.stringify(data.orders));
         }
         if (Array.isArray(data.resellers) && (data.resellers.length > 0 || hasAuthoritativeState)) {
           setResellersState(data.resellers);
-          localStorage.setItem('supabase_b2b_resellers', JSON.stringify(data.resellers));
         }
         if (Array.isArray(data.walletTransactions) && (data.walletTransactions.length > 0 || hasAuthoritativeState)) {
           setWalletTransactionsState(data.walletTransactions);
-          localStorage.setItem('supabase_b2b_transactions', JSON.stringify(data.walletTransactions));
         }
         if (user?.role === 'admin') {
           if (Array.isArray(data.coupons) && (data.coupons.length > 0 || hasAuthoritativeState)) {
             setCouponsState(data.coupons);
-            localStorage.setItem('supabase_coupons', JSON.stringify(data.coupons));
           }
           if (Array.isArray(data.licenseKeys) && (data.licenseKeys.length > 0 || hasAuthoritativeState)) {
             setLicenseKeysState(data.licenseKeys);
-            localStorage.setItem('supabase_license_keys', JSON.stringify(data.licenseKeys));
           }
           if (Array.isArray(data.licenseHistory) && (data.licenseHistory.length > 0 || hasAuthoritativeState)) {
             setLicenseHistoryState(data.licenseHistory);
-            localStorage.setItem('supabase_license_history', JSON.stringify(data.licenseHistory));
           }
           serverReadyRef.current = true;
         }
@@ -1971,33 +1802,9 @@ export default function App() {
         const threshold = parseInt(localStorage.getItem(`threshold_${item.product.id}`) || '5');
 
         if (remainingCount < threshold) {
-          const alertMessage = `⚠️ Veera Computers Alert: Low stock alert for "${item.product.name}". Only ${remainingCount} keys left in the server key pool (Threshold: ${threshold}). Please replenish the pool immediately.`;
-          
-          // Save alert to alert logs in localStorage
-          const savedAlertsStr = localStorage.getItem('supabase_whatsapp_alerts') || '[]';
-          const savedAlerts = JSON.parse(savedAlertsStr);
-          const newAlert = {
-            id: `wa-${Date.now()}-${Math.random().toString(36).substring(2,6)}`,
-            productName: item.product.name,
-            remainingCount,
-            threshold,
-            message: alertMessage,
-            timestamp: new Date().toISOString(),
-            status: 'delivered'
-          };
-          localStorage.setItem('supabase_whatsapp_alerts', JSON.stringify([newAlert, ...savedAlerts]));
-
-          // Save simulated log line
-          const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-          const newLogLine = `[${timeStr}] WhatsApp Alert API: Remaining keys for "${item.product.name}" (${remainingCount}) is under threshold (${threshold}). Message dispatched to Admin WhatsApp: "${alertMessage}"`;
-          const savedLogsStr = localStorage.getItem('supabase_simulated_notify_logs') || '[]';
-          const savedLogs = JSON.parse(savedLogsStr);
-          localStorage.setItem('supabase_simulated_notify_logs', JSON.stringify([newLogLine, ...savedLogs]));
-
-          // Trigger a system-wide app notification
           addNotification(
-            'WhatsApp Alert Sent',
-            `Low stock alert for "${item.product.name}" (${remainingCount} remaining). WhatsApp dispatched to Admin.`,
+            'Low Stock Alert',
+            `Low stock alert for "${item.product.name}" (${remainingCount} keys remaining, threshold ${threshold}).`,
             'error'
           );
         }
@@ -2178,7 +1985,7 @@ export default function App() {
 
       {/* Screen Router */}
       <div className="flex-1" id="screen-renderer">
-        {(currentScreen !== 'dashboard' && currentScreen !== 'admin' && currentScreen !== 'b2b-signup' && currentScreen !== 'b2b-dashboard') && (
+        {(currentScreen !== 'dashboard' && currentScreen !== 'admin' && currentScreen !== 'b2b-signup' && currentScreen !== 'b2b-dashboard' && currentScreen !== 'prepaid-wallet') && (
           <CustomerWebsite
             products={products}
             coupons={coupons}
@@ -2243,6 +2050,24 @@ export default function App() {
               }}
               onOpenLogin={() => handleSetIsAuthOpen(true, false)}
               dealerSettings={dealerSettings}
+            />
+          </Suspense>
+        )}
+
+        {currentScreen === 'prepaid-wallet' && (
+          <Suspense fallback={<div className="py-20 text-center text-sm text-slate-500">Loading Prepaid Card Statement...</div>}>
+            <PrepaidCardStatement
+              user={user}
+              activeReseller={activeUserReseller}
+              walletTransactions={walletTransactions}
+              onOpenAddMoney={() => {
+                if (!user) {
+                  handleSetIsAuthOpen(true, false);
+                } else {
+                  setIsWalletTopupOpen(true);
+                }
+              }}
+              onOpenLogin={() => handleSetIsAuthOpen(true, false)}
             />
           </Suspense>
         )}
@@ -2415,6 +2240,29 @@ export default function App() {
             addNotification={addNotification}
             onOpenB2BSignup={() => setCurrentScreen('b2b-signup')}
             dealerSettings={dealerSettings}
+            onWalletBalanceUpdated={(updatedReseller, newTxs) => {
+              setResellers((prev) => {
+                const idx = prev.findIndex(
+                  (r) =>
+                    r.userId === updatedReseller.userId ||
+                    (updatedReseller.email &&
+                      r.email.toLowerCase() === updatedReseller.email.toLowerCase())
+                );
+                if (idx >= 0) {
+                  const next = [...prev];
+                  next[idx] = { ...next[idx], ...updatedReseller };
+                  return next;
+                }
+                return [updatedReseller, ...prev];
+              });
+              if (newTxs.length > 0) {
+                setWalletTransactions((prev) => {
+                  const seen = new Set(prev.map((t) => t.id));
+                  const fresh = newTxs.filter((t) => !seen.has(t.id));
+                  return fresh.length > 0 ? [...fresh, ...prev] : prev;
+                });
+              }
+            }}
           />
         )}
       </Suspense>
