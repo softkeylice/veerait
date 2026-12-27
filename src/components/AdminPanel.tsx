@@ -338,6 +338,58 @@ export default function AdminPanel({
     }
   };
 
+  const handleDownloadHostingerSql = async () => {
+    const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+    if (!token) {
+      addNotification('Login Required', 'Please sign in as administrator first.', 'warning');
+      return;
+    }
+    try {
+      const res = await fetch('/api/admin/mysql/setup-sql', {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Could not download SQL file.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'hostinger_mysql_complete_setup.sql';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      addNotification('SQL Downloaded', 'hostinger_mysql_complete_setup.sql downloaded! Import it in Hostinger phpMyAdmin.', 'success');
+    } catch (err: any) {
+      addNotification('Download Failed', err?.message || 'Failed to download SQL file.', 'error');
+    }
+  };
+
+  const handleSyncAllToMysql = async () => {
+    const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+    if (!token) return;
+    try {
+      const res = await fetch('/api/admin/mysql/sync-all', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Hostinger MySQL sync failed.');
+      }
+      addNotification(
+        'MySQL Sync Complete',
+        `Synced ${data.categories} categories, ${data.products} software, ${data.orders} orders & ${data.users} users to Hostinger MySQL.`,
+        'success'
+      );
+      checkMysqlStatus();
+    } catch (err: any) {
+      addNotification('MySQL Sync Failed', err?.message || 'Check MYSQL_* environment variables on Hostinger.', 'error');
+    }
+  };
+
   const syncLiveOrdersFromSupabase = async (silent = false) => {
     const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
     if (!token) return;
@@ -5053,6 +5105,20 @@ export default function AdminPanel({
                       className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 border border-white/15 text-[10px] font-bold cursor-pointer flex items-center gap-1"
                     >
                       <RefreshCw className="w-3 h-3" /> Check DB
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadHostingerSql()}
+                      className="px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/30 text-[10px] font-bold cursor-pointer flex items-center gap-1"
+                    >
+                      <Download className="w-3 h-3" /> Download Hostinger SQL
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSyncAllToMysql()}
+                      className="px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/30 text-[10px] font-bold cursor-pointer flex items-center gap-1"
+                    >
+                      <Database className="w-3 h-3" /> Sync All to MySQL
                     </button>
                   </div>
                   {mysqlStatus && !mysqlStatus.connected && mysqlStatus.error && (

@@ -7401,6 +7401,23 @@ app.use(async (req, res, next) => {
     return res.json(status);
   });
 
+  // Admin: securely download hostinger_mysql_complete_setup.sql (direct HTTP URL stays 403)
+  app.get("/api/admin/mysql/setup-sql", authenticateJwt, requireAdmin, (req: any, res: any) => {
+    try {
+      const sqlFilePath = path.resolve(process.cwd(), "hostinger_mysql_complete_setup.sql");
+      if (!fs.existsSync(sqlFilePath)) {
+        return res.status(404).json({ error: "hostinger_mysql_complete_setup.sql file not found on server." });
+      }
+      res.setHeader("Content-Type", "application/sql; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="hostinger_mysql_complete_setup.sql"');
+      res.setHeader("Cache-Control", "no-store");
+      return res.sendFile(sqlFilePath);
+    } catch (err) {
+      console.error("[MYSQL SQL DOWNLOAD] Failed:", err);
+      return res.status(500).json({ error: "Failed to download Hostinger SQL file." });
+    }
+  });
+
   // Admin: push all current store data, users, settings, payments & webhooks into Hostinger MySQL
   app.post("/api/admin/mysql/sync-all", authenticateJwt, requireAdmin, async (req: any, res: any) => {
     if (!isMysqlConfigured()) {
