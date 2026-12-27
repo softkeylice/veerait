@@ -235,19 +235,7 @@ export default function App() {
     }
   });
 
-  const [cart, setCart] = useState<{ product: Product; quantity: number }[]>(() => {
-    try {
-      const savedUser = localStorage.getItem('supabase_user_session');
-      if (!savedUser) {
-        localStorage.removeItem('supabase_cart');
-        return [];
-      }
-      const saved = localStorage.getItem('supabase_cart');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [cart, setCart] = useState<{ product: Product; quantity: number }[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isWalletTopupOpen, setIsWalletTopupOpen] = useState(false);
   const serverReadyRef = React.useRef(false);
@@ -1625,17 +1613,12 @@ export default function App() {
   // Toast notifications manager
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
-  // Synchronize cart changes to database and local storage when user session is active (debounced)
+  // Synchronize cart changes directly to server/Hostinger MySQL when user session is active (no localStorage data persistence)
   useEffect(() => {
     try {
-      if (cart.length > 0) {
-        localStorage.setItem('supabase_cart', JSON.stringify(cart));
-      } else {
-        localStorage.removeItem('supabase_cart');
-      }
-    } catch (e) {
-      console.error('Failed to save cart to localStorage', e);
-    }
+      localStorage.removeItem('supabase_cart');
+      localStorage.removeItem('supabase_users');
+    } catch {}
 
     if (!user || !user.id) return;
 

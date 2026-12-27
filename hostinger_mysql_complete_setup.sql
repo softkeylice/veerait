@@ -1,9 +1,9 @@
 -- =============================================================================
--- VEERA COMPUTERS (veerait.com) — COMPLETE HOSTINGER MySQL SETUP & CATALOG SEED
--- Import this single file in Hostinger phpMyAdmin > Import > Go
--- Includes 16 Categories & 118 Software Products (including Sample Rs. 1 items)
+-- VEERA COMPUTERS (veerait.com) — COMPLETE NORMALIZED HOSTINGER MySQL SCHEMA
+-- 14 Relational InnoDB Tables + software_with_category View
+-- Seeded with ALL 16 Categories & 118 Software Products (including Sample Rs. 1)
 -- Every table has sequential `seq_id` AUTO_INCREMENT starting cleanly from 1!
--- Safe to re-import (uses CREATE TABLE IF NOT EXISTS + ON DUPLICATE KEY UPDATE).
+-- Safe to re-import (CREATE TABLE IF NOT EXISTS + ON DUPLICATE KEY UPDATE).
 -- =============================================================================
 
 SET NAMES utf8mb4;
@@ -141,6 +141,20 @@ CREATE TABLE IF NOT EXISTS `orders` (
   KEY `idx_orders_created_at` (`created_at`)
 ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `order_items` (
+  `seq_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_id` VARCHAR(100) NOT NULL,
+  `product_id` VARCHAR(128) NOT NULL,
+  `product_name` VARCHAR(255) NOT NULL,
+  `category` VARCHAR(120) DEFAULT NULL,
+  `quantity` INT NOT NULL DEFAULT 1,
+  `unit_price` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `line_total` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  PRIMARY KEY (`seq_id`),
+  KEY `idx_order_items_order` (`order_id`),
+  KEY `idx_order_items_product` (`product_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `license_keys` (
   `seq_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `id` VARCHAR(128) NOT NULL,
@@ -225,6 +239,39 @@ CREATE TABLE IF NOT EXISTS `banners` (
   `active` TINYINT(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_banners_seq_id` (`seq_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `payments` (
+  `seq_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id` VARCHAR(128) NOT NULL,
+  `order_id` VARCHAR(100) DEFAULT NULL,
+  `payment_id` VARCHAR(128) DEFAULT NULL,
+  `utr` VARCHAR(128) DEFAULT NULL,
+  `method` VARCHAR(64) DEFAULT 'upi',
+  `amount` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `status` VARCHAR(40) NOT NULL DEFAULT 'pending',
+  `customer_email` VARCHAR(191) DEFAULT NULL,
+  `customer_phone` VARCHAR(40) DEFAULT NULL,
+  `raw_json` LONGTEXT,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_payments_seq_id` (`seq_id`),
+  KEY `idx_payments_order` (`order_id`),
+  KEY `idx_payments_status` (`status`)
+) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `webhook_logs` (
+  `seq_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id` VARCHAR(128) NOT NULL,
+  `source` VARCHAR(64) NOT NULL DEFAULT 'whatsapp',
+  `event_type` VARCHAR(120) DEFAULT NULL,
+  `status` VARCHAR(40) NOT NULL DEFAULT 'received',
+  `payload_json` LONGTEXT,
+  `processed_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_webhook_logs_seq_id` (`seq_id`),
+  KEY `idx_webhook_logs_source` (`source`),
+  KEY `idx_webhook_logs_ts` (`processed_at`)
 ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `app_settings` (
@@ -378,10 +425,21 @@ INSERT INTO `products` (`id`, `name`, `description`, `long_description`, `catego
 INSERT INTO `products` (`id`, `name`, `description`, `long_description`, `category`, `brand_category`, `price`, `original_price`, `image`, `images_json`, `rating`, `reviews_count`, `stock`, `specs_json`, `features_json`, `bulk_tiers_json`, `installer_url`, `license_required`, `b2b_only`, `featured`, `weight`, `dimensions`, `seo_title`, `seo_description`, `seo_keywords`) VALUES ('vc-sample-software-1', 'Sample Software 1', 'Test sample software license item priced at Rs. 1 for payment and order flow testing.', 'Sample Software 1 (Test Item)\n\nPrice: Rs. 1\nCategory: Sample\nDelivery: Instant Digital Test Confirmation\nPurpose: Testing Razorpay live checkout, prepaid wallet deduction, GST invoice generation, and WhatsApp order notifications.', 'software', 'Sample', 1, 1, '', NULL, 5, 1, 100, '{\"Category\":\"Sample\",\"Users / Devices\":\"1 User\",\"Validity\":\"Test\",\"Delivery Mode\":\"Instant Digital Key\",\"GST\":\"Inclusive\"}', '[\"Rs. 1 Test Item\",\"Instant Checkout Test\",\"WhatsApp & Invoice Test\"]', '[{\"quantity\":1,\"discountPercentage\":0,\"price\":1}]', NULL, 1, 0, 0, NULL, NULL, NULL, NULL, NULL) ON DUPLICATE KEY UPDATE `name`=VALUES(`name`), `description`=VALUES(`description`), `long_description`=VALUES(`long_description`), `category`=VALUES(`category`), `brand_category`=VALUES(`brand_category`), `price`=VALUES(`price`), `original_price`=VALUES(`original_price`), `image`=VALUES(`image`), `images_json`=VALUES(`images_json`), `rating`=VALUES(`rating`), `reviews_count`=VALUES(`reviews_count`), `stock`=VALUES(`stock`), `specs_json`=VALUES(`specs_json`), `features_json`=VALUES(`features_json`), `bulk_tiers_json`=VALUES(`bulk_tiers_json`), `installer_url`=VALUES(`installer_url`), `license_required`=VALUES(`license_required`), `b2b_only`=VALUES(`b2b_only`), `featured`=VALUES(`featured`), `weight`=VALUES(`weight`), `dimensions`=VALUES(`dimensions`), `seo_title`=VALUES(`seo_title`), `seo_description`=VALUES(`seo_description`), `seo_keywords`=VALUES(`seo_keywords`);
 INSERT INTO `products` (`id`, `name`, `description`, `long_description`, `category`, `brand_category`, `price`, `original_price`, `image`, `images_json`, `rating`, `reviews_count`, `stock`, `specs_json`, `features_json`, `bulk_tiers_json`, `installer_url`, `license_required`, `b2b_only`, `featured`, `weight`, `dimensions`, `seo_title`, `seo_description`, `seo_keywords`) VALUES ('vc-sample-software-2', 'Sample Software 2', 'Second test sample software license item priced at Rs. 1 for payment and order flow testing.', 'Sample Software 2 (Test Item)\n\nPrice: Rs. 1\nCategory: Sample\nDelivery: Instant Digital Test Confirmation\nPurpose: Testing multi-item cart checkout, Razorpay payment, prepaid wallet, GST invoice download, and WhatsApp resend notifications.', 'software', 'Sample', 1, 1, '', NULL, 5, 1, 100, '{\"Category\":\"Sample\",\"Users / Devices\":\"1 User\",\"Validity\":\"Test\",\"Delivery Mode\":\"Instant Digital Key\",\"GST\":\"Inclusive\"}', '[\"Rs. 1 Test Item\",\"Multi-Item Cart Test\",\"WhatsApp & Invoice Test\"]', '[{\"quantity\":1,\"discountPercentage\":0,\"price\":1}]', NULL, 1, 0, 0, NULL, NULL, NULL, NULL, NULL) ON DUPLICATE KEY UPDATE `name`=VALUES(`name`), `description`=VALUES(`description`), `long_description`=VALUES(`long_description`), `category`=VALUES(`category`), `brand_category`=VALUES(`brand_category`), `price`=VALUES(`price`), `original_price`=VALUES(`original_price`), `image`=VALUES(`image`), `images_json`=VALUES(`images_json`), `rating`=VALUES(`rating`), `reviews_count`=VALUES(`reviews_count`), `stock`=VALUES(`stock`), `specs_json`=VALUES(`specs_json`), `features_json`=VALUES(`features_json`), `bulk_tiers_json`=VALUES(`bulk_tiers_json`), `installer_url`=VALUES(`installer_url`), `license_required`=VALUES(`license_required`), `b2b_only`=VALUES(`b2b_only`), `featured`=VALUES(`featured`), `weight`=VALUES(`weight`), `dimensions`=VALUES(`dimensions`), `seo_title`=VALUES(`seo_title`), `seo_description`=VALUES(`seo_description`), `seo_keywords`=VALUES(`seo_keywords`);
 
+-- Permanent View: Software Name with Category
+CREATE OR REPLACE VIEW `software_with_category` AS
+SELECT
+  p.seq_id AS id,
+  COALESCE(p.brand_category, p.category) AS category_name,
+  p.name AS software_name,
+  p.price,
+  p.original_price,
+  p.stock
+FROM `products` p
+ORDER BY category_name ASC, p.seq_id ASC;
+
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- Verification check:
 SELECT COUNT(*) AS total_categories FROM `categories`;
 SELECT COUNT(*) AS total_products FROM `products`;
-SELECT `seq_id`, `name`, `slug`, `type` FROM `categories` ORDER BY `seq_id` ASC;
-SELECT `seq_id`, `name`, `brand_category`, `price` FROM `products` WHERE `brand_category` = 'Sample' ORDER BY `seq_id` ASC;
+SELECT * FROM `software_with_category` LIMIT 25;

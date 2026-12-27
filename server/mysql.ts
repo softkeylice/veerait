@@ -387,6 +387,50 @@ const MYSQL_TABLE_DDL: string[] = [
     PRIMARY KEY (\`id\`),
     UNIQUE KEY \`uq_banners_seq_id\` (\`seq_id\`)
   ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`order_items\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`order_id\` VARCHAR(100) NOT NULL,
+    \`product_id\` VARCHAR(128) NOT NULL,
+    \`product_name\` VARCHAR(255) NOT NULL,
+    \`category\` VARCHAR(120) DEFAULT NULL,
+    \`quantity\` INT NOT NULL DEFAULT 1,
+    \`unit_price\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`line_total\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    PRIMARY KEY (\`seq_id\`),
+    KEY \`idx_order_items_order\` (\`order_id\`),
+    KEY \`idx_order_items_product\` (\`product_id\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`payments\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(128) NOT NULL,
+    \`order_id\` VARCHAR(100) DEFAULT NULL,
+    \`payment_id\` VARCHAR(128) DEFAULT NULL,
+    \`utr\` VARCHAR(128) DEFAULT NULL,
+    \`method\` VARCHAR(64) DEFAULT 'upi',
+    \`amount\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`status\` VARCHAR(40) NOT NULL DEFAULT 'pending',
+    \`customer_email\` VARCHAR(191) DEFAULT NULL,
+    \`customer_phone\` VARCHAR(40) DEFAULT NULL,
+    \`raw_json\` LONGTEXT,
+    \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_payments_seq_id\` (\`seq_id\`),
+    KEY \`idx_payments_order\` (\`order_id\`),
+    KEY \`idx_payments_status\` (\`status\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`webhook_logs\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(128) NOT NULL,
+    \`source\` VARCHAR(64) NOT NULL DEFAULT 'whatsapp',
+    \`event_type\` VARCHAR(120) DEFAULT NULL,
+    \`status\` VARCHAR(40) NOT NULL DEFAULT 'received',
+    \`payload_json\` LONGTEXT,
+    \`processed_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_webhook_logs_seq_id\` (\`seq_id\`),
+    KEY \`idx_webhook_logs_source\` (\`source\`),
+    KEY \`idx_webhook_logs_ts\` (\`processed_at\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS \`app_settings\` (
     \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
     \`setting_key\` VARCHAR(64) NOT NULL,
@@ -792,6 +836,86 @@ export async function upsertOrder(conn: PoolConnection, o: any) {
       toMysqlDateTime(o.createdAt)
     ]
   );
+
+  // Sync normalized order_items rows for exact relational reporting in Hostinger phpMyAdmin
+  if (Array.isArray(o.items) && o.items.length > 0) {
+    await conn.execute("DELETE FROM `order_items` WHERE `order_id` = ?", [o.id]);
+    for (const item of o.items) {
+      const prod = item?.product || item || {};
+      const qty = Math.max(1, Number(item?.quantity || 1));
+      const unitPrice = Number(prod.price ?? item?.price ?? 0);
+      await conn.execute(
+        `INSERT INTO \`order_items\` (\`order_id\`, \`product_id\`, \`product_name\`, \`category\`, \`quantity\`, \`unit_price\`, \`line_total\`)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          o.id,
+          String(prod.id || item?.productId || "unknown"),
+          String(prod.name || item?.name || "Software Product"),
+          String(prod.brandCategory || prod.category || "software"),
+          qty,
+          unitPrice,
+          Math.round(unitPrice * qty * 100) / 100
+        ]
+      );
+    }
+  }
+}
+
+export async function syncPaymentsTableInMysql(records: any[]): Promise<void> {
+  const pool = getMysqlPool();
+  if (!pool || !Array.isArray(records) || records.length === 0) return;
+  try {
+    for (const p of records.slice(0, 500)) {
+      const recId = String(p?.id || p?.paymentId || p?.orderId || "");
+      if (!recId) continue;
+      await pool.execute(
+        `INSERT INTO \`payments\` (\`id\`, \`order_id\`, \`payment_id\`, \`utr\`, \`method\`, \`amount\`, \`status\`, \`customer_email\`, \`customer_phone\`, \`raw_json\`, \`created_at\`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           \`status\`=VALUES(\`status\`), \`utr\`=VALUES(\`utr\`), \`payment_id\`=VALUES(\`payment_id\`), \`raw_json\`=VALUES(\`raw_json\`)`,
+        [
+          recId,
+          p.orderId || null,
+          p.paymentId || null,
+          p.utr || p.bankRef || null,
+          String(p.method || "upi"),
+          Number(p.amount || 0),
+          String(p.status || "pending"),
+          p.customerEmail || null,
+          p.customerPhone || null,
+          JSON.stringify(p),
+          toMysqlDateTime(p.createdAt || p.timestamp)
+        ]
+      );
+    }
+  } catch (err) {
+    console.warn("[MYSQL] payments table sync warning:", err);
+  }
+}
+
+export async function syncWebhookLogsTableInMysql(logs: any[]): Promise<void> {
+  const pool = getMysqlPool();
+  if (!pool || !Array.isArray(logs) || logs.length === 0) return;
+  try {
+    for (const l of logs.slice(0, 200)) {
+      const logId = String(l?.id || "");
+      if (!logId) continue;
+      await pool.execute(
+        `INSERT IGNORE INTO \`webhook_logs\` (\`id\`, \`source\`, \`event_type\`, \`status\`, \`payload_json\`, \`processed_at\`)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          logId,
+          String(l.source || "whatsapp"),
+          l.eventType || l.event || null,
+          String(l.status || "received"),
+          JSON.stringify(l.payload || l),
+          toMysqlDateTime(l.processedAt || l.timestamp)
+        ]
+      );
+    }
+  } catch (err) {
+    console.warn("[MYSQL] webhook_logs table sync warning:", err);
+  }
 }
 
 export async function upsertOrderInMysql(order: any, assignedKeyIds?: string[]) {

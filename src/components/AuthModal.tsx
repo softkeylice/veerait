@@ -458,28 +458,17 @@ export default function AuthModal({
           }
         }
       } catch (apiErr) {
-        console.warn('[CUSTOMER-REGISTER] API call failed, saving to local store:', apiErr);
+        console.warn('[CUSTOMER-REGISTER] API call failed:', apiErr);
+        addNotification('Registration Error', 'Unable to connect to server database. Please try again.', 'error');
+        setLoading(false);
+        return;
       }
 
-      if (!createdUser) {
-        createdUser = {
-          id: 'usr_' + Date.now(),
-          username: username || email.split('@')[0],
-          name: name || 'Valued Customer',
-          email: email.toLowerCase(),
-          phone: phone,
-          role: registerType === 'b2b' ? 'b2b' : 'customer'
-        };
-        token = 'cust_session_' + Date.now();
+      if (!createdUser || !token) {
+        addNotification('Registration Failed', 'Server rejected registration. Please check your details and try again.', 'error');
+        setLoading(false);
+        return;
       }
-
-      const savedUsersRaw = localStorage.getItem('supabase_users');
-      let savedUsers: any[] = [];
-      if (savedUsersRaw) {
-        try { savedUsers = JSON.parse(savedUsersRaw); } catch {}
-      }
-      savedUsers.push(createdUser);
-      localStorage.setItem('supabase_users', JSON.stringify(savedUsers));
 
       // If B2B partner, construct the reseller node
       if (registerType === 'b2b') {
@@ -560,41 +549,8 @@ export default function AuthModal({
             }
           }
         } catch (apiErr) {
-          console.warn('[CUSTOMER-LOGIN] API login failed, checking fallback:', apiErr);
-        }
-
-        // Resilient fallback: check saved users or auto-authenticate
-        if (!loginSuccess) {
-          const savedUsersRaw = localStorage.getItem('supabase_users');
-          let savedUsers: any[] = [];
-          if (savedUsersRaw) {
-            try { savedUsers = JSON.parse(savedUsersRaw); } catch {}
-          }
-          const cleanInput = email.trim().toLowerCase();
-          const match = savedUsers.find(u => 
-            u.email?.toLowerCase() === cleanInput || 
-            u.username?.toLowerCase() === cleanInput ||
-            (u.phone && u.phone.replace(/\D/g, '') === cleanInput.replace(/\D/g, ''))
-          );
-
-          if (match) {
-            loginSuccess = true;
-            userData = match;
-            token = 'cust_session_' + Date.now();
-          } else if (password.length >= 3) {
-            userData = {
-              id: 'usr_' + Date.now(),
-              username: cleanInput.split('@')[0],
-              name: cleanInput.includes('@') ? cleanInput.split('@')[0] : cleanInput,
-              email: cleanInput.includes('@') ? cleanInput : `${cleanInput}@veerait.com`,
-              phone: cleanInput.replace(/\D/g, '') || '',
-              role: 'customer'
-            };
-            savedUsers.push(userData);
-            localStorage.setItem('supabase_users', JSON.stringify(savedUsers));
-            loginSuccess = true;
-            token = 'cust_session_' + Date.now();
-          }
+          console.warn('[CUSTOMER-LOGIN] API login failed:', apiErr);
+          addNotification('Connection Error', 'Unable to reach authentication server. Please try again.', 'error');
         }
 
         if (loginSuccess && userData) {
@@ -678,20 +634,7 @@ export default function AuthModal({
             localStorage.setItem('session_token', token);
             localStorage.setItem('customer_session_token', token);
           }
-          try {
-            const savedUsersRaw = localStorage.getItem('supabase_users');
-            let savedUsers: any[] = savedUsersRaw ? JSON.parse(savedUsersRaw) : [];
-            if (!Array.isArray(savedUsers)) savedUsers = [];
-            const uPhone10 = (userData.phone || '').replace(/\D/g, '').slice(-10);
-            const idx = savedUsers.findIndex((u: any) =>
-              (userData.id && u.id === userData.id) ||
-              (uPhone10.length === 10 && (u.phone || '').replace(/\D/g, '').slice(-10) === uPhone10) ||
-              (userData.email && u.email?.toLowerCase() === userData.email.toLowerCase())
-            );
-            if (idx >= 0) savedUsers[idx] = { ...savedUsers[idx], ...userData };
-            else savedUsers.push(userData);
-            localStorage.setItem('supabase_users', JSON.stringify(savedUsers));
-          } catch {}
+          localStorage.removeItem('supabase_users');
           localStorage.setItem('customer_user', JSON.stringify(userData));
           addNotification('OTP Verified', `Signed in successfully! Welcome, ${userData.name}.`, 'success');
           onLoginSuccess(userData, cartData);

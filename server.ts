@@ -39,7 +39,9 @@ import {
   findRegisteredUserInMysql,
   upsertUserInMysql,
   readUsersFromMysql,
-  getNextSequentialOrderNumberFromMysql
+  getNextSequentialOrderNumberFromMysql,
+  syncPaymentsTableInMysql,
+  syncWebhookLogsTableInMysql
 } from "./server/mysql";
 import { handleInboundWhatsAppChatbotMessage } from "./server/whatsappChatbot";
 import {
@@ -170,6 +172,7 @@ function writePaymentsDb(records: PaymentRecord[]) {
   }
   if (isMysqlConfigured()) {
     void saveAppSettingToMysql("payments_records", records.slice(0, 1000));
+    void syncPaymentsTableInMysql(records);
   }
 }
 
@@ -4495,6 +4498,7 @@ app.use(async (req, res, next) => {
     }
     if (isMysqlConfigured()) {
       void saveAppSettingToMysql("webhooks_logs", logs.slice(0, 500));
+      void syncWebhookLogsTableInMysql(logs);
     }
   }
 
@@ -7434,8 +7438,12 @@ app.use(async (req, res, next) => {
       await saveAppSettingToMysql("dealer_program_settings", readDealerSettingsLocal());
       await saveAppSettingToMysql("notification_settings", readNotificationSettings());
       await saveAppSettingToMysql("payment_settings", readPaymentSettings());
-      await saveAppSettingToMysql("payments_records", readPaymentsDb().slice(0, 1000));
-      await saveAppSettingToMysql("webhooks_logs", readWebhooksDb().slice(0, 500));
+      const paymentsList = readPaymentsDb();
+      const webhooksList = readWebhooksDb();
+      await saveAppSettingToMysql("payments_records", paymentsList.slice(0, 1000));
+      await saveAppSettingToMysql("webhooks_logs", webhooksList.slice(0, 500));
+      await syncPaymentsTableInMysql(paymentsList);
+      await syncWebhookLogsTableInMysql(webhooksList);
       return res.json({
         ok: true,
         categories: storeDb.categories.length,
