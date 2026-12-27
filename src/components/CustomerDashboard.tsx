@@ -1596,9 +1596,11 @@ export default function CustomerDashboard({
                               <td className="p-4 text-right font-mono font-bold text-slate-950">₹{order.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                               <td className="p-4 text-center">
                                 <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase ${
-                                  order.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700 border border-emerald-150' : 'bg-amber-50 text-amber-700 border border-amber-150'
+                                  order.paymentStatus === 'paid'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-150'
+                                    : 'bg-red-50 text-red-700 border border-red-200'
                                 }`}>
-                                  {order.paymentStatus}
+                                  {order.paymentStatus === 'paid' ? 'Paid' : 'Cancel'}
                                 </span>
                               </td>
                             </tr>

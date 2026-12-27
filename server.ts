@@ -429,46 +429,27 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
                   })
                   .eq("id", keyId);
               } else {
-                // Fallback auto-generated key
-                keyString = `GENUINE-${product.id.toUpperCase().substring(3)}-${Math.random().toString(36).substring(2, 7).toUpperCase()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
-                keyId = `lk-fallback-${Date.now()}-${i}-${Math.random().toString(36).substring(2,5)}`;
-                
-                // Insert into license_keys
-                await supabaseServer
-                  .from("license_keys")
-                  .insert({
-                    id: keyId,
-                    product_id: product.id,
-                    key_string: keyString,
-                    status: "sold",
-                    assigned_to_email: paymentRecord.customerEmail,
-                    assigned_order_id: orderId,
-                    assigned_at: now
-                  });
+                // No genuine license key available in Supabase pool — do not fabricate fake keys
+                keyString = "";
               }
 
-              assignedKeys.push(keyString);
+              if (keyString) {
+                assignedKeys.push(keyString);
 
-              // Record to history
-              await supabaseServer
-                .from("license_key_history")
-                .insert({
-                  id: `lh-${Date.now()}-${Math.random().toString(36).substring(2,6)}`,
-                  key_id: keyId,
-                  key_string: keyString,
-                  product_id: product.id,
-                  product_name: product.name,
-                  action: "Assigned",
-                  details: `Assigned automatically via secure Razorpay checkout for Order ${orderId}.`,
-                  created_at: now
-                });
-            }
-          }
-        } else {
-          // Fallback if product not in Supabase
-          if (product.category === "software") {
-            for (let i = 0; i < quantity; i++) {
-              assignedKeys.push(`GENUINE-FALLBACK-${Math.random().toString(36).substring(2, 7).toUpperCase()}`);
+                // Record to history
+                await supabaseServer
+                  .from("license_key_history")
+                  .insert({
+                    id: `lh-${Date.now()}-${Math.random().toString(36).substring(2,6)}`,
+                    key_id: keyId,
+                    key_string: keyString,
+                    product_id: product.id,
+                    product_name: product.name,
+                    action: "Assigned",
+                    details: `Assigned automatically via secure Razorpay checkout for Order ${orderId}.`,
+                    created_at: now
+                  });
+              }
             }
           }
         }
@@ -506,6 +487,12 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
         }
       }
 
+      // Verify every software item actually received genuine keys
+      const hasAllSupabaseKeys = assignedItems.every((it: any) => {
+        if ((it.product?.category || "software") !== "software") return true;
+        return Array.isArray(it.assignedKeys) && it.assignedKeys.length >= Math.max(1, Number(it.quantity || 1));
+      });
+
       // Construct compiled final order
       const compiledOrder = {
         id: orderId,
@@ -520,7 +507,8 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
         total: paymentRecord.amount,
         couponCode: paymentRecord.couponCode,
         paymentId: paymentId,
-        paymentStatus: "paid" as const,
+        paymentStatus: hasAllSupabaseKeys ? ("paid" as const) : ("failed" as const),
+        cancelReason: hasAllSupabaseKeys ? undefined : "License key not available in stock. Order marked as Cancel.",
         shippingStatus: paymentRecord.cart.some((item: any) => item.product?.category === "hardware") ? ("pending" as const) : ("not_applicable" as const),
         trackingId: paymentRecord.cart.some((item: any) => item.product?.category === "hardware") ? "TRK" + Math.floor(10000000 + Math.random() * 90000000) : undefined,
         courierName: paymentRecord.cart.some((item: any) => item.product?.category === "hardware") ? "BlueDart Express" : undefined,
@@ -528,8 +516,10 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
         createdAt: now
       };
 
-      // Dispatch notifications once
-      await dispatchOrderNotifications(compiledOrder);
+      // Dispatch paid notifications ONLY if order genuinely has keys
+      if (hasAllSupabaseKeys) {
+        await dispatchOrderNotifications(compiledOrder);
+      }
       fulfilledOrdersCache.set(orderId, compiledOrder);
       (paymentRecord as any).compiledOrder = compiledOrder;
 
@@ -545,6 +535,48 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
   customerGst = localUser?.gstNumber || "";
   customerState = localUser?.state || "";
 
+  // Allocate genuine license keys from local store DB (never fabricate fake keys)
+  const localStoreDb = readStoreDb();
+  let dbMutated = false;
+  let allLocalKeysAssigned = true;
+
+  const localAssignedItems = paymentRecord.cart.map((item: any) => {
+    const product = item.product || {};
+    const qty = Math.max(1, Number(item.quantity || 1));
+    const assignedKeys: string[] = [];
+
+    if ((product.category || "software") === "software") {
+      const availKeys = (localStoreDb.licenseKeys || []).filter(
+        (k: any) =>
+          k.productId === product.id &&
+          String(k.status || "").toLowerCase() === "available"
+      );
+      if (availKeys.length < qty) {
+        allLocalKeysAssigned = false;
+      } else {
+        for (let i = 0; i < qty; i++) {
+          const picked = availKeys[i];
+          picked.status = "sold";
+          picked.assignedOrderId = orderId;
+          picked.assignedToEmail = paymentRecord.customerEmail;
+          picked.assignedAt = now;
+          assignedKeys.push(picked.key);
+          dbMutated = true;
+        }
+      }
+    }
+
+    return {
+      product,
+      quantity: qty,
+      assignedKeys
+    };
+  });
+
+  if (dbMutated && allLocalKeysAssigned) {
+    writeStoreDb(localStoreDb);
+  }
+
   const compiledOrder = {
     id: orderId,
     customerEmail: paymentRecord.customerEmail,
@@ -552,22 +584,14 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
     customerPhone: paymentRecord.customerPhone,
     customerGst,
     customerState,
-    items: paymentRecord.cart.map((item: any) => {
-      const assignedKeys = item.product.category === "software" 
-        ? Array.from({ length: item.quantity }, () => `GENUINE-${item.product.id.toUpperCase().substring(3)}-${Math.random().toString(36).substring(2, 7).toUpperCase()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`)
-        : [];
-      return {
-        product: item.product,
-        quantity: item.quantity,
-        assignedKeys
-      };
-    }),
+    items: localAssignedItems,
     subtotal: paymentRecord.subtotal || paymentRecord.amount,
     discount: paymentRecord.discount || 0,
     total: paymentRecord.amount,
     couponCode: paymentRecord.couponCode,
     paymentId: paymentId,
-    paymentStatus: "paid" as const,
+    paymentStatus: allLocalKeysAssigned ? ("paid" as const) : ("failed" as const),
+    cancelReason: allLocalKeysAssigned ? undefined : "License key not available in stock. Order marked as Cancel.",
     shippingStatus: paymentRecord.cart.some((item: any) => item.product?.category === "hardware") ? ("pending" as const) : ("not_applicable" as const),
     trackingId: paymentRecord.cart.some((item: any) => item.product?.category === "hardware") ? "TRK" + Math.floor(10000000 + Math.random() * 90000000) : undefined,
     courierName: paymentRecord.cart.some((item: any) => item.product?.category === "hardware") ? "BlueDart Express" : undefined,
@@ -575,8 +599,10 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
     createdAt: now
   };
 
-  // Dispatch notifications once
-  await dispatchOrderNotifications(compiledOrder);
+  // Dispatch paid notifications ONLY when real license keys were assigned
+  if (allLocalKeysAssigned) {
+    await dispatchOrderNotifications(compiledOrder);
+  }
   fulfilledOrdersCache.set(orderId, compiledOrder);
   (paymentRecord as any).compiledOrder = compiledOrder;
 
@@ -7618,6 +7644,49 @@ app.use(async (req, res, next) => {
         }
       }
 
+      // Strict validation BEFORE persisting as paid:
+      // 1. If wallet balance was requested, verify it is actually deducted on server
+      let walletResult: any = null;
+      let orderCancelled = false;
+      const requestedWalletUsed = Number(order.walletAmountUsed || 0);
+      if (order.paymentStatus === "paid" && requestedWalletUsed > 0) {
+        if (!req.user?.email) {
+          order.paymentStatus = "failed";
+          order.walletAmountUsed = 0;
+          order.cancelReason = "Authentication required to deduct wallet balance.";
+          orderCancelled = true;
+        } else {
+          const authEmail = String(req.user.email).toLowerCase().trim();
+          if (authEmail === orderEmail || req.user.role === "admin") {
+            const authUserId = String(req.user?.id || req.user?.userId || "");
+            walletResult = await applyServerWalletDeduction(orderEmail, authUserId, requestedWalletUsed, order.id);
+            if (!walletResult?.ok && !walletResult?.alreadyDeducted) {
+              order.paymentStatus = "failed";
+              order.walletAmountUsed = 0;
+              order.cancelReason = walletResult?.error || "Wallet balance was not deducted. Order marked as Cancel.";
+              orderCancelled = true;
+            }
+          }
+        }
+      }
+
+      // 2. If still marked paid, verify all software items actually received genuine license keys
+      if (order.paymentStatus === "paid" && Array.isArray(order.items)) {
+        const missingKeyItem = order.items.find((it: any) => {
+          if ((it?.product?.category || "software") !== "software") return false;
+          const qty = Math.max(1, Number(it?.quantity || 1));
+          const validKeys = Array.isArray(it?.assignedKeys)
+            ? it.assignedKeys.filter((k: any) => k && String(k).trim() !== "" && !String(k).toUpperCase().startsWith("GENUINE-FALLBACK"))
+            : [];
+          return validKeys.length < qty;
+        });
+        if (missingKeyItem) {
+          order.paymentStatus = "failed";
+          order.cancelReason = `License key not assigned for "${missingKeyItem?.product?.name || "Software"}". Order marked as Cancel.`;
+          orderCancelled = true;
+        }
+      }
+
       if (existsIdx >= 0) {
         db.orders[existsIdx] = order;
       } else {
@@ -7644,20 +7713,8 @@ app.use(async (req, res, next) => {
         await upsertOrderInMysql(order, canAssignKeys && Array.isArray(assignedKeyIds) ? assignedKeyIds : undefined);
       }
 
-      // Idempotent safety net: if order used wallet credit and user matches, persist debit on server
-      let walletResult: any = null;
-      const requestedWalletUsed = Number(order.walletAmountUsed || 0);
-      if (requestedWalletUsed > 0 && req.user?.email) {
-        const authEmail = String(req.user.email).toLowerCase().trim();
-        const orderEmail = String(order.customerEmail || "").toLowerCase().trim();
-        if (authEmail === orderEmail || req.user.role === "admin") {
-          const authUserId = String(req.user?.id || req.user?.userId || "");
-          walletResult = await applyServerWalletDeduction(orderEmail, authUserId, requestedWalletUsed, order.id);
-        }
-      }
-
-      // Trigger automatic Customer/Dealer + Owner WhatsApp & Email dispatch for newly created paid orders (e.g., Wallet orders)
-      if (existsIdx === -1 && order.paymentStatus === "paid") {
+      // Trigger automatic Customer/Dealer + Owner WhatsApp & Email dispatch ONLY for newly created genuinely paid orders
+      if (existsIdx === -1 && order.paymentStatus === "paid" && !orderCancelled) {
         void dispatchOrderNotifications(order).catch((notifyErr) =>
           console.error(`[ORDER-SYNC] Notification dispatch failed for ${order.id}:`, notifyErr)
         );
@@ -7665,6 +7722,8 @@ app.use(async (req, res, next) => {
 
       return res.json({
         ok: true,
+        cancelled: orderCancelled,
+        error: orderCancelled ? order.cancelReason : undefined,
         updatedAt: saved.updatedAt,
         walletBalance: walletResult?.walletBalance,
         walletDeducted: walletResult?.deducted

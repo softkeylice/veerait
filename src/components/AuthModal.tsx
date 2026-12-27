@@ -100,7 +100,6 @@ export default function AuthModal({
   const [gstin, setGstin] = useState('');
   const [pan, setPan] = useState('');
   const [businessAddress, setBusinessAddress] = useState('');
-  const [b2bReferralCode, setB2bReferralCode] = useState('');
 
   // Extra registration states
   const [pinCode, setPinCode] = useState('');
@@ -187,7 +186,6 @@ export default function AuthModal({
     setGstin('');
     setPan('');
     setBusinessAddress('');
-    setB2bReferralCode('');
     setPinCode('');
     setCity('');
     setRegionState('');
@@ -381,8 +379,6 @@ export default function AuthModal({
       }
     }
 
-    const cleanCode = b2bReferralCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-
     // Validate B2B fields if registering as B2B Reseller
     if (registerType === 'b2b') {
       if (!gstin.trim()) {
@@ -399,20 +395,6 @@ export default function AuthModal({
       }
       if (!businessAddress.trim()) {
         addNotification('Validation Error', 'Business Address is required for B2B registration.', 'warning');
-        return;
-      }
-      if (!cleanCode) {
-        addNotification('Validation Error', 'Preferred B2B Referral code handle is required.', 'warning');
-        return;
-      }
-      if (cleanCode.length < 3) {
-        addNotification('Validation Error', 'Referral code must be at least 3 alphanumeric characters.', 'warning');
-        return;
-      }
-      // Check code uniqueness
-      const exists = resellers.some(r => r.referralCode.toUpperCase() === cleanCode);
-      if (exists) {
-        addNotification('Duplicate Code', 'This referral code handle is already taken. Please try another one!', 'error');
         return;
       }
     } else {
@@ -469,14 +451,22 @@ export default function AuthModal({
         return;
       }
 
-      // If B2B partner, construct the reseller node
+      // If B2B partner, construct the reseller node (auto-generate internal unique handle)
       if (registerType === 'b2b') {
+        const baseHandle = (businessName || name || 'DEALER')
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+          .slice(0, 6) || 'DEALER';
+        let autoRefCode = `${baseHandle}${Math.floor(10 + Math.random() * 89)}`;
+        while (resellers.some(r => r.referralCode.toUpperCase() === autoRefCode)) {
+          autoRefCode = `${baseHandle}${Math.floor(100 + Math.random() * 899)}`;
+        }
         const newReseller: B2BReseller = {
           userId: createdUser.id || `reseller-${Date.now()}`,
           email: email.toLowerCase(),
           name: name,
           phone: phone,
-          referralCode: cleanCode,
+          referralCode: autoRefCode,
           commissionRate: 10, // default 10%
           walletBalance: 0,
           lifetimeEarnings: 0,
@@ -1818,23 +1808,6 @@ export default function AuthModal({
                       />
                     </div>
                   </div>
-
-                  {/* Referral Code (only for B2B Dealers) */}
-                  {registerType === 'b2b' && (
-                    <div className="bg-indigo-50/50 border border-indigo-150 p-4 rounded-2xl">
-                      <label className="block text-xs font-black text-indigo-700 uppercase tracking-wider mb-1.5">Preferred Referral Handle (Code)</label>
-                      <input
-                        type="text"
-                        required={registerType === 'b2b'}
-                        maxLength={15}
-                        value={b2bReferralCode}
-                        onChange={(e) => setB2bReferralCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                        placeholder="e.g. DEALERCODE"
-                        className="w-full px-3.5 py-2.5 bg-white border border-slate-250 rounded-xl text-sm font-mono font-bold text-indigo-700 outline-none uppercase focus:border-indigo-600"
-                      />
-                      <p className="text-[10px] text-indigo-600 mt-1 font-medium">Dealers code will give retail customers a 5% discount and earn you 10% commission.</p>
-                    </div>
-                  )}
 
                   {/* Terms check */}
                   <label className="flex items-start gap-2.5 cursor-pointer select-none">

@@ -1409,7 +1409,7 @@ export default function App() {
               shippingPin: o.shipping_pin || undefined,
               createdAt: o.created_at
             };
-          }).filter(o => !isDummyOrTestOrder(o) && o.paymentStatus !== 'failed' && o.paymentStatus !== 'created');
+          }).filter(o => !isDummyOrTestOrder(o) && o.paymentStatus !== 'created');
           setOrdersState(mappedOrders);
         }
       } catch (err) {
@@ -1685,10 +1685,93 @@ export default function App() {
     setNotifications(prev => prev.filter(n => n.id !== id));
   };
 
-  // Checkout process with license assignments and stock deductions
+  // Checkout process with strict payment, wallet & genuine license key validation
   const handleOrderPlaced = (newOrder: Order) => {
+    const syncOrderToServer = (orderToSync: Order) => {
+      fetch('/api/store/order-sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || ''}`
+        },
+        body: JSON.stringify({ order: orderToSync })
+      })
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (data?.cancelled) {
+            setOrdersState(prev =>
+              prev.map(o =>
+                o.id === orderToSync.id
+                  ? {
+                      ...o,
+                      paymentStatus: 'failed',
+                      walletAmountUsed: 0,
+                      cancelReason: data.error || 'Wallet balance was not deducted or license key unavailable.'
+                    }
+                  : o
+              )
+            );
+            addNotification(
+              'Order Cancelled',
+              data.error || `Order #${orderToSync.id} marked as Cancel.`,
+              'error'
+            );
+          }
+          if (typeof data?.walletBalance === 'number') {
+            const emailLower = orderToSync.customerEmail.toLowerCase().trim();
+            setResellers(prev =>
+              prev.map(r =>
+                r.email.toLowerCase().trim() === emailLower
+                  ? { ...r, walletBalance: data.walletBalance }
+                  : r
+              )
+            );
+          }
+        })
+        .catch(err => console.warn('[SERVER DB] Order persistence skipped:', err));
+    };
+
+    const upsertLocalOrder = (orderObj: Order) => {
+      setOrders(prev => {
+        const exists = prev.some(o => o.id === orderObj.id);
+        return exists ? prev.map(o => (o.id === orderObj.id ? orderObj : o)) : [orderObj, ...prev];
+      });
+    };
+
+    // Unpaid / Failed / Cancelled orders: never assign keys, never deduct stock, never award commission
+    if (newOrder.paymentStatus !== 'paid') {
+      const cancelledOrder: Order = {
+        ...newOrder,
+        paymentStatus: newOrder.paymentStatus === 'pending' ? 'pending' : 'failed',
+        cancelReason: newOrder.cancelReason || 'Payment was not completed or order was cancelled.'
+      };
+      upsertLocalOrder(cancelledOrder);
+      syncOrderToServer(cancelledOrder);
+      return;
+    }
+
     const hasPreassignedKeys = newOrder.items.some(item => item.assignedKeys && item.assignedKeys.length > 0);
     if (hasPreassignedKeys) {
+      const allSoftwareHaveKeys = newOrder.items.every(item => {
+        if ((item.product.category || 'software') !== 'software') return true;
+        const validKeys = (item.assignedKeys || []).filter(
+          k => k && String(k).trim() !== '' && !String(k).toUpperCase().startsWith('GENUINE-FALLBACK')
+        );
+        return validKeys.length >= Math.max(1, Number(item.quantity || 1));
+      });
+
+      if (!allSoftwareHaveKeys) {
+        const cancelledOrder: Order = {
+          ...newOrder,
+          paymentStatus: 'failed',
+          cancelReason: 'License key was not available in stock. Order marked as Cancel.'
+        };
+        upsertLocalOrder(cancelledOrder);
+        syncOrderToServer(cancelledOrder);
+        addNotification('Order Cancelled', cancelledOrder.cancelReason || 'License key unavailable.', 'error');
+        return;
+      }
+
       let updatedLicenseKeysPool = [...licenseKeys];
       let updatedProductsPool = [...products];
 
@@ -1720,28 +1803,57 @@ export default function App() {
 
       setLicenseKeys(updatedLicenseKeysPool);
       setProducts(updatedProductsPool);
-      setOrders([newOrder, ...orders]);
+      upsertLocalOrder(newOrder);
+      syncOrderToServer(newOrder);
       return;
     }
 
     let updatedLicenseKeysPool = [...licenseKeys];
     let updatedProductsPool = [...products];
     const newHistoryEntries: LicenseHistoryEntry[] = [];
+    let missingLicenseKey = false;
+    let missingKeyProductName = '';
 
-    // Modify Order Items to map and append license keys if software is included
+    // Check genuine license key availability BEFORE mutating stock/pool
+    for (const item of newOrder.items) {
+      if ((item.product.category || 'software') === 'software') {
+        const avail = updatedLicenseKeysPool.filter(
+          k => k.productId === item.product.id && (k.status === 'available' || k.status === 'Available')
+        );
+        if (avail.length < Math.max(1, Number(item.quantity || 1))) {
+          missingLicenseKey = true;
+          missingKeyProductName = item.product.name;
+          break;
+        }
+      }
+    }
+
+    if (missingLicenseKey) {
+      const cancelledOrder: Order = {
+        ...newOrder,
+        paymentStatus: 'failed',
+        cancelReason: `License key not available for "${missingKeyProductName}". Order marked as Cancel.`
+      };
+      upsertLocalOrder(cancelledOrder);
+      syncOrderToServer(cancelledOrder);
+      addNotification(
+        'Order Cancelled',
+        cancelledOrder.cancelReason || 'License key unavailable.',
+        'error'
+      );
+      return;
+    }
+
+    // Modify Order Items to map and append real license keys only
     const modifiedItems = newOrder.items.map(item => {
       if (item.product.category === 'software') {
-        // Filter available keys
         const availableKeys = updatedLicenseKeysPool.filter(
           k => k.productId === item.product.id && (k.status === 'available' || k.status === 'Available')
         );
 
-        let assignedKeysList: string[] = [];
-        
-        // Take up to item.quantity keys
+        const assignedKeysList: string[] = [];
         for (let q = 0; q < item.quantity; q++) {
           if (availableKeys[q]) {
-            // Mark key as assigned / sold
             updatedLicenseKeysPool = updatedLicenseKeysPool.map(keyObj => {
               if (keyObj.id === availableKeys[q].id) {
                 return {
@@ -1756,7 +1868,6 @@ export default function App() {
             });
             assignedKeysList.push(availableKeys[q].key);
 
-            // Record assignment to history
             newHistoryEntries.push({
               id: `lh-${Date.now()}-${Math.random().toString(36).substring(2,6)}`,
               keyId: availableKeys[q].id,
@@ -1767,45 +1878,9 @@ export default function App() {
               details: `Assigned automatically to customer ${newOrder.customerEmail} during checkout for Order ${newOrder.id}.`,
               timestamp: new Date().toISOString()
             });
-          } else {
-            // Fallback generated keys if pool is empty
-            const generatedFallbackKey = `GENUINE-${item.product.id.toUpperCase().substring(3)}-${Math.random().toString(36).substring(2, 7).toUpperCase()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
-            
-            // Register fallback key to pool
-            const fallbackKeyId = `lk-fallback-${Date.now()}-${q}`;
-            updatedLicenseKeysPool.push({
-              id: fallbackKeyId,
-              productId: item.product.id,
-              productName: item.product.name,
-              key: generatedFallbackKey,
-              status: 'sold',
-              assignedOrderId: newOrder.id,
-              assignedToEmail: newOrder.customerEmail,
-              assignedAt: new Date().toISOString()
-            });
-
-            assignedKeysList.push(generatedFallbackKey);
-            addNotification(
-              'Key Pool Depleted',
-              `License keys for "${item.product.name}" were empty. Autogenerated fallback key provided.`,
-              'warning'
-            );
-
-            // Record fallback assignment to history
-            newHistoryEntries.push({
-              id: `lh-${Date.now()}-${Math.random().toString(36).substring(2,6)}`,
-              keyId: fallbackKeyId,
-              keyString: generatedFallbackKey,
-              productId: item.product.id,
-              productName: item.product.name,
-              action: 'Assigned',
-              details: `Autogenerated fallback key assigned automatically to customer ${newOrder.customerEmail} due to depleted key pool. Order ${newOrder.id}.`,
-              timestamp: new Date().toISOString()
-            });
           }
         }
 
-        // Check for remaining keys & trigger Low Stock alert
         const remainingCount = updatedLicenseKeysPool.filter(
           k => k.productId === item.product.id && (k.status === 'available' || k.status === 'Available')
         ).length;
@@ -1819,7 +1894,6 @@ export default function App() {
           );
         }
 
-        // Deduct software available quantity
         updatedProductsPool = updatedProductsPool.map(p => {
           if (p.id === item.product.id) {
             const nextStock = Math.max(0, p.stock - item.quantity);
@@ -1830,7 +1904,6 @@ export default function App() {
 
         return { ...item, assignedKeys: assignedKeysList };
       } else {
-        // Physical hardware stock deduction
         updatedProductsPool = updatedProductsPool.map(p => {
           if (p.id === item.product.id) {
             const nextStock = Math.max(0, p.stock - item.quantity);
@@ -1843,14 +1916,12 @@ export default function App() {
       }
     });
 
-    // Save state pools back
     setLicenseKeys(updatedLicenseKeysPool);
     setProducts(updatedProductsPool);
     if (newHistoryEntries.length > 0) {
       setLicenseHistory(prev => [...newHistoryEntries, ...prev]);
     }
 
-    // Increment coupon usages if a coupon code was entered
     if (newOrder.couponCode) {
       setCoupons(prevCoupons =>
         prevCoupons.map(c =>
@@ -1866,31 +1937,8 @@ export default function App() {
       items: modifiedItems
     };
 
-    setOrders([compiledFinalOrder, ...orders]);
-
-    // Persist newly placed order directly to backend server database
-    fetch('/api/store/order-sync', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || ''}`
-      },
-      body: JSON.stringify({ order: compiledFinalOrder })
-    })
-      .then(res => (res.ok ? res.json() : null))
-      .then(data => {
-        if (typeof data?.walletBalance === 'number') {
-          const emailLower = compiledFinalOrder.customerEmail.toLowerCase().trim();
-          setResellers(prev =>
-            prev.map(r =>
-              r.email.toLowerCase().trim() === emailLower
-                ? { ...r, walletBalance: data.walletBalance }
-                : r
-            )
-          );
-        }
-      })
-      .catch(err => console.warn('[SERVER DB] Order persistence skipped:', err));
+    upsertLocalOrder(compiledFinalOrder);
+    syncOrderToServer(compiledFinalOrder);
 
     // Apply B2B Referral Commission ONLY when a different customer purchases via a partner's referral code.
     // Never credit a dealer's own wholesale/prepaid discount or walletAmountUsed back into their wallet!

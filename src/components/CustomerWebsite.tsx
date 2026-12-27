@@ -844,7 +844,34 @@ export default function CustomerWebsite({
     setIsCheckoutOpen(true);
   };
 
-  const createSuccessfulOrder = (
+  const recordCancelledOrder = (orderId: string, paymentId: string, reason: string) => {
+    const safeOrderId = orderId || ('ORD-' + Math.floor(100000 + Math.random() * 900000));
+    const isSoftwareOnly = !cart.some(item => item.product.category === 'hardware');
+    const cancelledOrder: Order = {
+      id: safeOrderId,
+      customerEmail: customerEmail || user?.email || '',
+      customerName: customerName || user?.name || 'Customer',
+      customerPhone: customerPhone || user?.phone || '',
+      items: cart.map(item => ({ product: item.product, quantity: item.quantity })),
+      subtotal,
+      discount: discount + walletDeduction,
+      walletAmountUsed: 0,
+      total: netPayable > 0 ? netPayable : subtotal,
+      couponCode: appliedCoupon?.code,
+      paymentId: paymentId || '',
+      paymentStatus: 'failed',
+      cancelReason: reason,
+      shippingStatus: isSoftwareOnly ? 'not_applicable' : 'pending',
+      createdAt: new Date().toISOString(),
+      optInWhatsApp,
+      b2bReferralCode: isReferralApplied && appliedReferral
+        ? appliedReferral.referralCode
+        : (activeReseller ? activeReseller.referralCode : undefined)
+    };
+    onOrderPlaced(cancelledOrder);
+  };
+
+  const createSuccessfulOrder = async (
     paymentId: string,
     paymentMethodName: string,
     status: 'paid' | 'pending' | 'failed',
@@ -852,29 +879,59 @@ export default function CustomerWebsite({
     walletAlreadyDeducted?: boolean
   ) => {
     if (precompiledOrder) {
+      const effectiveStatus: 'paid' | 'pending' | 'failed' =
+        precompiledOrder.paymentStatus === 'failed'
+          ? 'failed'
+          : precompiledOrder.paymentStatus === 'pending'
+          ? 'pending'
+          : status;
+
+      let finalWalletUsed =
+        precompiledOrder.walletAmountUsed !== undefined
+          ? Number(precompiledOrder.walletAmountUsed || 0)
+          : walletDeduction > 0
+          ? walletDeduction
+          : 0;
+      let resolvedStatus = effectiveStatus;
+      let cancelReason: string | undefined = precompiledOrder.cancelReason;
+
+      if (resolvedStatus === 'paid' && !walletAlreadyDeducted && walletDeduction > 0) {
+        const deductRes = await deductWalletBalance(walletDeduction, precompiledOrder.id);
+        if (!deductRes.ok) {
+          resolvedStatus = 'failed';
+          finalWalletUsed = 0;
+          cancelReason = deductRes.error || 'Wallet balance could not be deducted.';
+          addNotification('Order Cancelled', cancelReason, 'error');
+        }
+      }
+
       const enrichedOrder: Order = {
         ...precompiledOrder,
-        walletAmountUsed:
-          precompiledOrder.walletAmountUsed !== undefined
-            ? precompiledOrder.walletAmountUsed
-            : walletDeduction > 0
-            ? walletDeduction
-            : undefined
+        paymentStatus: resolvedStatus,
+        cancelReason,
+        walletAmountUsed: finalWalletUsed > 0 ? finalWalletUsed : undefined
       };
-      if (!walletAlreadyDeducted && walletDeduction > 0) {
-        void deductWalletBalance(walletDeduction, enrichedOrder.id);
-      }
       onOrderPlaced(enrichedOrder);
-      setCart([]);
-      setAppliedCoupon(null);
-      setCouponCodeInput('');
-      setIsRazorpayOpen(false);
-      setIsAlternativeOpen(false);
-      setPaymentReference('');
-      setUploadedReceipt('');
-      addNotification('Order Completed', `Payment Verified. Order ${enrichedOrder.id} successfully registered.`, 'success');
-      addNotification('Delivery Note', 'Software licenses, SMTP Invoice and WhatsApp alerts delivered instantly.', 'success');
-      setCurrentScreen('dashboard');
+      if (resolvedStatus === 'paid') {
+        setCart([]);
+        setAppliedCoupon(null);
+        setCouponCodeInput('');
+        setIsRazorpayOpen(false);
+        setIsAlternativeOpen(false);
+        setPaymentReference('');
+        setUploadedReceipt('');
+        addNotification('Order Completed', `Payment Verified. Order ${enrichedOrder.id} successfully registered.`, 'success');
+        addNotification('Delivery Note', 'Software licenses, SMTP Invoice and WhatsApp alerts delivered instantly.', 'success');
+        setCurrentScreen('dashboard');
+      } else {
+        setIsRazorpayOpen(false);
+        addNotification(
+          'Order Cancelled',
+          cancelReason || `Order ${enrichedOrder.id} could not be completed and was marked as Cancel.`,
+          'error'
+        );
+        setCurrentScreen('dashboard');
+      }
       return;
     }
 
@@ -907,25 +964,43 @@ export default function CustomerWebsite({
         : (activeReseller ? activeReseller.referralCode : undefined)
     };
 
-    if (!walletAlreadyDeducted && walletDeduction > 0) {
-      void deductWalletBalance(walletDeduction, randomOrderId);
+    let finalWalletUsed = walletDeduction > 0 ? walletDeduction : 0;
+    let finalStatus: 'paid' | 'pending' | 'failed' = status;
+    let cancelReason: string | undefined;
+
+    if (finalStatus === 'paid' && !walletAlreadyDeducted && walletDeduction > 0) {
+      const deductRes = await deductWalletBalance(walletDeduction, randomOrderId);
+      if (!deductRes.ok) {
+        finalStatus = 'failed';
+        finalWalletUsed = 0;
+        cancelReason = deductRes.error || 'Wallet balance could not be deducted.';
+      }
     }
 
-    onOrderPlaced(newOrder);
-    setCart([]);
-    setAppliedCoupon(null);
-    setCouponCodeInput('');
-    setIsRazorpayOpen(false);
-    setIsAlternativeOpen(false);
-    setPaymentReference('');
-    setUploadedReceipt('');
-    setReferralCodeInput('');
-    setIsReferralApplied(false);
-    setAppliedReferral(null);
+    const updatedOrder: Order = {
+      ...newOrder,
+      paymentStatus: finalStatus,
+      cancelReason,
+      walletAmountUsed: finalWalletUsed > 0 ? finalWalletUsed : undefined
+    };
 
-    if (status === 'paid') {
+    onOrderPlaced(updatedOrder);
+    if (finalStatus === 'paid') {
+      setCart([]);
+      setAppliedCoupon(null);
+      setCouponCodeInput('');
+      setIsRazorpayOpen(false);
+      setIsAlternativeOpen(false);
+      setPaymentReference('');
+      setUploadedReceipt('');
+      setReferralCodeInput('');
+      setIsReferralApplied(false);
+      setAppliedReferral(null);
       addNotification('Order Completed', `Payment Verified. Order ${randomOrderId} successfully registered.`, 'success');
       addNotification('Delivery Note', 'Software licenses, SMTP Invoice and WhatsApp alerts delivered instantly.', 'success');
+    } else if (finalStatus === 'failed') {
+      setIsRazorpayOpen(false);
+      addNotification('Order Cancelled', cancelReason || `Order ${randomOrderId} was cancelled.`, 'error');
     } else {
       addNotification('Order Submitted', `Order ${randomOrderId} registered. Payment is pending admin verification.`, 'info');
       addNotification('Alternative Method', 'Once the administrator verifies your transfer, your license keys will be dispatched.', 'info');
@@ -1287,18 +1362,26 @@ export default function CustomerWebsite({
               })
             });
             const verifyData = await verifyRes.json();
-            if (verifyRes.ok && verifyData.success) {
-              setRazorpaySuccessOrder(verifyData.order);
-              setRazorpayStep('success');
-              createSuccessfulOrder(paymentResponse.razorpay_payment_id, 'Razorpay Secure', 'paid', verifyData.order);
-              addNotification('License Delivered', 'Your purchase is verified and license keys are active!', 'success');
+            if (verifyRes.ok && verifyData.success && verifyData.order) {
+              if (verifyData.order.paymentStatus === 'paid') {
+                setRazorpaySuccessOrder(verifyData.order);
+                setRazorpayStep('success');
+                await createSuccessfulOrder(paymentResponse.razorpay_payment_id, 'Razorpay Secure', 'paid', verifyData.order);
+                addNotification('License Delivered', 'Your purchase is verified and license keys are active!', 'success');
+              } else {
+                await createSuccessfulOrder(paymentResponse.razorpay_payment_id, 'Razorpay Secure', 'failed', verifyData.order);
+              }
             } else {
-              createSuccessfulOrder(paymentResponse.razorpay_payment_id, 'Razorpay Secure', 'paid');
-              setRazorpayStep('success');
+              const reason = verifyData?.error || 'Payment verification failed.';
+              recordCancelledOrder(orderId, paymentResponse.razorpay_payment_id, reason);
+              setIsRazorpayOpen(false);
+              addNotification('Order Cancelled', reason, 'error');
             }
-          } catch (vErr) {
-            createSuccessfulOrder(paymentResponse.razorpay_payment_id, 'Razorpay Secure', 'paid');
-            setRazorpayStep('success');
+          } catch (vErr: any) {
+            const reason = vErr?.message || 'Unable to verify payment with server.';
+            recordCancelledOrder(orderId, paymentResponse.razorpay_payment_id, reason);
+            setIsRazorpayOpen(false);
+            addNotification('Order Cancelled', reason, 'error');
           }
         },
         prefill: {
@@ -1330,7 +1413,10 @@ export default function CustomerWebsite({
         },
         modal: {
           ondismiss: function () {
-            addNotification('Payment Cancelled', 'Razorpay checkout window was closed. You can pick another payment option.', 'info');
+            if (orderId) {
+              recordCancelledOrder(orderId, '', 'Payment checkout was cancelled before completion.');
+            }
+            addNotification('Payment Cancelled', 'Razorpay checkout window was closed. Order marked as Cancel.', 'warning');
             setRazorpayStep('checkout');
             setIsRazorpayOpen(true);
           }
@@ -1338,7 +1424,11 @@ export default function CustomerWebsite({
       };
       const rzp = new (window as any).Razorpay(options);
       rzp.on('payment.failed', function (resp: any) {
-        addNotification('Payment Failed', resp.error?.description || 'Payment was not completed on Razorpay.', 'error');
+        const failReason = resp.error?.description || 'Payment failed on Razorpay.';
+        if (orderId) {
+          recordCancelledOrder(orderId, resp.error?.metadata?.payment_id || '', failReason);
+        }
+        addNotification('Payment Failed', `${failReason} Order marked as Cancel.`, 'error');
         setRazorpayStep('checkout');
         setIsRazorpayOpen(true);
       });
