@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, ShieldCheck, Mail, Smartphone, User, Lock, Eye, EyeOff, ArrowRight, Loader2, KeyRound, UserPlus, MessageSquare, Building2, Sparkles, CheckCircle2, Award, FileText, MapPin, Star, Clock, CreditCard, ChevronLeft, ChevronRight, Rocket, Headphones, AlertCircle
 } from 'lucide-react';
-import { isSupabaseConfigured } from '../lib/supabase';
 import { B2BReseller } from '../types';
 import VeeraitLogo from './VeeraitLogo';
 
@@ -1138,17 +1137,6 @@ export default function AuthModal({
               {view === 'reset-password' && 'Define password and complete recovery'}
             </p>
           </div>
-
-          {/* WARNING FOR DEMO */}
-          {!isSupabaseConfigured && (
-            <div className="bg-amber-50 border border-amber-200/60 rounded-2xl p-3 text-[11px] text-amber-800 mb-5 flex items-start gap-2">
-              <span className="text-sm">⚠️</span>
-              <div>
-                <p className="font-bold">Offline Demo Mode Active</p>
-                <p className="opacity-90 mt-0.5">Supabase credentials strictly not configured. Registration and login are fully simulated locally.</p>
-              </div>
-            </div>
-          )}
 
           {/* VIEW: 1. LOGIN */}
           {view === 'login' && (
