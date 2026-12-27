@@ -9983,8 +9983,8 @@ export default function AdminPanel({
                         </label>
                         <input
                           type="number"
-                          min={100}
-                          step={100}
+                          min={1}
+                          step={1}
                           value={dealerDraft.minWalletTopup}
                           onChange={(e) => setDealerDraft(prev => ({ ...prev, minWalletTopup: Math.floor(Number(e.target.value) || 0) }))}
                           className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"

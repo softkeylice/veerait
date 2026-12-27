@@ -4,7 +4,7 @@ export const DEFAULT_DEALER_SETTINGS: DealerSettings = {
   dealerDiscountPct: 20,
   prepaidDiscountPct: 2,
   prepaidDiscountEnabled: true,
-  minWalletTopup: 500,
+  minWalletTopup: 1,
   signupCashbackAmount: 0,
   cashbackSlabs: [
     { minAmount: 5000, pct: 2 },
@@ -33,7 +33,7 @@ export function sanitizeDealerSettings(input: any): DealerSettings {
       : DEFAULT_DEALER_SETTINGS.prepaidDiscountEnabled;
 
   const minWalletTopup = Number.isFinite(rawMinTopup)
-    ? Math.max(100, Math.min(1000000, Math.floor(rawMinTopup)))
+    ? Math.max(1, Math.min(1000000, Math.floor(rawMinTopup)))
     : DEFAULT_DEALER_SETTINGS.minWalletTopup;
 
   const signupCashbackAmount = Number.isFinite(rawSignupBonus)

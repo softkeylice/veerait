@@ -5538,8 +5538,8 @@ app.use(async (req, res, next) => {
       if (!Number.isFinite(prepaidDiscountPct) || prepaidDiscountPct < 0 || prepaidDiscountPct > 50) {
         return res.status(400).json({ error: "Prepaid order discount must be between 0% and 50%." });
       }
-      if (!Number.isFinite(minWalletTopup) || minWalletTopup < 100 || minWalletTopup > 1000000) {
-        return res.status(400).json({ error: "Minimum wallet top-up must be between ₹100 and ₹10,00,000." });
+      if (!Number.isFinite(minWalletTopup) || minWalletTopup < 1 || minWalletTopup > 1000000) {
+        return res.status(400).json({ error: "Minimum wallet top-up must be between ₹1 and ₹10,00,000." });
       }
       if (body.signupCashbackAmount !== undefined) {
         const sb = Number(body.signupCashbackAmount);
