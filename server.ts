@@ -39,6 +39,7 @@ import {
   findRegisteredUserInMysql,
   upsertUserInMysql,
   readUsersFromMysql,
+  getNextSequentialIdFromMysql,
   getNextSequentialOrderNumberFromMysql,
   syncPaymentsTableInMysql,
   syncWebhookLogsTableInMysql
@@ -656,40 +657,36 @@ async function dispatchOrderNotifications(order: any) {
         }).catch(err => console.error("[NOTIFY-ENGINE] order_confirmation dispatch err:", err));
       }
 
-      // Only send separate Admin/Owner WhatsApp alerts if a dedicated admin template is approved on Meta
-      // (supports up to 2 owner numbers; deduplicates & never double-sends to the same customer number)
+      // Always send Owner / Admin WhatsApp order alert (supports up to 2 owner numbers + env fallback)
       const custDigits = customerPhone.replace(/\D/g, "").slice(-10);
-      const adminTemplateName = settings.whatsappTemplates?.new_order_notifications || DEFAULT_TEMPLATES.new_order_notifications;
-      const isDedicatedAdminApproved =
-        adminTemplateName !== "order_confirmation" &&
-        getTemplatesFromCache().some(
-          (t: any) => t.name === adminTemplateName && (t.status === "APPROVED" || t.status === "ACTIVE")
-        );
+      const seenAdminDigits = new Set<string>();
+      const ownerNumbers = [
+        settings.adminPhone || "",
+        settings.adminPhone2 || "",
+        process.env.OWNER_WHATSAPP_NUMBER || "",
+        process.env.ADMIN_PHONE || ""
+      ]
+        .map((n) => String(n || "").trim())
+        .filter((raw) => {
+          const d = raw.replace(/\D/g, "").slice(-10);
+          if (d.length < 10 || seenAdminDigits.has(d)) return false;
+          seenAdminDigits.add(d);
+          return true;
+        });
 
-      if (isDedicatedAdminApproved) {
-        const seenAdminDigits = new Set<string>();
-        const ownerNumbers = [settings.adminPhone || "", settings.adminPhone2 || ""]
-          .map((n) => n.trim())
-          .filter((raw) => {
-            const d = raw.replace(/\D/g, "").slice(-10);
-            if (d.length < 10 || d === custDigits || seenAdminDigits.has(d)) return false;
-            seenAdminDigits.add(d);
-            return true;
-          });
+      const cleanSingleLine = (val: string) =>
+        String(val || "").replace(/[\r\n\t]+/g, " | ").replace(/\s{2,}/g, " ").trim() || "N/A";
 
-        const cleanSingleLine = (val: string) =>
-          String(val || "").replace(/[\r\n\t]+/g, " | ").replace(/\s{2,}/g, " ").trim() || "N/A";
-
-        for (const adminNum of ownerNumbers) {
-          dispatchWhatsAppTemplate("new_order_notifications", adminNum, {
-            orderId,
-            customerName,
-            customerPhone: `+91 ${custDigits || customerPhone}`,
-            items: cleanSingleLine(productsList),
-            amount,
-            licenseKeys: cleanSingleLine(keysList)
-          }).catch(err => console.error(`[NOTIFY-ENGINE] new_order_notifications dispatch err (${adminNum}):`, err));
-        }
+      for (const adminNum of ownerNumbers) {
+        console.log(`[NOTIFY-ENGINE] Dispatching OWNER new_order_notifications alert for ${orderId} to +91 ${adminNum}...`);
+        dispatchWhatsAppTemplate("new_order_notifications", adminNum, {
+          orderId,
+          customerName: `${customerName} (Dealer/Customer)`,
+          customerPhone: `+91 ${custDigits || customerPhone}`,
+          items: cleanSingleLine(`${productsList} | Phone: +91 ${custDigits || customerPhone}`),
+          amount,
+          licenseKeys: cleanSingleLine(keysList)
+        }).catch(err => console.error(`[NOTIFY-ENGINE] new_order_notifications dispatch err (${adminNum}):`, err));
       }
 
       results.whatsapp = "dispatched_templates_initiated";
@@ -2878,10 +2875,11 @@ app.use(async (req, res, next) => {
       return res.status(400).json({ error: "Email is already registered." });
     }
 
-    const role = req.body.role === "admin" ? "admin" : (req.body.role === "b2b" ? "b2b" : "customer");
+    const role = req.body.role === "b2b" ? "b2b" : "customer";
+    const nextUserId = String(await allocateSequentialId("users"));
 
     const newUser: any = {
-      id: "usr-" + Math.random().toString(36).substring(2, 11),
+      id: nextUserId,
       username,
       name,
       email,
@@ -2918,13 +2916,9 @@ app.use(async (req, res, next) => {
 
     const cookies = [
       `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
+      `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
       `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=7200`
     ];
-    if (role === "admin") {
-      cookies.push(`admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`);
-    } else {
-      cookies.push(`customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`);
-    }
     res.setHeader("Set-Cookie", cookies);
 
     // Provision B2B reseller record + server-enforced welcome signup cashback bonus (if role === 'b2b')
@@ -3458,8 +3452,9 @@ app.use(async (req, res, next) => {
       if (!userLocal) {
         // Auto-register user if logging in with a new verified Email or Mobile!
         const defaultUsername = (type === "mobile" ? "user_" + cleanedVal.slice(-4) : cleanedVal.split("@")[0]) + Math.floor(100 + Math.random() * 900);
+        const nextOtpUserId = String(await allocateSequentialId("users"));
         userLocal = {
-          id: "usr-" + Math.random().toString(36).substring(2, 11),
+          id: nextOtpUserId,
           username: defaultUsername,
           name: type === "mobile" ? `Customer (+91 ${cleanedVal.slice(-10)})` : cleanedVal.split("@")[0],
           email: type === "email" ? cleanedVal : `${cleanedVal.slice(-10)}@customer.veerait.com`,
@@ -7235,8 +7230,9 @@ app.use(async (req, res, next) => {
 
       let bonusTx: any | null = null;
       if (signupBonus > 0) {
+        const nextTxId = String(await allocateSequentialId("wallet_transactions"));
         bonusTx = {
-          id: `tx-signup-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          id: nextTxId,
           resellerId: newReseller.userId,
           type: "cashback",
           amount: signupBonus,
@@ -7383,19 +7379,62 @@ app.use(async (req, res, next) => {
   }
   autoSeedCatalogOnStartup();
 
+  // Universal sequential ID allocator starting cleanly from 1 (1, 2, 3...)
+  async function allocateSequentialId(
+    entity: "users" | "b2b_resellers" | "orders" | "license_keys" | "license_history" | "wallet_transactions" | "payments" | "banners" | "products" | "categories" | "webhook_logs"
+  ): Promise<number> {
+    if (isMysqlConfigured()) {
+      return getNextSequentialIdFromMysql(entity);
+    }
+    const db = readStoreDb();
+    let list: any[] = [];
+    if (entity === "users") list = readUsers();
+    else if (entity === "orders") list = db.orders;
+    else if (entity === "b2b_resellers") list = db.resellers;
+    else if (entity === "license_keys") list = db.licenseKeys;
+    else if (entity === "license_history") list = db.licenseHistory;
+    else if (entity === "wallet_transactions") list = db.walletTransactions;
+    else if (entity === "banners") list = db.banners;
+    else if (entity === "products") list = db.products;
+    else if (entity === "categories") list = db.categories;
+    else if (entity === "payments") list = readPaymentsDb();
+    else if (entity === "webhook_logs") list = readWebhooksDb();
+
+    let maxNum = 0;
+    for (const item of list) {
+      const raw = String(item?.id || item?.userId || "");
+      const m = raw.match(/(\d+)$/);
+      if (m && m[1].length <= 8) {
+        const n = parseInt(m[1], 10);
+        if (Number.isFinite(n) && n > maxNum) maxNum = n;
+      }
+    }
+    return Math.max(list.filter((x) => x?.id !== "usr-admin-veer96").length, maxNum) + 1;
+  }
+
   // Sequential Order ID generator starting cleanly from 1 (ORD-1, ORD-2, ORD-3...)
   app.get("/api/store/next-order-id", async (req, res) => {
     try {
-      if (isMysqlConfigured()) {
-        const seq = await getNextSequentialOrderNumberFromMysql();
-        return res.json({ ok: true, seq, orderId: `ORD-${seq}` });
-      }
-      const db = readStoreDb();
-      const nextSeq = db.orders.length + 1;
-      return res.json({ ok: true, seq: nextSeq, orderId: `ORD-${nextSeq}` });
+      const seq = await allocateSequentialId("orders");
+      return res.json({ ok: true, seq, orderId: `ORD-${seq}` });
     } catch (err) {
       console.error("[ORDER SEQ] Failed to compute next order id:", err);
       return res.status(500).json({ error: "Failed to generate order ID." });
+    }
+  });
+
+  // Admin: sequential ID generator for any entity starting cleanly from 1
+  app.get("/api/admin/next-id", authenticateJwt, requireAdmin, async (req: any, res: any) => {
+    const entity = String(req.query?.entity || "").trim() as any;
+    const allowed = new Set(["users", "b2b_resellers", "orders", "license_keys", "license_history", "wallet_transactions", "payments", "banners", "products", "categories", "webhook_logs"]);
+    if (!allowed.has(entity)) {
+      return res.status(400).json({ error: "Invalid entity name." });
+    }
+    try {
+      const seq = await allocateSequentialId(entity);
+      return res.json({ ok: true, entity, seq, id: entity === "orders" ? `ORD-${seq}` : String(seq) });
+    } catch (err) {
+      return res.status(500).json({ error: "Failed to allocate sequential ID." });
     }
   });
 
@@ -7615,6 +7654,13 @@ app.use(async (req, res, next) => {
           const authUserId = String(req.user?.id || req.user?.userId || "");
           walletResult = await applyServerWalletDeduction(orderEmail, authUserId, requestedWalletUsed, order.id);
         }
+      }
+
+      // Trigger automatic Customer/Dealer + Owner WhatsApp & Email dispatch for newly created paid orders (e.g., Wallet orders)
+      if (existsIdx === -1 && order.paymentStatus === "paid") {
+        void dispatchOrderNotifications(order).catch((notifyErr) =>
+          console.error(`[ORDER-SYNC] Notification dispatch failed for ${order.id}:`, notifyErr)
+        );
       }
 
       return res.json({
@@ -7975,7 +8021,9 @@ app.use(async (req, res, next) => {
 
       const { db } = await loadUnifiedStoreDb();
       const txId = `wallet_rzp_${orderId}`;
-      const existingTx = db.walletTransactions.find((t: any) => t.id === txId);
+      const existingTx = db.walletTransactions.find(
+        (t: any) => t.id === txId || (paymentId && t.paymentRef === paymentId && t.type === "topup")
+      );
 
       let resellerIdx = db.resellers.findIndex(
         (r: any) =>
@@ -8029,8 +8077,9 @@ app.use(async (req, res, next) => {
         db.resellers.unshift(targetReseller);
       }
 
+      const nextTopupSeqId = String(await allocateSequentialId("wallet_transactions"));
       const topupTx = {
-        id: txId,
+        id: nextTopupSeqId,
         resellerId: targetReseller.userId,
         type: "topup",
         amount,
@@ -8044,8 +8093,9 @@ app.use(async (req, res, next) => {
 
       let cashbackTx: any = null;
       if (cashbackBonus > 0) {
+        const nextCbSeqId = String(await allocateSequentialId("wallet_transactions"));
         cashbackTx = {
-          id: `wallet_cb_${orderId}`,
+          id: nextCbSeqId,
           resellerId: targetReseller.userId,
           type: "cashback",
           amount: cashbackBonus,

@@ -359,8 +359,8 @@ function resolveUserSelection(msg: InboundWhatsAppMessage): string {
     return "support";
   }
 
-  // Match Order ID lookup pattern (e.g., ORD-123456 or order_XXXX)
-  if (/^(ord[-_]?[a-z0-9]{4,}|order[_-][a-z0-9]{4,})$/i.test(rawText)) {
+  // Match Order ID lookup pattern (e.g., ORD-1, ORD-123456 or order_XXXX)
+  if (/^(ord[-_]?[a-z0-9]{1,}|order[_-][a-z0-9]{1,})$/i.test(rawText)) {
     return `order_lookup:${rawText}`;
   }
 

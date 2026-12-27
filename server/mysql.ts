@@ -478,21 +478,51 @@ export async function readUsersFromMysql(): Promise<any[]> {
   }
 }
 
-export async function getNextSequentialOrderNumberFromMysql(): Promise<number> {
+const ALLOWED_SEQ_TABLES = new Set([
+  "users",
+  "b2b_resellers",
+  "orders",
+  "license_keys",
+  "license_history",
+  "wallet_transactions",
+  "payments",
+  "banners",
+  "products",
+  "categories",
+  "webhook_logs"
+]);
+
+export async function getNextSequentialIdFromMysql(tableName: string): Promise<number> {
+  if (!ALLOWED_SEQ_TABLES.has(tableName)) {
+    throw new Error(`Invalid sequential ID table: ${tableName}`);
+  }
   const pool = getMysqlPool();
   if (!pool) return 1;
   try {
     await pool.query(MYSQL_TABLE_DDL[MYSQL_TABLE_DDL.length - 1]);
-    const [orderRows] = await pool.query<RowDataPacket[]>("SELECT COALESCE(MAX(`seq_id`), 0) AS max_seq FROM `orders`");
-    const maxOrderSeq = Number(orderRows[0]?.max_seq || 0);
-    const saved = await readAppSettingFromMysql<{ lastOrderSeq?: number }>("order_sequence_counter");
-    const nextSeq = Math.max(maxOrderSeq, Number(saved?.lastOrderSeq || 0)) + 1;
-    await saveAppSettingToMysql("order_sequence_counter", { lastOrderSeq: nextSeq });
-    return nextSeq;
+    let maxSeq = 0;
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(`SELECT COALESCE(MAX(\`seq_id\`), 0) AS max_seq FROM \`${tableName}\``);
+      maxSeq = Number(rows[0]?.max_seq || 0);
+    } catch {
+      maxSeq = 0;
+    }
+
+    const counters = (await readAppSettingFromMysql<Record<string, number>>("global_id_counters")) || {};
+    const savedLast = Number(counters[tableName] || 0);
+    const nextId = Math.max(maxSeq, savedLast) + 1;
+
+    counters[tableName] = nextId;
+    await saveAppSettingToMysql("global_id_counters", counters);
+    return nextId;
   } catch (err) {
-    console.error("[MYSQL] Failed generating sequential order number:", err);
+    console.error(`[MYSQL] Failed generating sequential ID for ${tableName}:`, err);
     return 1;
   }
+}
+
+export async function getNextSequentialOrderNumberFromMysql(): Promise<number> {
+  return getNextSequentialIdFromMysql("orders");
 }
 
 export async function autoSeedCatalogToMysql(categories: any[], products: any[]): Promise<{
