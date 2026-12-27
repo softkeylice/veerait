@@ -103,3 +103,26 @@ export function getOrderEffectiveStatus(order: Order): EffectiveOrderStatus {
 export function isOrderValidPaid(order: Order): boolean {
   return getOrderEffectiveStatus(order).isPaid;
 }
+
+export function getOrderInvoiceNumber(order: Order, allOrders: Order[] = []): string | null {
+  if (!isOrderValidPaid(order)) return null;
+
+  if (order.invoiceNumber !== undefined && order.invoiceNumber !== null && String(order.invoiceNumber).trim() !== '') {
+    return String(order.invoiceNumber).trim();
+  }
+
+  const paidSorted = (Array.isArray(allOrders) ? allOrders : [])
+    .filter((o) => isOrderValidPaid(o))
+    .sort((a, b) => {
+      const ta = new Date(a.createdAt || 0).getTime();
+      const tb = new Date(b.createdAt || 0).getTime();
+      if (ta !== tb) return ta - tb;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+
+  const idx = paidSorted.findIndex((o) => o.id === order.id);
+  if (idx >= 0) {
+    return String(1001 + idx);
+  }
+  return '1001';
+}

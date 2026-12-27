@@ -536,7 +536,16 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
   customerState = localUser?.state || "";
 
   // Allocate genuine license keys from local store DB (never fabricate fake keys)
-  const localStoreDb = readStoreDb();
+  const storeDbPathLocal = path.join(process.cwd(), "store_db.json");
+  let localStoreDb: any = { licenseKeys: [], orders: [] };
+  try {
+    if (fs.existsSync(storeDbPathLocal)) {
+      const parsed = JSON.parse(fs.readFileSync(storeDbPathLocal, "utf-8"));
+      if (parsed && typeof parsed === "object") localStoreDb = parsed;
+    }
+  } catch (readErr) {
+    console.warn("[LOCAL FULFILL] Could not read store_db.json:", readErr);
+  }
   let dbMutated = false;
   let allLocalKeysAssigned = true;
 
@@ -574,7 +583,13 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
   });
 
   if (dbMutated && allLocalKeysAssigned) {
-    writeStoreDb(localStoreDb);
+    try {
+      const tmp = `${storeDbPathLocal}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ ...localStoreDb, updatedAt: new Date().toISOString() }, null, 2), "utf-8");
+      fs.renameSync(tmp, storeDbPathLocal);
+    } catch (writeErr) {
+      console.warn("[LOCAL FULFILL] Could not write store_db.json:", writeErr);
+    }
   }
 
   const compiledOrder = {
@@ -622,6 +637,36 @@ function formatOrderAmountInr(rawVal: any): string {
   }
   const num = Number(rawVal ?? 0);
   return `₹${(Number.isFinite(num) ? num : 0).toFixed(2)}`;
+}
+
+function resolveInvoiceNumberModuleSafe(orderObj: any): string {
+  if (orderObj?.invoiceNumber !== undefined && orderObj?.invoiceNumber !== null && String(orderObj.invoiceNumber).trim() !== "") {
+    return String(orderObj.invoiceNumber).trim();
+  }
+  try {
+    const dbPath = path.join(process.cwd(), "store_db.json");
+    const orders: any[] = fs.existsSync(dbPath)
+      ? (JSON.parse(fs.readFileSync(dbPath, "utf-8"))?.orders || [])
+      : [];
+    const paidOrders = orders
+      .filter((o: any) => o?.paymentStatus === "paid")
+      .sort((a: any, b: any) => {
+        const ta = new Date(a.createdAt || 0).getTime();
+        const tb = new Date(b.createdAt || 0).getTime();
+        if (ta !== tb) return ta - tb;
+        return String(a.id || "").localeCompare(String(b.id || ""));
+      });
+    const idx = paidOrders.findIndex((o: any) => o.id === orderObj?.id);
+    if (idx >= 0) return String(1001 + idx);
+    let maxInv = 1000;
+    for (const o of paidOrders) {
+      const n = parseInt(String(o.invoiceNumber || ""), 10);
+      if (Number.isFinite(n) && n > maxInv) maxInv = n;
+    }
+    return String(Math.max(maxInv + 1, 1001 + paidOrders.length));
+  } catch {
+    return "1001";
+  }
 }
 
 // Function to send notifications (strictly once per orderId)
@@ -834,8 +879,9 @@ async function dispatchOrderNotifications(order: any) {
             </div>
             <div style="text-align: right;">
               <span style="background-color: #ecfdf5; color: #047857; padding: 4px 10px; border-radius: 99px; font-size: 10px; font-weight: bold; border: 1px solid #a7f3d0; text-transform: uppercase;">PAID</span>
-              <p style="font-size: 11px; font-weight: bold; margin: 10px 0 0 0; font-family: monospace;">Order ID: ${orderId}</p>
-              <p style="font-size: 10px; color: #64748b; margin: 2px 0 0 0;">Date: ${new Date(order.createdAt || Date.now()).toLocaleDateString()}</p>
+              <p style="font-size: 12px; font-weight: bold; margin: 10px 0 0 0; font-family: monospace;">Invoice No: ${resolveInvoiceNumberModuleSafe(order)}</p>
+              <p style="font-size: 10px; color: #64748b; margin: 2px 0 0 0; font-family: monospace;">Order ID: ${orderId}</p>
+              <p style="font-size: 10px; color: #64748b; margin: 2px 0 0 0;">Date: ${new Date(order.createdAt || Date.now()).toLocaleDateString("en-IN")}</p>
             </div>
           </div>
 
@@ -7438,6 +7484,32 @@ app.use(async (req, res, next) => {
     return Math.max(list.filter((x) => x?.id !== "usr-admin-veer96").length, maxNum) + 1;
   }
 
+  // Resolve sequential Invoice Number starting strictly from 1001 for PAID orders only
+  function resolveInvoiceNumber(orderObj: any): string {
+    if (orderObj?.invoiceNumber !== undefined && orderObj?.invoiceNumber !== null && String(orderObj.invoiceNumber).trim() !== "") {
+      return String(orderObj.invoiceNumber).trim();
+    }
+    const db = readStoreDb();
+    const paidOrders = (db.orders || [])
+      .filter((o: any) => o.paymentStatus === "paid")
+      .sort((a: any, b: any) => {
+        const ta = new Date(a.createdAt || 0).getTime();
+        const tb = new Date(b.createdAt || 0).getTime();
+        if (ta !== tb) return ta - tb;
+        return String(a.id || "").localeCompare(String(b.id || ""));
+      });
+    const existingIdx = paidOrders.findIndex((o: any) => o.id === orderObj?.id);
+    if (existingIdx >= 0) {
+      return String(1001 + existingIdx);
+    }
+    let maxInv = 1000;
+    for (const o of paidOrders) {
+      const n = parseInt(String(o.invoiceNumber || ""), 10);
+      if (Number.isFinite(n) && n > maxInv) maxInv = n;
+    }
+    return String(Math.max(maxInv + 1, 1001 + paidOrders.length));
+  }
+
   // Sequential Order ID generator starting cleanly from 1 (ORD-1, ORD-2, ORD-3...)
   app.get("/api/store/next-order-id", async (req, res) => {
     try {
@@ -7685,6 +7757,12 @@ app.use(async (req, res, next) => {
           order.cancelReason = `License key not assigned for "${missingKeyItem?.product?.name || "Software"}". Order marked as Cancel.`;
           orderCancelled = true;
         }
+      }
+
+      if (order.paymentStatus === "paid" && !orderCancelled && !order.invoiceNumber) {
+        order.invoiceNumber = resolveInvoiceNumber(order);
+      } else if (order.paymentStatus !== "paid") {
+        delete order.invoiceNumber;
       }
 
       if (existsIdx >= 0) {
@@ -8496,8 +8574,11 @@ app.use(async (req, res, next) => {
       }
     }
 
-    // B. SMTP Email dispatch (Support both SMTP_ and SMPT_ prefixes due to common user typo)
+    // B. SMTP Email dispatch (ONLY send tax invoice email for PAID orders — never bill unpaid/cancelled orders!)
     if (channel === "all" || channel === "email") {
+      if (order.paymentStatus !== "paid") {
+        results.email = "skipped_unpaid_no_invoice";
+      } else {
       const smtpHost = cleanConfigValue(settings.smtpHost, process.env.SMTP_HOST || process.env.SMPT_HOST);
       const smtpUser = cleanConfigValue(settings.smtpUser, process.env.SMTP_USER || process.env.SMPT_USER);
       const smtpPassword = cleanConfigValue(settings.smtpPassword, process.env.SMTP_PASSWORD || process.env.SMPT_PASSWORD);
@@ -8532,6 +8613,7 @@ app.use(async (req, res, next) => {
           const cgst = isIntrastate ? totalGst / 2 : 0;
           const sgst = isIntrastate ? totalGst / 2 : 0;
           const igst = isIntrastate ? 0 : totalGst;
+          const invoiceNumberLabel = resolveInvoiceNumber(order);
 
           const htmlInvoice = `
             <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; padding: 30px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff; color: #334155;">
@@ -8542,9 +8624,10 @@ app.use(async (req, res, next) => {
               </div>
 
               <div style="margin-bottom: 25px; font-size: 14px;">
+                <p style="margin: 4px 0;"><strong>Invoice No:</strong> <span style="font-family: monospace; color: #0f172a; font-weight: 800;">${invoiceNumberLabel}</span></p>
                 <p style="margin: 4px 0;"><strong>Order ID:</strong> <span style="font-family: monospace; color: #2563eb; font-weight: 700;">${orderId}</span></p>
-                <p style="margin: 4px 0;"><strong>Transaction Ref:</strong> <span style="font-family: monospace;">${order.paymentId || "Simulated"}</span></p>
-                <p style="margin: 4px 0;"><strong>Date:</strong> ${new Date(order.createdAt).toLocaleString()}</p>
+                <p style="margin: 4px 0;"><strong>Transaction Ref:</strong> <span style="font-family: monospace;">${order.paymentId || "N/A"}</span></p>
+                <p style="margin: 4px 0;"><strong>Date:</strong> ${new Date(order.createdAt).toLocaleString("en-IN")}</p>
                 <p style="margin: 4px 0;"><strong>Customer Name:</strong> ${customerName}</p>
                 <p style="margin: 4px 0;"><strong>Billing Email:</strong> ${customerEmail}</p>
               </div>
@@ -8613,8 +8696,8 @@ app.use(async (req, res, next) => {
           await transporter.sendMail({
             from: `"Shri Saptashrungi Enterprises" <${smtpUser}>`,
             to: customerEmail,
-            subject: `Shri Saptashrungi Enterprises Order Invoice - ${orderId}`,
-            text: `Thank you for your order! Order ID: ${orderId}. Total Amount: ${amount}. Your license keys have been dispatched successfully.`,
+            subject: `Shri Saptashrungi Enterprises Tax Invoice #${invoiceNumberLabel} (Order ${orderId})`,
+            text: `Thank you for your order! Invoice No: ${invoiceNumberLabel}. Order ID: ${orderId}. Total Amount: ${amount}. Your license keys have been dispatched successfully.`,
             html: htmlInvoice
           });
 
@@ -8629,12 +8712,14 @@ app.use(async (req, res, next) => {
         console.log(`\n================================================================`);
         console.log(`[SMTP SIMULATED SUCCESS] DISPATCH LOG`);
         console.log(`To: ${customerEmail}`);
+        console.log(`Invoice No: ${resolveInvoiceNumber(order)}`);
         console.log(`Order ID: ${orderId}`);
         console.log(`Amount: ${amount}`);
         console.log(`Details: HTML Invoice & Activation licenses generated.`);
         console.log(`================================================================\n`);
         
         results.email = "simulated_dispatch_successfully";
+      }
       }
     }
 

@@ -16,6 +16,7 @@ import {
 import { Order, Product, B2BReseller, WalletTransaction, DealerSettings } from '../types';
 import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
 import MyOrdersView from './MyOrdersView';
+import { getOrderInvoiceNumber, isOrderValidPaid } from '../utils/orderStatus';
 
 interface CustomerDashboardProps {
   orders: Order[];
@@ -376,6 +377,10 @@ export default function CustomerDashboard({
     const orderObj = orders.find(o => o.id === orderId);
     if (!orderObj) {
       addNotification('Order Not Found', 'The selected order could not be loaded.', 'error');
+      return;
+    }
+    if (!isOrderValidPaid(orderObj)) {
+      addNotification('Bill Not Allowed', 'Payment nahi hua hai — is order ka bill/invoice generate nahi hoga.', 'error');
       return;
     }
     setIsResendingEmail(true);
@@ -1322,7 +1327,13 @@ export default function CustomerDashboard({
                 orders={userOrders}
                 user={user}
                 addNotification={addNotification}
-                onDownloadInvoice={(order) => setShowInvoiceModal(order)}
+                onDownloadInvoice={(order) => {
+                  if (!isOrderValidPaid(order)) {
+                    addNotification('Bill Not Allowed', 'Payment nahi hua hai — is order ka bill/invoice generate nahi hoga.', 'error');
+                    return;
+                  }
+                  setShowInvoiceModal(order);
+                }}
                 onBrowseStore={() => setCurrentScreen('store')}
               />
             )}
@@ -2118,22 +2129,24 @@ export default function CustomerDashboard({
       </div>
 
       {/* INVOICE MODAL POP-UP */}
-      {showInvoiceModal && (() => {
+      {showInvoiceModal && isOrderValidPaid(showInvoiceModal) && (() => {
         const currentResellerForInvoice = resellers.find(r => r.email.toLowerCase() === showInvoiceModal.customerEmail.toLowerCase());
         const invoiceGstin = currentResellerForInvoice?.gstin || showInvoiceModal.customerGst || '';
         const invoiceState = currentResellerForInvoice?.state || showInvoiceModal.customerState || user?.address || 'Maharashtra';
+        const invoiceNo = getOrderInvoiceNumber(showInvoiceModal, orders) || '1001';
         
         // Reverse GST (18% inclusive)
-        const totalAmountPaid = showInvoiceModal.total;
-        const basePrice = totalAmountPaid / 1.18;
-        const totalGstAmount = totalAmountPaid - basePrice;
+        const totalAmountPaid = Number(showInvoiceModal.total || 0);
+        const basePrice = Math.round((totalAmountPaid / 1.18) * 100) / 100;
+        const totalGstAmount = Math.round((totalAmountPaid - basePrice) * 100) / 100;
         
         const cleanedState = invoiceState.toUpperCase();
         const isMaharashtraOrIntrastate = cleanedState === '' || cleanedState.includes('MAHARASHTRA') || cleanedState.includes('MH') || cleanedState.includes('27');
         
-        const cgstAmount = isMaharashtraOrIntrastate ? totalGstAmount / 2 : 0;
-        const sgstAmount = isMaharashtraOrIntrastate ? totalGstAmount / 2 : 0;
+        const cgstAmount = isMaharashtraOrIntrastate ? Math.round((totalGstAmount / 2) * 100) / 100 : 0;
+        const sgstAmount = isMaharashtraOrIntrastate ? Math.round((totalGstAmount - cgstAmount) * 100) / 100 : 0;
         const igstAmount = isMaharashtraOrIntrastate ? 0 : totalGstAmount;
+        const invoiceItems = Array.isArray(showInvoiceModal.items) ? showInvoiceModal.items : [];
 
         return (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-200 overflow-y-auto">
@@ -2175,10 +2188,11 @@ export default function CustomerDashboard({
 
                   <div className="text-right space-y-1.5">
                     <span className="px-3 py-1 bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-full font-black text-xs uppercase tracking-wider">
-                      {showInvoiceModal.paymentStatus}
+                      PAID
                     </span>
-                    <p className="text-xs sm:text-sm font-extrabold text-slate-900 font-mono mt-1">Receipt: {showInvoiceModal.id}</p>
-                    <p className="text-xs font-semibold text-slate-600">Date: {new Date(showInvoiceModal.createdAt).toLocaleDateString()}</p>
+                    <p className="text-sm sm:text-base font-black text-slate-900 font-mono mt-1">Invoice No: {invoiceNo}</p>
+                    <p className="text-[11px] font-semibold text-slate-500 font-mono">Order ID: {showInvoiceModal.id}</p>
+                    <p className="text-xs font-semibold text-slate-600">Date: {new Date(showInvoiceModal.createdAt).toLocaleDateString('en-IN')}</p>
                   </div>
                 </div>
 
@@ -2216,20 +2230,39 @@ export default function CustomerDashboard({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200 font-semibold text-slate-800">
-                        {showInvoiceModal.items.map((item, idx) => (
-                          <tr key={idx}>
+                        {invoiceItems.length > 0 ? invoiceItems.map((item: any, idx: number) => {
+                          const prodName = item?.product?.name || item?.name || 'Software License Product';
+                          const prodCategory = String(item?.product?.category || item?.category || 'software');
+                          const qty = Math.max(1, Number(item?.quantity || 1));
+                          const rate = Number(item?.product?.price ?? item?.price ?? (invoiceItems.length === 1 ? totalAmountPaid / qty : 0));
+                          return (
+                            <tr key={idx}>
+                              <td className="p-3.5">
+                                <p className="font-black text-slate-900 text-sm sm:text-base">{prodName}</p>
+                                <div className="flex items-center gap-1.5 mt-1">
+                                  <span className="capitalize text-xs font-mono text-slate-600 font-bold">{prodCategory} Activation License</span>
+                                  <span className="text-[10px] bg-slate-100 text-slate-700 font-mono font-bold px-1.5 py-0.5 rounded border border-slate-300">HSN/SAC: {prodCategory === "hardware" ? "8471" : "997331"}</span>
+                                </div>
+                              </td>
+                              <td className="p-3.5 text-center font-mono font-black text-sm">{qty}</td>
+                              <td className="p-3.5 text-right font-mono font-extrabold text-sm">₹{rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                              <td className="p-3.5 text-right font-mono font-black text-slate-950 text-sm">₹{(rate * qty).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            </tr>
+                          );
+                        }) : (
+                          <tr>
                             <td className="p-3.5">
-                              <p className="font-black text-slate-900 text-sm sm:text-base">{item.product.name}</p>
+                              <p className="font-black text-slate-900 text-sm sm:text-base">Digital Software License Purchase</p>
                               <div className="flex items-center gap-1.5 mt-1">
-                                <span className="capitalize text-xs font-mono text-slate-600 font-bold">{item.product.category} Activation License</span>
-                                <span className="text-[10px] bg-slate-100 text-slate-700 font-mono font-bold px-1.5 py-0.5 rounded border border-slate-300">HSN/SAC: {item.product.category === "hardware" ? "8471" : "997331"}</span>
+                                <span className="capitalize text-xs font-mono text-slate-600 font-bold">Software Activation License</span>
+                                <span className="text-[10px] bg-slate-100 text-slate-700 font-mono font-bold px-1.5 py-0.5 rounded border border-slate-300">HSN/SAC: 997331</span>
                               </div>
                             </td>
-                            <td className="p-3.5 text-center font-mono font-black text-sm">{item.quantity}</td>
-                            <td className="p-3.5 text-right font-mono font-extrabold text-sm">₹{item.product.price.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                            <td className="p-3.5 text-right font-mono font-black text-slate-950 text-sm">₹{(item.product.price * item.quantity).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                            <td className="p-3.5 text-center font-mono font-black text-sm">1</td>
+                            <td className="p-3.5 text-right font-mono font-extrabold text-sm">₹{totalAmountPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td className="p-3.5 text-right font-mono font-black text-slate-950 text-sm">₹{totalAmountPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                           </tr>
-                        ))}
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -2240,34 +2273,34 @@ export default function CustomerDashboard({
                   <div className="w-72 space-y-2.5 text-xs sm:text-sm font-semibold text-slate-700">
                     <div className="flex justify-between">
                       <span>Taxable Subtotal (Base)</span>
-                      <span className="font-mono font-bold">₹{basePrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      <span className="font-mono font-bold">₹{basePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
                     {showInvoiceModal.discount > 0 && (
                       <div className="flex justify-between text-emerald-600 font-bold">
                         <span>Promo Discount</span>
-                        <span className="font-mono">-₹{showInvoiceModal.discount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                        <span className="font-mono">-₹{Number(showInvoiceModal.discount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                     )}
                     {isMaharashtraOrIntrastate ? (
                       <>
                         <div className="flex justify-between text-slate-800">
                           <span>CGST (9%)</span>
-                          <span className="font-mono font-bold">₹{cgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                          <span className="font-mono font-bold">₹{cgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         </div>
                         <div className="flex justify-between text-slate-800 font-semibold">
                           <span>SGST (9%)</span>
-                          <span className="font-mono font-bold">₹{sgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                          <span className="font-mono font-bold">₹{sgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         </div>
                       </>
                     ) : (
                       <div className="flex justify-between text-slate-800 font-semibold">
                         <span>IGST (18%)</span>
-                        <span className="font-mono font-bold">₹{igstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                        <span className="font-mono font-bold">₹{igstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-slate-950 font-black text-base sm:text-lg pt-2.5 border-t border-dashed border-slate-300">
                       <span>Final Amount Paid</span>
-                      <span className="font-mono text-blue-600">₹{showInvoiceModal.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      <span className="font-mono text-blue-600">₹{totalAmountPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
                   </div>
                 </div>

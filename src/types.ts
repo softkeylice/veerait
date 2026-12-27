@@ -78,6 +78,7 @@ export interface Order {
   paymentId: string; // Razorpay simulated ID
   paymentStatus: 'paid' | 'pending' | 'failed';
   cancelReason?: string;
+  invoiceNumber?: number | string;
   shippingStatus: 'not_applicable' | 'pending' | 'processing' | 'shipped' | 'out_for_delivery' | 'delivered';
   trackingId?: string;
   courierName?: string;
