@@ -179,12 +179,286 @@ export async function testMysqlConnection(): Promise<{
   }
 }
 
+const MYSQL_TABLE_DDL: string[] = [
+  `CREATE TABLE IF NOT EXISTS \`categories\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(100) NOT NULL,
+    \`name\` VARCHAR(180) NOT NULL,
+    \`slug\` VARCHAR(180) DEFAULT NULL,
+    \`description\` TEXT,
+    \`type\` ENUM('software', 'hardware') NOT NULL DEFAULT 'software',
+    \`item_count\` INT NOT NULL DEFAULT 0,
+    \`total_stock\` INT NOT NULL DEFAULT 0,
+    \`icon\` VARCHAR(120) DEFAULT NULL,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_categories_seq_id\` (\`seq_id\`),
+    KEY \`idx_categories_slug\` (\`slug\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`products\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(128) NOT NULL,
+    \`name\` VARCHAR(255) NOT NULL,
+    \`description\` TEXT,
+    \`long_description\` LONGTEXT,
+    \`category\` ENUM('software', 'hardware') NOT NULL DEFAULT 'software',
+    \`brand_category\` VARCHAR(180) DEFAULT NULL,
+    \`price\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`original_price\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`image\` TEXT,
+    \`images_json\` LONGTEXT,
+    \`rating\` DECIMAL(3,2) NOT NULL DEFAULT 4.80,
+    \`reviews_count\` INT NOT NULL DEFAULT 0,
+    \`stock\` INT NOT NULL DEFAULT 0,
+    \`specs_json\` LONGTEXT,
+    \`features_json\` LONGTEXT,
+    \`bulk_tiers_json\` LONGTEXT,
+    \`installer_url\` TEXT,
+    \`license_required\` TINYINT(1) NOT NULL DEFAULT 1,
+    \`b2b_only\` TINYINT(1) NOT NULL DEFAULT 0,
+    \`featured\` TINYINT(1) NOT NULL DEFAULT 0,
+    \`weight\` VARCHAR(80) DEFAULT NULL,
+    \`dimensions\` VARCHAR(120) DEFAULT NULL,
+    \`seo_title\` VARCHAR(255) DEFAULT NULL,
+    \`seo_description\` TEXT,
+    \`seo_keywords\` TEXT,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_products_seq_id\` (\`seq_id\`),
+    KEY \`idx_products_brand_category\` (\`brand_category\`),
+    KEY \`idx_products_category\` (\`category\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`users\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(128) NOT NULL,
+    \`username\` VARCHAR(120) DEFAULT NULL,
+    \`name\` VARCHAR(180) NOT NULL DEFAULT '',
+    \`email\` VARCHAR(191) NOT NULL,
+    \`phone\` VARCHAR(40) DEFAULT NULL,
+    \`password_hash\` VARCHAR(255) NOT NULL DEFAULT '',
+    \`role\` ENUM('customer', 'b2b', 'admin') NOT NULL DEFAULT 'customer',
+    \`address\` TEXT,
+    \`company\` VARCHAR(220) DEFAULT NULL,
+    \`gst_no\` VARCHAR(40) DEFAULT NULL,
+    \`alternate_mobile\` VARCHAR(40) DEFAULT NULL,
+    \`city\` VARCHAR(120) DEFAULT NULL,
+    \`state\` VARCHAR(120) DEFAULT NULL,
+    \`pin\` VARCHAR(20) DEFAULT NULL,
+    \`cart_json\` LONGTEXT,
+    \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_users_seq_id\` (\`seq_id\`),
+    UNIQUE KEY \`uq_users_email\` (\`email\`),
+    KEY \`idx_users_phone\` (\`phone\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`b2b_resellers\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`user_id\` VARCHAR(128) NOT NULL,
+    \`email\` VARCHAR(191) NOT NULL,
+    \`name\` VARCHAR(180) NOT NULL,
+    \`phone\` VARCHAR(40) DEFAULT NULL,
+    \`alternate_phone\` VARCHAR(40) DEFAULT NULL,
+    \`referral_code\` VARCHAR(64) NOT NULL,
+    \`commission_rate\` DECIMAL(6,2) NOT NULL DEFAULT 10.00,
+    \`wallet_balance\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`lifetime_earnings\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`status\` ENUM('active', 'pending', 'suspended') NOT NULL DEFAULT 'active',
+    \`business_name\` VARCHAR(220) DEFAULT NULL,
+    \`gstin\` VARCHAR(40) DEFAULT NULL,
+    \`pan\` VARCHAR(30) DEFAULT NULL,
+    \`business_address\` TEXT,
+    \`pincode\` VARCHAR(20) DEFAULT NULL,
+    \`city\` VARCHAR(120) DEFAULT NULL,
+    \`state\` VARCHAR(120) DEFAULT NULL,
+    \`verification_method\` ENUM('manual', 'gst_auto') NOT NULL DEFAULT 'manual',
+    \`auto_verified_details_json\` LONGTEXT,
+    \`joined_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`user_id\`),
+    UNIQUE KEY \`uq_resellers_seq_id\` (\`seq_id\`),
+    UNIQUE KEY \`uq_resellers_email\` (\`email\`),
+    UNIQUE KEY \`uq_resellers_referral\` (\`referral_code\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`orders\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(100) NOT NULL,
+    \`customer_email\` VARCHAR(191) NOT NULL,
+    \`customer_name\` VARCHAR(180) NOT NULL DEFAULT 'Customer',
+    \`customer_phone\` VARCHAR(40) DEFAULT NULL,
+    \`customer_gst\` VARCHAR(40) DEFAULT NULL,
+    \`customer_state\` VARCHAR(120) DEFAULT NULL,
+    \`items_json\` LONGTEXT NOT NULL,
+    \`subtotal\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`discount\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`total\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`coupon_code\` VARCHAR(64) DEFAULT NULL,
+    \`payment_id\` VARCHAR(128) DEFAULT NULL,
+    \`payment_status\` ENUM('paid', 'pending', 'failed') NOT NULL DEFAULT 'pending',
+    \`shipping_status\` ENUM('not_applicable', 'pending', 'processing', 'shipped', 'out_for_delivery', 'delivered') NOT NULL DEFAULT 'not_applicable',
+    \`tracking_id\` VARCHAR(128) DEFAULT NULL,
+    \`courier_name\` VARCHAR(120) DEFAULT NULL,
+    \`shipping_address\` TEXT,
+    \`shipping_city\` VARCHAR(120) DEFAULT NULL,
+    \`shipping_pin\` VARCHAR(20) DEFAULT NULL,
+    \`opt_in_whatsapp\` TINYINT(1) NOT NULL DEFAULT 1,
+    \`b2b_referral_code\` VARCHAR(64) DEFAULT NULL,
+    \`b2b_commission_earned\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_orders_seq_id\` (\`seq_id\`),
+    KEY \`idx_orders_email\` (\`customer_email\`),
+    KEY \`idx_orders_created_at\` (\`created_at\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`license_keys\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(128) NOT NULL,
+    \`product_id\` VARCHAR(128) NOT NULL,
+    \`product_name\` VARCHAR(255) NOT NULL DEFAULT '',
+    \`license_key\` VARCHAR(255) NOT NULL,
+    \`status\` ENUM('available', 'assigned', 'revoked', 'sold') NOT NULL DEFAULT 'available',
+    \`assigned_to_email\` VARCHAR(191) DEFAULT NULL,
+    \`assigned_order_id\` VARCHAR(100) DEFAULT NULL,
+    \`assigned_at\` DATETIME DEFAULT NULL,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_license_keys_seq_id\` (\`seq_id\`),
+    KEY \`idx_license_keys_product\` (\`product_id\`, \`status\`),
+    KEY \`idx_license_keys_order\` (\`assigned_order_id\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`license_history\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(128) NOT NULL,
+    \`key_id\` VARCHAR(128) NOT NULL,
+    \`key_string\` VARCHAR(255) NOT NULL,
+    \`product_id\` VARCHAR(128) NOT NULL,
+    \`product_name\` VARCHAR(255) NOT NULL DEFAULT '',
+    \`action\` ENUM('Created', 'Assigned', 'Revoked', 'Reactivated', 'Imported') NOT NULL DEFAULT 'Created',
+    \`details\` TEXT,
+    \`timestamp\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_license_history_seq_id\` (\`seq_id\`),
+    KEY \`idx_license_history_ts\` (\`timestamp\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`wallet_transactions\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(128) NOT NULL,
+    \`reseller_id\` VARCHAR(128) NOT NULL,
+    \`type\` ENUM('commission', 'withdrawal', 'admin_adjustment', 'topup', 'cashback') NOT NULL DEFAULT 'admin_adjustment',
+    \`amount\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`cashback_bonus\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`payment_ref\` VARCHAR(128) DEFAULT NULL,
+    \`status\` ENUM('completed', 'pending', 'failed') NOT NULL DEFAULT 'pending',
+    \`description\` TEXT,
+    \`order_id\` VARCHAR(100) DEFAULT NULL,
+    \`payout_details_json\` LONGTEXT,
+    \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_wallet_tx_seq_id\` (\`seq_id\`),
+    KEY \`idx_wallet_tx_reseller\` (\`reseller_id\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`coupons\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`code\` VARCHAR(64) NOT NULL,
+    \`discount_type\` ENUM('percentage', 'fixed') NOT NULL DEFAULT 'percentage',
+    \`value\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`min_spend\` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    \`expiry_date\` VARCHAR(40) DEFAULT NULL,
+    \`start_date\` VARCHAR(40) DEFAULT NULL,
+    \`end_date\` VARCHAR(40) DEFAULT NULL,
+    \`usage_limit\` INT DEFAULT NULL,
+    \`usage_count\` INT NOT NULL DEFAULT 0,
+    \`active\` TINYINT(1) NOT NULL DEFAULT 1,
+    PRIMARY KEY (\`code\`),
+    UNIQUE KEY \`uq_coupons_seq_id\` (\`seq_id\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`banners\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`id\` VARCHAR(128) NOT NULL,
+    \`title\` VARCHAR(255) NOT NULL DEFAULT '',
+    \`subtitle\` TEXT,
+    \`image\` TEXT,
+    \`desktop_image\` TEXT,
+    \`tablet_image\` TEXT,
+    \`mobile_image\` TEXT,
+    \`link_text\` VARCHAR(120) DEFAULT NULL,
+    \`link_url\` TEXT,
+    \`position\` VARCHAR(100) DEFAULT 'Homepage Slider',
+    \`theme_color\` VARCHAR(80) DEFAULT NULL,
+    \`name\` VARCHAR(180) DEFAULT NULL,
+    \`start_date\` VARCHAR(40) DEFAULT NULL,
+    \`end_date\` VARCHAR(40) DEFAULT NULL,
+    \`active\` TINYINT(1) NOT NULL DEFAULT 1,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`uq_banners_seq_id\` (\`seq_id\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`app_settings\` (
+    \`seq_id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`setting_key\` VARCHAR(64) NOT NULL,
+    \`setting_json\` LONGTEXT NOT NULL,
+    \`updated_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`setting_key\`),
+    UNIQUE KEY \`uq_app_settings_seq_id\` (\`seq_id\`)
+  ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+];
+
+export async function ensureMysqlTables(): Promise<void> {
+  const pool = getMysqlPool();
+  if (!pool) return;
+  for (const ddl of MYSQL_TABLE_DDL) {
+    await pool.query(ddl);
+  }
+}
+
+export async function readUsersFromMysql(): Promise<any[]> {
+  const pool = getMysqlPool();
+  if (!pool) return [];
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>("SELECT * FROM `users` ORDER BY `seq_id` ASC");
+    return rows.map((u) => ({
+      seqId: u.seq_id !== undefined ? Number(u.seq_id) : undefined,
+      id: u.id,
+      username: u.username || String(u.email || "").split("@")[0],
+      name: u.name || "",
+      email: u.email,
+      phone: u.phone || "",
+      passwordHash: u.password_hash || "",
+      role: u.role || "customer",
+      address: u.address || "",
+      company: u.company || "",
+      gstNo: u.gst_no || "",
+      alternateMobile: u.alternate_mobile || "",
+      city: u.city || "",
+      state: u.state || "",
+      pin: u.pin || "",
+      cart: safeJsonParse<any[]>(u.cart_json, [])
+    }));
+  } catch (err) {
+    console.error("[MYSQL] Failed reading users:", err);
+    return [];
+  }
+}
+
+export async function getNextSequentialOrderNumberFromMysql(): Promise<number> {
+  const pool = getMysqlPool();
+  if (!pool) return 1;
+  try {
+    await pool.query(MYSQL_TABLE_DDL[MYSQL_TABLE_DDL.length - 1]);
+    const [orderRows] = await pool.query<RowDataPacket[]>("SELECT COALESCE(MAX(`seq_id`), 0) AS max_seq FROM `orders`");
+    const maxOrderSeq = Number(orderRows[0]?.max_seq || 0);
+    const saved = await readAppSettingFromMysql<{ lastOrderSeq?: number }>("order_sequence_counter");
+    const nextSeq = Math.max(maxOrderSeq, Number(saved?.lastOrderSeq || 0)) + 1;
+    await saveAppSettingToMysql("order_sequence_counter", { lastOrderSeq: nextSeq });
+    return nextSeq;
+  } catch (err) {
+    console.error("[MYSQL] Failed generating sequential order number:", err);
+    return 1;
+  }
+}
+
 export async function autoSeedCatalogToMysql(categories: any[], products: any[]): Promise<{
   insertedCategories: number;
   insertedProducts: number;
 }> {
   const pool = getMysqlPool();
   if (!pool) return { insertedCategories: 0, insertedProducts: 0 };
+
+  await ensureMysqlTables();
 
   const conn = await pool.getConnection();
   try {

@@ -968,7 +968,16 @@ export default function CustomerWebsite({
 
     // If order is fully covered by Wallet balance (Net Payable is 0)
     if (netPayable === 0) {
-      const walletOrderId = 'ORD-' + Math.floor(100000 + Math.random() * 900000);
+      let walletOrderId = 'ORD-1';
+      try {
+        const seqRes = await fetch('/api/store/next-order-id');
+        if (seqRes.ok) {
+          const seqData = await seqRes.json();
+          if (seqData?.orderId) walletOrderId = String(seqData.orderId);
+        }
+      } catch {
+        walletOrderId = 'ORD-' + Math.floor(100000 + Math.random() * 900000);
+      }
       const isSoftwareOnly = !cart.some(item => item.product.category === 'hardware');
       if (walletDeduction > 0) {
         const deductResult = await deductWalletBalance(walletDeduction, walletOrderId);

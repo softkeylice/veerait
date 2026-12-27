@@ -26,6 +26,7 @@ import { isDummyOrTestOrder } from "./src/utils/salesFilter";
 import {
   isMysqlConfigured,
   testMysqlConnection,
+  ensureMysqlTables,
   autoSeedCatalogToMysql,
   readStoreDbFromMysql,
   writeStoreDbToMysql,
@@ -36,7 +37,9 @@ import {
   readAppSettingFromMysql,
   saveAppSettingToMysql,
   findRegisteredUserInMysql,
-  upsertUserInMysql
+  upsertUserInMysql,
+  readUsersFromMysql,
+  getNextSequentialOrderNumberFromMysql
 } from "./server/mysql";
 import { handleInboundWhatsAppChatbotMessage } from "./server/whatsappChatbot";
 import {
@@ -164,6 +167,9 @@ function writePaymentsDb(records: PaymentRecord[]) {
     fs.writeFileSync(PAYMENTS_DB_FILE, JSON.stringify(records, null, 2), "utf-8");
   } catch (err) {
     console.error("Error writing payments DB:", err);
+  }
+  if (isMysqlConfigured()) {
+    void saveAppSettingToMysql("payments_records", records.slice(0, 1000));
   }
 }
 
@@ -972,6 +978,9 @@ function writeNotificationSettings(settings: NotificationSettings) {
     console.error("Error writing notification settings:", err);
   }
   setWhatsAppSettingsInMemory(settings);
+  if (isMysqlConfigured()) {
+    void saveAppSettingToMysql("notification_settings", settings);
+  }
 }
 
 function cleanConfigValue(val: string | undefined, envVal: string | undefined): string {
@@ -1193,7 +1202,7 @@ function readPaymentSettings(): PaymentSettings {
     razorpayKeySecret: rzp.keySecret,
     razorpayMode: rzp.mode,
     razorpayEnabled: true,
-    razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || "veerait_razorpay_secret"
+    razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || ""
   };
 }
 
@@ -1202,6 +1211,9 @@ function writePaymentSettings(settings: PaymentSettings) {
     fs.writeFileSync(PAYMENT_SETTINGS_FILE, JSON.stringify(settings, null, 2), "utf-8");
   } catch (err) {
     console.error("Error writing payment settings:", err);
+  }
+  if (isMysqlConfigured()) {
+    void saveAppSettingToMysql("payment_settings", settings);
   }
 }
 
@@ -1238,12 +1250,21 @@ function readUsers(): User[] {
   }
 }
 
-// Helper: Save users to JSON DB
+// Helper: Save users to JSON DB and mirror directly to Hostinger MySQL
 function writeUsers(users: User[]) {
   try {
     fs.writeFileSync(DB_FILE, JSON.stringify(users, null, 2));
   } catch (error) {
     console.error("Error writing to users database:", error);
+  }
+  if (isMysqlConfigured()) {
+    void (async () => {
+      for (const u of users) {
+        if (u?.id && u?.email) {
+          await upsertUserInMysql(u);
+        }
+      }
+    })().catch((err) => console.warn("[MYSQL] User sync warning:", err));
   }
 }
 
@@ -1476,23 +1497,36 @@ app.use((req, res, next) => {
   next();
 });
 
-// Block direct HTTP access to server database files, dotfiles, SQL dumps, backups, and source files
+// Block direct HTTP access to server database files, dotfiles, SQL dumps, backups, and backend source files
 app.use((req, res, next) => {
   const lowerPath = String(req.path || "").toLowerCase();
+  const isProd = process.env.NODE_ENV === "production";
+  const isDevFrontendModule =
+    !isProd &&
+    (lowerPath.startsWith("/src/") ||
+      lowerPath.startsWith("/@vite/") ||
+      lowerPath.startsWith("/@fs/") ||
+      lowerPath.startsWith("/node_modules/"));
+
   if (
+    lowerPath.includes("..") ||
     lowerPath.startsWith("/.env") ||
     lowerPath.startsWith("/.git") ||
     lowerPath.includes("_db.json") ||
     lowerPath.includes("/store_backups") ||
-    lowerPath.endsWith(".sql") ||
-    lowerPath.endsWith(".ts") ||
-    lowerPath.endsWith(".tsx") ||
-    lowerPath.endsWith(".log") ||
-    lowerPath.endsWith(".env") ||
+    lowerPath.startsWith("/server/") ||
+    lowerPath === "/server.ts" ||
+    lowerPath === "/server.js" ||
+    lowerPath === "/vite.config.ts" ||
     lowerPath === "/package.json" ||
     lowerPath === "/package-lock.json" ||
     lowerPath === "/tsconfig.json" ||
-    lowerPath === "/server.js"
+    lowerPath.startsWith("/hostinger_") ||
+    lowerPath.startsWith("/supabase_") ||
+    lowerPath.endsWith(".sql") ||
+    lowerPath.endsWith(".log") ||
+    lowerPath.endsWith(".env") ||
+    ((lowerPath.endsWith(".ts") || lowerPath.endsWith(".tsx")) && !isDevFrontendModule)
   ) {
     return res.status(403).json({ error: "Access denied." });
   }
@@ -4459,6 +4493,9 @@ app.use(async (req, res, next) => {
     } catch (err) {
       console.error("[WEBHOOK DB WRITE ERROR] Error writing webhooks DB:", err);
     }
+    if (isMysqlConfigured()) {
+      void saveAppSettingToMysql("webhooks_logs", logs.slice(0, 500));
+    }
   }
 
   async function syncWebhookLogsFromSupabase(): Promise<WebhookEventLog[]> {
@@ -7301,21 +7338,100 @@ app.use(async (req, res, next) => {
 
     if (isMysqlConfigured()) {
       try {
+        await ensureMysqlTables();
         const res = await autoSeedCatalogToMysql(CATALOG_CATEGORIES, CATALOG_PRODUCTS);
         console.log(
-          `[AUTO-SEED MYSQL] Automatically inserted ${res.insertedCategories} categories & ${res.insertedProducts} software products into Hostinger MySQL.`
+          `[AUTO-SEED MYSQL] Ready: ensured 11 tables (seq_id from 1) & inserted ${res.insertedCategories} categories & ${res.insertedProducts} software products into Hostinger MySQL.`
         );
+
+        // Hydrate all settings, payments, webhooks & users from Hostinger MySQL into local mirror
+        const [notifFromMysql, paySettingsFromMysql, paymentsFromMysql, webhooksFromMysql, usersFromMysql] = await Promise.all([
+          readAppSettingFromMysql<NotificationSettings>("notification_settings"),
+          readAppSettingFromMysql<PaymentSettings>("payment_settings"),
+          readAppSettingFromMysql<PaymentRecord[]>("payments_records"),
+          readAppSettingFromMysql<any[]>("webhooks_logs"),
+          readUsersFromMysql()
+        ]);
+        if (notifFromMysql && typeof notifFromMysql === "object") {
+          fs.writeFileSync(NOTIFICATION_SETTINGS_FILE, JSON.stringify(notifFromMysql, null, 2), "utf-8");
+          setWhatsAppSettingsInMemory(notifFromMysql);
+        }
+        if (paySettingsFromMysql && typeof paySettingsFromMysql === "object") {
+          fs.writeFileSync(PAYMENT_SETTINGS_FILE, JSON.stringify(paySettingsFromMysql, null, 2), "utf-8");
+        }
+        if (Array.isArray(paymentsFromMysql) && paymentsFromMysql.length > 0) {
+          fs.writeFileSync(PAYMENTS_DB_FILE, JSON.stringify(paymentsFromMysql, null, 2), "utf-8");
+        }
+        if (Array.isArray(webhooksFromMysql) && webhooksFromMysql.length > 0) {
+          fs.writeFileSync(WEBHOOKS_DB_FILE, JSON.stringify(webhooksFromMysql, null, 2), "utf-8");
+        }
+        if (Array.isArray(usersFromMysql) && usersFromMysql.length > 0) {
+          const localUsers = readUsers();
+          const byEmail = new Map<string, any>();
+          for (const u of localUsers) byEmail.set(String(u.email || "").toLowerCase(), u);
+          for (const u of usersFromMysql) byEmail.set(String(u.email || "").toLowerCase(), u);
+          fs.writeFileSync(DB_FILE, JSON.stringify(Array.from(byEmail.values()), null, 2), "utf-8");
+        }
       } catch (err) {
-        console.error("[AUTO-SEED MYSQL] Could not auto-seed Hostinger MySQL (check MYSQL_* env vars & imported schema):", err);
+        console.error("[AUTO-SEED MYSQL] Could not auto-seed Hostinger MySQL (check MYSQL_* env vars):", err);
       }
     }
   }
   autoSeedCatalogOnStartup();
 
+  // Sequential Order ID generator starting cleanly from 1 (ORD-1, ORD-2, ORD-3...)
+  app.get("/api/store/next-order-id", async (req, res) => {
+    try {
+      if (isMysqlConfigured()) {
+        const seq = await getNextSequentialOrderNumberFromMysql();
+        return res.json({ ok: true, seq, orderId: `ORD-${seq}` });
+      }
+      const db = readStoreDb();
+      const nextSeq = db.orders.length + 1;
+      return res.json({ ok: true, seq: nextSeq, orderId: `ORD-${nextSeq}` });
+    } catch (err) {
+      console.error("[ORDER SEQ] Failed to compute next order id:", err);
+      return res.status(500).json({ error: "Failed to generate order ID." });
+    }
+  });
+
   // Admin: check live Hostinger MySQL connection status (never exposes password)
   app.get("/api/admin/mysql/status", authenticateJwt, requireAdmin, async (req: any, res: any) => {
     const status = await testMysqlConnection();
     return res.json(status);
+  });
+
+  // Admin: push all current store data, users, settings, payments & webhooks into Hostinger MySQL
+  app.post("/api/admin/mysql/sync-all", authenticateJwt, requireAdmin, async (req: any, res: any) => {
+    if (!isMysqlConfigured()) {
+      return res.status(400).json({ error: "Hostinger MySQL environment variables (MYSQL_HOST, MYSQL_DATABASE, MYSQL_USER, MYSQL_PASSWORD) are not configured." });
+    }
+    try {
+      await ensureMysqlTables();
+      const storeDb = readStoreDb();
+      await writeStoreDbToMysql(storeDb);
+      const users = readUsers();
+      for (const u of users) {
+        if (u?.id && u?.email) await upsertUserInMysql(u);
+      }
+      await saveAppSettingToMysql("dealer_program_settings", readDealerSettingsLocal());
+      await saveAppSettingToMysql("notification_settings", readNotificationSettings());
+      await saveAppSettingToMysql("payment_settings", readPaymentSettings());
+      await saveAppSettingToMysql("payments_records", readPaymentsDb().slice(0, 1000));
+      await saveAppSettingToMysql("webhooks_logs", readWebhooksDb().slice(0, 500));
+      return res.json({
+        ok: true,
+        categories: storeDb.categories.length,
+        products: storeDb.products.length,
+        orders: storeDb.orders.length,
+        resellers: storeDb.resellers.length,
+        licenseKeys: storeDb.licenseKeys.length,
+        users: users.length
+      });
+    } catch (err: any) {
+      console.error("[MYSQL SYNC-ALL] Failed:", err);
+      return res.status(500).json({ error: err?.message || "Failed to sync data to Hostinger MySQL." });
+    }
   });
 
   // Public bootstrap: ONLY non-sensitive storefront catalog data

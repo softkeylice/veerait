@@ -210,21 +210,6 @@ export default function CustomerHeader({
               <Shield className="w-3.5 h-3.5 text-sky-400" />
               <span>Secure Payment</span>
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                if (user && user.role === 'admin') {
-                  setCurrentScreen('admin');
-                } else {
-                  setIsAuthOpen(true, true);
-                }
-              }}
-              className="flex items-center gap-1 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-amber-300 hover:text-amber-200 border border-white/15 rounded-md font-bold transition-all cursor-pointer whitespace-nowrap"
-              id="header-admin-panel-btn"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-              <span>{user && user.role === 'admin' ? 'Admin Console' : 'Admin Panel'}</span>
-            </button>
           </div>
         </div>
       </div>

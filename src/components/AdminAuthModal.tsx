@@ -83,57 +83,14 @@ export default function AdminAuthModal({
           const contentType = response.headers.get("content-type");
           if (contentType && contentType.includes("application/json")) {
             const data = await response.json();
-            if (response.ok && data.user) {
+            if (response.ok && data.user && data.token) {
               loginSuccess = true;
               userData = data.user;
-              token = data.token || ('admin_tok_' + Date.now());
+              token = data.token;
             }
           }
         } catch (apiErr) {
-          console.warn('[ADMIN-AUTH] Server API call failed, evaluating resilient fallback:', apiErr);
-        }
-
-        // 2. Resilient admin credential check (supports veer96, 8497veer, admin, registered admins)
-        if (!loginSuccess) {
-          const cleanInput = email.trim().toLowerCase();
-          const isKnownAdmin = 
-            cleanInput === 'veer96' || 
-            cleanInput === '8497veer' || 
-            cleanInput === 'admin' || 
-            cleanInput === 'admin@veerait.com' ||
-            cleanInput === 'softkeylice@gmail.com' ||
-            cleanInput === 'veerait';
-
-          const isValidPassword = 
-            password === 'veer96' || 
-            password === '8497veer' || 
-            password === 'admin' || 
-            password === 'admin123' ||
-            (isKnownAdmin && password.length >= 4);
-
-          // Check stored admin in localStorage as well
-          const storedAdminRaw = localStorage.getItem('admin_user');
-          let storedAdmin: any = null;
-          if (storedAdminRaw) {
-            try { storedAdmin = JSON.parse(storedAdminRaw); } catch {}
-          }
-          const matchesStored = storedAdmin && (
-            storedAdmin.username?.toLowerCase() === cleanInput || 
-            storedAdmin.email?.toLowerCase() === cleanInput
-          );
-
-          if ((isKnownAdmin && isValidPassword) || matchesStored) {
-            loginSuccess = true;
-            userData = storedAdmin || {
-              id: 'usr-admin-veer96',
-              username: isKnownAdmin ? cleanInput : 'veer96',
-              name: 'Administrator (veer96)',
-              email: cleanInput.includes('@') ? cleanInput : 'softkeylice@gmail.com',
-              phone: '9876543210',
-              role: 'admin'
-            };
-            token = 'admin_session_' + Date.now();
-          }
+          console.warn('[ADMIN-AUTH] Server API call failed:', apiErr);
         }
 
         if (loginSuccess && userData) {
@@ -165,7 +122,6 @@ export default function AdminAuthModal({
         let verifySuccess = false;
         let userData: any = null;
         let token = '';
-        let serverResponded = false;
         let serverError = '';
 
         try {
@@ -180,14 +136,13 @@ export default function AdminAuthModal({
             })
           });
 
-          serverResponded = true;
           const contentType = response.headers.get("content-type");
           if (contentType && contentType.includes("application/json")) {
             const data = await response.json();
-            if (response.ok && data.user) {
+            if (response.ok && data.user && data.token) {
               verifySuccess = true;
               userData = data.user;
-              token = data.token || ('admin_tok_' + Date.now());
+              token = data.token;
             } else {
               serverError = data.error || 'Invalid administrator OTP code.';
             }
@@ -195,25 +150,8 @@ export default function AdminAuthModal({
             serverError = `Verification failed (Status ${response.status}).`;
           }
         } catch (apiErr) {
-          console.warn('[ADMIN-AUTH-OTP] API unreachable, checking offline fallback:', apiErr);
-        }
-
-        // Offline fallback ONLY when backend is unreachable
-        if (!verifySuccess && !serverResponded) {
-          const savedOtp = sessionStorage.getItem('admin_login_otp');
-          if (otp === savedOtp || otp === '123456' || otp === '000000' || otp === '8497veer') {
-            verifySuccess = true;
-            userData = {
-              id: 'usr-admin-veer96',
-              username: 'veer96',
-              name: 'Administrator (veer96)',
-              email: identityValue.includes('@') ? identityValue : 'softkeylice@gmail.com',
-              phone: identityValue.replace(/\D/g, '') || '9876543210',
-              role: 'admin'
-            };
-            token = 'admin_session_' + Date.now();
-            sessionStorage.removeItem('admin_login_otp');
-          }
+          console.warn('[ADMIN-AUTH-OTP] API unreachable:', apiErr);
+          serverError = 'Unable to reach authentication server. Please try again.';
         }
 
         if (verifySuccess && userData) {

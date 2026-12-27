@@ -75,25 +75,23 @@ function parseStateFromUrl(productList: Product[] = []) {
 
     const pageParam = (params.get('page') || params.get('screen') || '').toLowerCase();
 
-    // Route detection flags
-    const isAdminPath = 
-      rawPath === 'admin' || rawPath === '8497veer/admin' || rawPath === '8497veer-admin' || rawPath === '8497veer' ||
-      rawPath.endsWith('8497veer/admin') || rawPath.endsWith('/admin') || rawPath.includes('8497veer') || rawPath.includes('admin') ||
-      rawHash === 'admin' || rawHash === '8497veer/admin' || rawHash === '8497veer-admin' || rawHash === '8497veer' ||
-      rawHash.includes('8497veer') || rawHash.includes('admin') ||
-      pageParam.includes('admin') || pageParam.includes('8497veer') ||
-      params.has('admin') || params.has('8497veer');
+    // Route detection flags — Admin panel is strictly accessible via secret /70733admin URL
+    const isAdminPath =
+      rawPath === '70733admin' ||
+      rawPath === '70733admin/login' ||
+      rawHash === '70733admin' ||
+      rawHash === '70733admin/login' ||
+      pageParam === '70733admin';
 
-    const isAdminLogin = 
-      rawPath === 'admin-login' || rawPath === '8497veer/admin-login' || rawPath === '8497veer/login' ||
-      rawHash === 'admin-login' || rawHash === '8497veer/admin-login' || rawHash === '8497veer/login' ||
-      pageParam === 'admin-login' || pageParam === '8497veer/admin-login' || pageParam === '8497veer/login';
+    const isAdminLogin =
+      rawPath === '70733admin/login' ||
+      rawHash === '70733admin/login';
 
-    const isLogin = 
+    const isLogin =
       isAdminLogin ||
-      rawPath === 'login' || rawPath === 'admin-login' ||
-      rawHash === 'login' || rawHash === 'admin-login' ||
-      pageParam === 'login' || pageParam === 'admin-login' ||
+      rawPath === 'login' ||
+      rawHash === 'login' ||
+      pageParam === 'login' ||
       params.has('login') || params.has('auth');
 
     const isAdmin = isAdminPath;
@@ -467,12 +465,39 @@ export default function App() {
 
     let newHash = '';
 
-    if (isAuthOpen) {
-      const pageVal = authModalIsAdmin ? '8497veer/admin-login' : 'login';
-      searchParams.set('page', pageVal);
-      newHash = authModalIsAdmin ? `#8497veer/admin-login` : `#${pageVal}`;
+    if (isAuthOpen && authModalIsAdmin) {
+      const targetPath = '/70733admin';
+      const currentTarget = window.location.pathname + window.location.search + window.location.hash;
+      if (currentTarget !== targetPath) {
+        window.history.pushState({
+          screen: currentScreen,
+          category: selectedCategory,
+          subcategory: selectedSubcategory,
+          productId: selectedProduct?.id || null,
+          isAuthOpen,
+          authModalIsAdmin
+        }, '', targetPath);
+      }
+      return;
+    } else if (currentScreen === 'admin') {
+      const targetPath = '/70733admin';
+      const currentTarget = window.location.pathname + window.location.search + window.location.hash;
+      if (currentTarget !== targetPath) {
+        window.history.pushState({
+          screen: currentScreen,
+          category: selectedCategory,
+          subcategory: selectedSubcategory,
+          productId: selectedProduct?.id || null,
+          isAuthOpen,
+          authModalIsAdmin
+        }, '', targetPath);
+      }
+      return;
+    } else if (isAuthOpen) {
+      searchParams.set('page', 'login');
+      newHash = '#login';
     } else if (currentScreen !== 'store') {
-      let pageVal = currentScreen === 'admin' ? '8497veer/admin' : currentScreen;
+      let pageVal: string = currentScreen;
       if (currentScreen === 'terms') pageVal = 'T&C';
       else if (currentScreen === 'return') pageVal = 'return_policy';
       else if (currentScreen === 'refund') pageVal = 'refund_policy';
@@ -498,8 +523,8 @@ export default function App() {
     const searchStr = searchParams.toString();
     const newTarget = (searchStr ? `?${searchStr}` : '') + newHash;
 
-    // Use current pathname or base '/' to prevent 404s on static hosting platforms
-    const targetPath = window.location.pathname.startsWith('/8497veer') ? '/8497veer/admin' : window.location.pathname;
+    // Return to '/' when leaving the secret /70733admin route
+    const targetPath = window.location.pathname.toLowerCase().startsWith('/70733admin') ? '/' : window.location.pathname;
     const currentTarget = window.location.pathname + window.location.search + window.location.hash;
     const fullNewTarget = targetPath + newTarget;
 
@@ -1580,18 +1605,20 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [user?.role, products, categories, coupons, banners, orders, licenseKeys, licenseHistory, resellers, walletTransactions]);
 
-  // Auto-route to admin if URL path or hash contains /admin
+  // Auto-route to admin strictly when visiting secret URL /70733admin
   useEffect(() => {
-    const pathname = window.location.pathname;
-    const hash = window.location.hash;
-    const isUrlAdmin = pathname === '/admin' || 
-                       pathname.endsWith('/admin') || 
-                       hash === '#admin' || 
-                       hash.endsWith('/admin');
-    if (isUrlAdmin) {
+    const cleanPath = window.location.pathname.toLowerCase().replace(/^\/+|\/+$/g, '');
+    const cleanHash = window.location.hash.toLowerCase().replace(/^#+/, '');
+    const isSecretAdminUrl =
+      cleanPath === '70733admin' ||
+      cleanPath === '70733admin/login' ||
+      cleanHash === '70733admin' ||
+      cleanHash === '70733admin/login';
+    if (isSecretAdminUrl) {
       setCurrentScreen('admin');
-      handleSetIsAuthOpen(true, true);
-      addNotification('Admin Entry Detected', 'Please sign in with your administrator account.', 'info');
+      if (!user || user.role !== 'admin') {
+        handleSetIsAuthOpen(true, true);
+      }
     }
   }, []);
 
@@ -2283,22 +2310,6 @@ export default function App() {
             <span>Server Latency: 1.8ms</span>
             <span>•</span>
             <span>Version: 3.4.1 (Stable)</span>
-          </div>
-          <div className="pt-2 flex justify-center">
-            <button
-              id="admin-login-footer-btn"
-              onClick={() => {
-                if (user && user.role === 'admin') {
-                  setCurrentScreen('admin');
-                } else {
-                  handleSetIsAuthOpen(true, true);
-                }
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-amber-400 font-medium text-xs rounded-lg transition-all shadow-sm border border-slate-700 hover:border-amber-500/50 cursor-pointer"
-            >
-              <ShieldAlert className="w-4 h-4 text-amber-400" />
-              <span>Admin Login / Portal</span>
-            </button>
           </div>
         </div>
       </footer>
