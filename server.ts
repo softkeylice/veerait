@@ -7586,13 +7586,23 @@ app.use(async (req, res, next) => {
   async function allocateSequentialId(
     entity: "users" | "b2b_resellers" | "orders" | "license_keys" | "license_history" | "wallet_transactions" | "payments" | "banners" | "products" | "categories" | "webhook_logs"
   ): Promise<number> {
+    if (entity === "orders" && isMysqlConfigured()) {
+      return getNextSequentialOrderNumberFromMysql();
+    }
     if (isMysqlConfigured()) {
       return getNextSequentialIdFromMysql(entity);
     }
     const db = readStoreDb();
     let list: any[] = [];
     if (entity === "users") list = readUsers();
-    else if (entity === "orders") list = db.orders;
+    else if (entity === "orders") {
+      const existingIds = new Set((db.orders || []).map((o: any) => String(o?.id || "").trim()));
+      let nextNum = (db.orders || []).length + 1;
+      while (existingIds.has(String(nextNum)) || existingIds.has(`ORD-${nextNum}`)) {
+        nextNum += 1;
+      }
+      return nextNum;
+    }
     else if (entity === "b2b_resellers") list = db.resellers;
     else if (entity === "license_keys") list = db.licenseKeys;
     else if (entity === "license_history") list = db.licenseHistory;
@@ -7613,6 +7623,26 @@ app.use(async (req, res, next) => {
       }
     }
     return Math.max(list.filter((x) => x?.id !== "usr-admin-veer96").length, maxNum) + 1;
+  }
+
+  function attachSequentialOrderNumbers(orders: any[]): any[] {
+    const list = Array.isArray(orders) ? orders : [];
+    const numMap = new Map<string, number>();
+    [...list]
+      .sort((a, b) => {
+        const ta = new Date(a?.createdAt || 0).getTime();
+        const tb = new Date(b?.createdAt || 0).getTime();
+        if (ta !== tb) return ta - tb;
+        return String(a?.id || "").localeCompare(String(b?.id || ""));
+      })
+      .forEach((o, idx) => {
+        numMap.set(String(o?.id), idx + 1);
+      });
+    return list.map((o) => ({
+      ...o,
+      orderNumber: numMap.get(String(o?.id)) || o?.orderNumber,
+      razorpayOrderId: o?.razorpayOrderId || (String(o?.id || "").startsWith("order_") ? String(o.id) : undefined)
+    }));
   }
 
   // Resolve sequential Invoice Number starting strictly from 1001 for PAID orders only
@@ -7641,11 +7671,11 @@ app.use(async (req, res, next) => {
     return String(Math.max(maxInv + 1, 1001 + paidOrders.length));
   }
 
-  // Sequential Order ID generator starting cleanly from 1 (ORD-1, ORD-2, ORD-3...)
+  // Sequential pure numeric Order ID generator based on actual DB count (1, 2, 3...)
   app.get("/api/store/next-order-id", async (req, res) => {
     try {
       const seq = await allocateSequentialId("orders");
-      return res.json({ ok: true, seq, orderId: `ORD-${seq}` });
+      return res.json({ ok: true, seq, orderNumber: seq, orderId: String(seq) });
     } catch (err) {
       console.error("[ORDER SEQ] Failed to compute next order id:", err);
       return res.status(500).json({ error: "Failed to generate order ID." });
@@ -7661,7 +7691,7 @@ app.use(async (req, res, next) => {
     }
     try {
       const seq = await allocateSequentialId(entity);
-      return res.json({ ok: true, entity, seq, id: entity === "orders" ? `ORD-${seq}` : String(seq) });
+      return res.json({ ok: true, entity, seq, id: String(seq) });
     } catch (err) {
       return res.status(500).json({ error: "Failed to allocate sequential ID." });
     }
@@ -7787,13 +7817,15 @@ app.use(async (req, res, next) => {
       storageMode = refreshed.storageMode;
     }
 
+    const numberedOrders = attachSequentialOrderNumbers(db.orders);
+
     if (isAdmin) {
       return res.json({
         role: "admin",
         storageMode,
         updatedAt: db.updatedAt,
         coupons: db.coupons,
-        orders: db.orders,
+        orders: numberedOrders,
         licenseKeys: db.licenseKeys,
         licenseHistory: db.licenseHistory,
         resellers: db.resellers,
@@ -7830,7 +7862,7 @@ app.use(async (req, res, next) => {
         matchesPhone(r.phone)
     );
     const myResellerIds = new Set(myReseller.map((r: any) => r.userId));
-    const myOrders = db.orders.filter(
+    const myOrders = numberedOrders.filter(
       (o: any) =>
         String(o.customerEmail || "").toLowerCase().trim() === userEmail ||
         matchesPhone(o.customerPhone)

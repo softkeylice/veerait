@@ -126,3 +126,39 @@ export function getOrderInvoiceNumber(order: Order, allOrders: Order[] = []): st
   }
   return '1001';
 }
+
+/**
+ * Returns a pure sequential numeric Order Number (e.g. "1", "2", "3", ...).
+ * Prefers server-assigned `order.orderNumber`, then pure numeric `order.id`,
+ * then chronological 1-based position in `allOrders`, then trailing digits of `ORD-N`.
+ */
+export function getOrderDisplayNumber(order: Order, allOrders?: Order[]): string {
+  if (order.orderNumber && Number.isFinite(order.orderNumber) && order.orderNumber > 0) {
+    return String(Math.floor(order.orderNumber));
+  }
+
+  const rawId = String(order.id || '').trim();
+  if (/^\d+$/.test(rawId)) {
+    return String(parseInt(rawId, 10));
+  }
+
+  if (Array.isArray(allOrders) && allOrders.length > 0) {
+    const sorted = [...allOrders].sort((a, b) => {
+      const ta = new Date(a.createdAt || 0).getTime() || 0;
+      const tb = new Date(b.createdAt || 0).getTime() || 0;
+      if (ta !== tb) return ta - tb;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+    const idx = sorted.findIndex((o) => o.id === order.id);
+    if (idx >= 0) {
+      return String(idx + 1);
+    }
+  }
+
+  const ordMatch = rawId.match(/^(?:ORD|ORDER)[-_]?(\d+)$/i);
+  if (ordMatch) {
+    return String(parseInt(ordMatch[1], 10));
+  }
+
+  return rawId;
+}

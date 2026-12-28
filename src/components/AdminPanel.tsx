@@ -27,6 +27,7 @@ import VeeraitLogo from './VeeraitLogo';
 import { isDummyOrTestOrder, isRealPaidSale } from '../utils/salesFilter';
 import { INITIAL_CATEGORIES } from '../data/initialData';
 import { resolvePosterImage } from '../data/softwarePosterAssets';
+import { getOrderDisplayNumber } from '../utils/orderStatus';
 
 interface AdminPanelProps {
   products: Product[];
@@ -3641,7 +3642,7 @@ export default function AdminPanel({
                   <tbody className="divide-y divide-slate-100">
                     {realPaidOrders.map(order => (
                       <tr key={order.id} className="hover:bg-slate-50 text-slate-650">
-                        <td className="py-3 font-mono text-blue-600 font-bold">{order.id}</td>
+                        <td className="py-3 font-mono text-blue-600 font-bold">#{getOrderDisplayNumber(order, orders)}</td>
                         <td className="py-3 pr-4">
                           <p className="font-semibold text-slate-850">{order.customerName}</p>
                           <p className="text-[10px] text-slate-450">{order.customerEmail}</p>
@@ -5942,7 +5943,7 @@ export default function AdminPanel({
                       
                       <div className="space-y-1.5 flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs font-bold text-blue-600">{order.id}</span>
+                          <span className="font-mono text-xs font-bold text-blue-600">#{getOrderDisplayNumber(order, orders)}</span>
                           <span className="text-[10px] text-slate-400 font-mono">Time: {new Date(order.createdAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}</span>
                           {order.paymentStatus === 'pending' ? (
                             <span className="bg-amber-100 border border-amber-200 text-amber-800 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider font-mono">

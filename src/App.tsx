@@ -2128,7 +2128,10 @@ export default function App() {
         setCart={setCart}
         isCartOpen={isCartOpen}
         setIsCartOpen={setIsCartOpen}
-        toggleCart={() => setIsCartOpen(!isCartOpen)}
+        toggleCart={() => {
+          if (currentScreen === 'admin') return;
+          setIsCartOpen(prev => !prev);
+        }}
         user={user}
         setUser={setUser}
         addNotification={addNotification}
@@ -2161,7 +2164,7 @@ export default function App() {
 
       {/* Screen Router */}
       <div className="flex-1" id="screen-renderer">
-        {(currentScreen !== 'dashboard' && currentScreen !== 'admin' && currentScreen !== 'b2b-signup' && currentScreen !== 'b2b-dashboard' && currentScreen !== 'prepaid-wallet') && (
+        {currentScreen !== 'admin' && (
           <CustomerWebsite
             products={products}
             coupons={coupons}
@@ -2175,7 +2178,20 @@ export default function App() {
             addNotification={addNotification}
             onOrderPlaced={handleOrderPlaced}
             setCurrentScreen={setCurrentScreen}
-            currentScreen={currentScreen}
+            currentScreen={
+              currentScreen === 'dashboard' ||
+              currentScreen === 'b2b-signup' ||
+              currentScreen === 'b2b-dashboard' ||
+              currentScreen === 'prepaid-wallet'
+                ? 'store'
+                : currentScreen
+            }
+            cartDrawerOnly={
+              currentScreen === 'dashboard' ||
+              currentScreen === 'b2b-signup' ||
+              currentScreen === 'b2b-dashboard' ||
+              currentScreen === 'prepaid-wallet'
+            }
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             selectedCategory={selectedCategory}

@@ -522,7 +522,21 @@ export async function getNextSequentialIdFromMysql(tableName: string): Promise<n
 }
 
 export async function getNextSequentialOrderNumberFromMysql(): Promise<number> {
-  return getNextSequentialIdFromMysql("orders");
+  const pool = getMysqlPool();
+  if (!pool) return 1;
+  try {
+    await pool.query(MYSQL_TABLE_DDL[MYSQL_TABLE_DDL.length - 1]);
+    const [rows] = await pool.query<RowDataPacket[]>("SELECT `id` FROM `orders`");
+    const existingIds = new Set(rows.map((r) => String(r.id || "").trim()));
+    let nextNum = rows.length + 1;
+    while (existingIds.has(String(nextNum)) || existingIds.has(`ORD-${nextNum}`)) {
+      nextNum += 1;
+    }
+    return nextNum;
+  } catch (err) {
+    console.error("[MYSQL] Failed computing next sequential order number:", err);
+    return 1;
+  }
 }
 
 export async function autoSeedCatalogToMysql(categories: any[], products: any[]): Promise<{
@@ -681,6 +695,19 @@ export async function readStoreDbFromMysql(): Promise<MysqlStoreDbState> {
         return !s || s.startsWith("GENUINE-FALLBACK");
       };
 
+      // Assign strict chronological sequential Order Numbers (1, 2, 3...) across ALL orders based on actual data
+      const chronoOrderNumberMap = new Map<string, number>();
+      [...orderRows]
+        .sort((a, b) => {
+          const ta = new Date(toIsoString(a.created_at)).getTime();
+          const tb = new Date(toIsoString(b.created_at)).getTime();
+          if (ta !== tb) return ta - tb;
+          return String(a.id || "").localeCompare(String(b.id || ""));
+        })
+        .forEach((row, idx) => {
+          chronoOrderNumberMap.set(String(row.id), idx + 1);
+        });
+
       return orderRows.map((r) => {
         const items = safeJsonParse<any[]>(r.items_json, []);
         const rawStatus = r.payment_status;
@@ -716,8 +743,13 @@ export async function readStoreDbFromMysql(): Promise<MysqlStoreDbState> {
             : "Payment was not completed or order was cancelled.";
         }
 
+        const seqOrderNum = chronoOrderNumberMap.get(String(r.id));
+        const isRazorpayId = String(r.id || "").startsWith("order_");
+
         return {
           id: r.id,
+          orderNumber: seqOrderNum,
+          razorpayOrderId: isRazorpayId ? String(r.id) : undefined,
           customerEmail: r.customer_email,
           customerName: r.customer_name,
           customerPhone: r.customer_phone || "",

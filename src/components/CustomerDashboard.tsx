@@ -16,7 +16,7 @@ import {
 import { Order, Product, B2BReseller, WalletTransaction, DealerSettings } from '../types';
 import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
 import MyOrdersView from './MyOrdersView';
-import { getOrderInvoiceNumber, isOrderValidPaid } from '../utils/orderStatus';
+import { getOrderDisplayNumber, getOrderInvoiceNumber, isOrderValidPaid } from '../utils/orderStatus';
 
 interface CustomerDashboardProps {
   orders: Order[];
@@ -1466,7 +1466,7 @@ export default function CustomerDashboard({
                           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-4 border-b border-slate-100">
                             <div>
                               <p className="text-[10px] font-mono font-bold text-blue-600 uppercase">HARDWARE SHIPMENT</p>
-                              <h4 className="text-xs font-bold font-mono text-slate-900 mt-0.5">{order.id}</h4>
+                              <h4 className="text-xs font-bold font-mono text-slate-900 mt-0.5">Order #{getOrderDisplayNumber(order, orders)}</h4>
                               <p className="text-[10px] text-slate-450 font-mono">Time: {new Date(order.createdAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}</p>
                             </div>
 
@@ -1706,7 +1706,7 @@ export default function CustomerDashboard({
                           .filter(o => o.paymentStatus === 'paid')
                           .map(order => (
                             <option key={order.id} value={order.id}>
-                              Order Ref: {order.id} - ₹{order.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })} - {new Date(order.createdAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                              Order #{getOrderDisplayNumber(order, orders)} - ₹{order.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })} - {new Date(order.createdAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
                             </option>
                           ))}
                       </select>
@@ -2090,7 +2090,7 @@ export default function CustomerDashboard({
                                         }}
                                         className="text-slate-700 hover:bg-blue-50/50 cursor-pointer transition-colors"
                                       >
-                                        <td className="py-2.5 font-mono font-bold text-blue-700 underline decoration-blue-200">{order.id}</td>
+                                        <td className="py-2.5 font-mono font-bold text-blue-700 underline decoration-blue-200">#{getOrderDisplayNumber(order, orders)}</td>
                                         <td className="py-2.5 text-slate-400">{new Date(order.createdAt).toLocaleDateString()}</td>
                                         <td className="py-2.5 truncate max-w-[100px]">{order.customerName}</td>
                                         <td className="py-2.5 font-mono">₹{order.total.toLocaleString('en-IN')}</td>
@@ -2228,7 +2228,7 @@ export default function CustomerDashboard({
                       PAID
                     </span>
                     <p className="text-sm sm:text-base font-black text-slate-900 font-mono mt-1">Invoice No: {invoiceNo}</p>
-                    <p className="text-[11px] font-semibold text-slate-500 font-mono">Order ID: {showInvoiceModal.id}</p>
+                    <p className="text-[11px] font-semibold text-slate-500 font-mono">Order No: #{getOrderDisplayNumber(showInvoiceModal, orders)}</p>
                     <p className="text-xs font-semibold text-slate-600">Date: {new Date(showInvoiceModal.createdAt).toLocaleDateString('en-IN')}</p>
                   </div>
                 </div>

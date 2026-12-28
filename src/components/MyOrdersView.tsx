@@ -18,7 +18,7 @@ import {
   User
 } from 'lucide-react';
 import { Order, Product } from '../types';
-import { getOrderEffectiveStatus } from '../utils/orderStatus';
+import { getOrderDisplayNumber, getOrderEffectiveStatus } from '../utils/orderStatus';
 
 interface MyOrdersViewProps {
   orders: Order[];
@@ -164,12 +164,14 @@ export default function MyOrdersView({
     const q = activeSearch.toLowerCase();
     const list = (orders || []).filter((o) => {
       if (q) {
+        const numMatch = getOrderDisplayNumber(o, orders).toLowerCase().includes(q);
         const idMatch = String(o.id || '').toLowerCase().includes(q);
+        const rzpMatch = String(o.razorpayOrderId || '').toLowerCase().includes(q);
         const prodMatch = (o.items || []).some((it) =>
           String(it.product?.name || '').toLowerCase().includes(q)
         );
         const payMatch = String(o.paymentId || '').toLowerCase().includes(q);
-        if (!idMatch && !prodMatch && !payMatch) return false;
+        if (!numMatch && !idMatch && !rzpMatch && !prodMatch && !payMatch) return false;
       }
 
       const paid = isOrderPaid(o);
@@ -226,7 +228,7 @@ export default function MyOrdersView({
       const paid = isOrderPaid(o);
       return {
         'S.No.': idx + 1,
-        'Order ID': sanitizeExcelCell(o.id),
+        'Order No.': sanitizeExcelCell(getOrderDisplayNumber(o, orders)),
         'Date': formatFullDateTime(o.createdAt),
         'Customer Name': sanitizeExcelCell(o.customerName),
         'Phone': sanitizeExcelCell(o.customerPhone),
@@ -276,7 +278,7 @@ export default function MyOrdersView({
       }
       addNotification(
         'WhatsApp Sent',
-        `Order #${order.id} ki details WhatsApp par bhej di gayi hain.`,
+        `Order #${getOrderDisplayNumber(order, orders)} ki details WhatsApp par bhej di gayi hain.`,
         'success'
       );
     } catch (err: any) {
@@ -472,7 +474,7 @@ export default function MyOrdersView({
                         {paid ? 'Digital Software License Purchase' : 'Order Item / License Key Missing'}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5 font-mono">
-                        Order #{selectedOrder.id}
+                        Order #{getOrderDisplayNumber(selectedOrder, orders)}
                       </p>
                       {!paid && (
                         <p className="text-[11px] text-red-600 font-medium mt-1">
@@ -508,7 +510,7 @@ export default function MyOrdersView({
             <div className="space-y-2 text-xs sm:text-[13px] text-slate-600">
               <div className="flex items-center gap-2 flex-wrap">
                 <User className="w-4 h-4 text-slate-400 shrink-0" />
-                <span className="font-bold text-slate-800 font-mono">Order #{selectedOrder.id}</span>
+                <span className="font-bold text-slate-800 font-mono">Order #{getOrderDisplayNumber(selectedOrder, orders)}</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                     paid ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'
@@ -517,6 +519,11 @@ export default function MyOrdersView({
                   {paid ? 'Paid' : 'Cancel'}
                 </span>
               </div>
+              {selectedOrder.razorpayOrderId && (
+                <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono">
+                  <span className="truncate">Gateway Ref: {selectedOrder.razorpayOrderId}</span>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
                 <span>
@@ -729,7 +736,7 @@ export default function MyOrdersView({
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-xs font-extrabold text-slate-900 font-mono truncate">
-                      Order #{order.id}
+                      Order #{getOrderDisplayNumber(order, orders)}
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${

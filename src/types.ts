@@ -60,6 +60,8 @@ export interface LicenseHistoryEntry {
 
 export interface Order {
   id: string;
+  orderNumber?: number;
+  razorpayOrderId?: string;
   customerEmail: string;
   customerName: string;
   customerPhone: string;

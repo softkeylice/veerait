@@ -60,6 +60,7 @@ interface CustomerWebsiteProps {
   setSelectedProduct?: (product: Product | null) => void;
   dealerSettings?: DealerSettings;
   onOpenMyOrders?: () => void;
+  cartDrawerOnly?: boolean;
 }
 
 export default function CustomerWebsite({
@@ -93,7 +94,8 @@ export default function CustomerWebsite({
   selectedProduct: propSelectedProduct,
   setSelectedProduct: propSetSelectedProduct,
   dealerSettings = DEFAULT_DEALER_SETTINGS,
-  onOpenMyOrders
+  onOpenMyOrders,
+  cartDrawerOnly = false
 }: CustomerWebsiteProps) {
   const goToOrdersDashboard = () => {
     if (onOpenMyOrders) {
@@ -890,11 +892,31 @@ export default function CustomerWebsite({
     });
   };
 
-  const recordCancelledOrder = (orderId: string, paymentId: string, reason: string) => {
-    const safeOrderId = orderId || ('ORD-' + Math.floor(100000 + Math.random() * 900000));
+  const recordCancelledOrder = async (orderId: string, paymentId: string, reason: string) => {
+    const razorpayRef = orderId && orderId.startsWith('order_') ? orderId : undefined;
+    let numericOrderId = /^\d+$/.test(String(orderId || '').trim())
+      ? String(orderId).trim()
+      : '';
+    let seqNumber: number | undefined = numericOrderId ? parseInt(numericOrderId, 10) : undefined;
+    try {
+      const seqRes = await fetch('/api/store/next-order-id');
+      if (seqRes.ok) {
+        const seqData = await seqRes.json();
+        if (seqData?.orderNumber && Number.isFinite(Number(seqData.orderNumber))) {
+          seqNumber = Number(seqData.orderNumber);
+          numericOrderId = String(seqNumber);
+        } else if (seqData?.orderId && /^\d+$/.test(String(seqData.orderId))) {
+          numericOrderId = String(seqData.orderId);
+          seqNumber = parseInt(numericOrderId, 10);
+        }
+      }
+    } catch {}
+    const safeOrderId = numericOrderId || String(Math.floor(Date.now() / 1000));
     const isSoftwareOnly = !cart.some(item => item.product.category === 'hardware');
     const cancelledOrder: Order = {
       id: safeOrderId,
+      orderNumber: seqNumber,
+      razorpayOrderId: razorpayRef,
       customerEmail: customerEmail || user?.email || '',
       customerName: customerName || user?.name || 'Customer',
       customerPhone: customerPhone || user?.phone || '',
@@ -1003,7 +1025,7 @@ export default function CustomerWebsite({
         setIsRazorpayOpen(false);
         addNotification(
           'Order Cancelled',
-          cancelReason || `Order ${enrichedOrder.id} could not be completed and was marked as Cancel.`,
+          cancelReason || `Order #${enrichedOrder.orderNumber || enrichedOrder.id} could not be completed and was marked as Cancel.`,
           'error'
         );
         goToOrdersDashboard();
@@ -1011,11 +1033,26 @@ export default function CustomerWebsite({
       return;
     }
 
-    const randomOrderId = 'ORD-' + Math.floor(100000 + Math.random() * 900000);
+    let sequentialOrderId = '';
+    let sequentialOrderNum: number | undefined;
+    try {
+      const seqRes = await fetch('/api/store/next-order-id');
+      if (seqRes.ok) {
+        const seqData = await seqRes.json();
+        if (seqData?.orderNumber && Number.isFinite(Number(seqData.orderNumber))) {
+          sequentialOrderNum = Number(seqData.orderNumber);
+          sequentialOrderId = String(sequentialOrderNum);
+        } else if (seqData?.orderId) {
+          sequentialOrderId = String(seqData.orderId);
+        }
+      }
+    } catch {}
+    const randomOrderId = sequentialOrderId || String(Math.floor(Date.now() / 1000));
     const isSoftwareOnly = !cart.some(item => item.product.category === 'hardware');
 
     const newOrder: Order = {
       id: randomOrderId,
+      orderNumber: sequentialOrderNum,
       customerEmail,
       customerName,
       customerPhone,
@@ -1132,15 +1169,21 @@ export default function CustomerWebsite({
           }
         } catch {}
 
-        let walletOrderId = 'ORD-1';
+        let walletOrderId = '1';
+        let walletOrderNum: number | undefined;
         try {
           const seqRes = await fetch('/api/store/next-order-id');
           if (seqRes.ok) {
             const seqData = await seqRes.json();
-            if (seqData?.orderId) walletOrderId = String(seqData.orderId);
+            if (seqData?.orderNumber && Number.isFinite(Number(seqData.orderNumber))) {
+              walletOrderNum = Number(seqData.orderNumber);
+              walletOrderId = String(walletOrderNum);
+            } else if (seqData?.orderId) {
+              walletOrderId = String(seqData.orderId);
+            }
           }
         } catch {
-          walletOrderId = 'ORD-' + Math.floor(100000 + Math.random() * 900000);
+          walletOrderId = String(Math.floor(Date.now() / 1000));
         }
         const isSoftwareOnly = !activeCart.some(item => item.product.category === 'hardware');
         if (activeWalletDeduction > 0) {
@@ -1152,6 +1195,7 @@ export default function CustomerWebsite({
         }
         const walletOrder: Order = {
           id: walletOrderId,
+          orderNumber: walletOrderNum,
           customerEmail: activeEmail,
           customerName: activeName,
           customerPhone: activePhone,
@@ -2789,9 +2833,14 @@ export default function CustomerWebsite({
   };
 
   return (
-    <div className="bg-slate-50 text-slate-800 min-h-screen flex flex-col justify-between" id="customer-store">
+    <div
+      className={cartDrawerOnly ? '' : 'bg-slate-50 text-slate-800 min-h-screen flex flex-col justify-between'}
+      id={cartDrawerOnly ? 'customer-cart-overlay' : 'customer-store'}
+    >
       
       {/* View Router */}
+      {!cartDrawerOnly && (
+      <>
       {currentScreen === 'about' ? (
         <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-10 flex-1 font-sans animate-in fade-in duration-350" id="about-us-page">
           
@@ -6384,12 +6433,14 @@ export default function CustomerWebsite({
 
         </div>
       )}
+      </>
+      )}
 
       {/* 3. Sliding Shopping Cart Drawer */}
 
       {/* 3. Sliding Shopping Cart Drawer */}
       {isCartOpen && (
-        <div className="fixed inset-0 z-50 overflow-hidden" id="shopping-cart-drawer">
+        <div className="fixed inset-0 z-[70] overflow-hidden" id="shopping-cart-drawer">
           <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => setIsCartOpen(false)} />
           
           <div className="absolute inset-y-0 right-0 max-w-full flex pl-10">
