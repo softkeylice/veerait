@@ -269,8 +269,9 @@ export default function CustomerWebsite({
     }
   }, [resellers]);
 
-  // Checkout modal
+  // Checkout state (no intermediate popup — goes directly to Razorpay)
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [isInitiatingRazorpay, setIsInitiatingRazorpay] = useState(false);
   const [shippingAddress, setShippingAddress] = useState('');
   const [shippingCity, setShippingCity] = useState('');
   const [shippingPin, setShippingPin] = useState('');
@@ -835,16 +836,42 @@ export default function CustomerWebsite({
     }
   };
 
-  // Checkout validation
-  const startCheckout = () => {
-    if (cart.length === 0) {
+  // Direct Razorpay checkout (no intermediate Delivery & Contact Registration popup)
+  const startCheckout = (cartOverride?: { product: Product; quantity: number }[]) => {
+    const activeCart = cartOverride && cartOverride.length > 0 ? cartOverride : cart;
+    if (activeCart.length === 0) {
       addNotification('Cart Empty', 'Please select some products before checking out.', 'warning');
       return;
     }
-    setCustomerName(user?.name || '');
-    setCustomerEmail(user?.email || '');
-    setCustomerPhone(user?.phone || '');
-    setIsCheckoutOpen(true);
+
+    const activeName = (user?.name || customerName || '').trim();
+    const activeEmail = (user?.email || customerEmail || '').trim();
+    const activePhone = (user?.phone || customerPhone || '').trim();
+
+    if (!user || !activeEmail || !activePhone || !activeName) {
+      if (setIsAuthOpen) {
+        if (cartOverride && cartOverride.length > 0 && setPendingProduct) {
+          setPendingProduct(cartOverride[0].product);
+        }
+        setIsAuthOpen(true);
+      }
+      addNotification(
+        'Login Required',
+        'Direct Razorpay payment ke liye kripya pehle login karein.',
+        'info'
+      );
+      return;
+    }
+
+    setCustomerName(activeName);
+    setCustomerEmail(activeEmail);
+    setCustomerPhone(activePhone);
+    setIsCartOpen(false);
+    void initiateDirectRazorpayCheckout(activeCart, {
+      name: activeName,
+      email: activeEmail,
+      phone: activePhone
+    });
   };
 
   const recordCancelledOrder = (orderId: string, paymentId: string, reason: string) => {
@@ -1012,131 +1039,161 @@ export default function CustomerWebsite({
     setCurrentScreen('dashboard');
   };
 
-  const handleCheckoutSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customerEmail || !customerName || !customerPhone) {
-      addNotification('Details Missing', 'Please fill in all customer checkout fields.', 'warning');
+  const initiateDirectRazorpayCheckout = async (
+    cartOverride?: { product: Product; quantity: number }[],
+    profileOverride?: { name: string; email: string; phone: string }
+  ) => {
+    const activeCart = cartOverride && cartOverride.length > 0 ? cartOverride : cart;
+    const activeName = (profileOverride?.name || user?.name || customerName || '').trim();
+    const activeEmail = (profileOverride?.email || user?.email || customerEmail || '').trim();
+    const activePhone = (profileOverride?.phone || user?.phone || customerPhone || '').trim();
+
+    if (!activeEmail || !activeName || !activePhone) {
+      if (setIsAuthOpen) setIsAuthOpen(true);
+      addNotification('Login Required', 'Please login with your name, email and phone to pay via Razorpay.', 'warning');
       return;
     }
 
-    // Check stock for software products
-    const softwareItems = cart.filter(item => item.product.category === 'software');
-    for (const item of softwareItems) {
-      const availableKeys = licenseKeys.filter(
-        k => k.productId === item.product.id && k.status === 'available'
-      );
-      if (availableKeys.length < item.quantity) {
-        addNotification(
-          'No Stock', 
-          `No Stock: There are not enough genuine activation keys available in the admin panel for "${item.product.name}". (Available: ${availableKeys.length}, Requested: ${item.quantity})`, 
-          'error'
+    if (activeCart.length === 0) {
+      addNotification('Cart Empty', 'Please select some products before checking out.', 'warning');
+      return;
+    }
+
+    // Client stock pre-check only when licenseKeys pool is locally loaded (admin context); server enforces authoritative MySQL stock check for all users
+    if (licenseKeys.length > 0) {
+      const softwareItems = activeCart.filter(item => (item.product.category || 'software') === 'software');
+      for (const item of softwareItems) {
+        const availableKeys = licenseKeys.filter(
+          k => k.productId === item.product.id && String(k.status || '').toLowerCase() === 'available'
         );
-        return;
-      }
-    }
-
-    // If has hardware items, address is required
-    const hasHardware = cart.some(item => item.product.category === 'hardware');
-    if (hasHardware && (!shippingAddress || !shippingCity || !shippingPin)) {
-      addNotification('Address Missing', 'Shipping address required for physical hardware delivery.', 'warning');
-      return;
-    }
-
-    setIsCheckoutOpen(false);
-
-    // If order is fully covered by Wallet balance (Net Payable is 0)
-    if (netPayable === 0) {
-      let walletOrderId = 'ORD-1';
-      try {
-        const seqRes = await fetch('/api/store/next-order-id');
-        if (seqRes.ok) {
-          const seqData = await seqRes.json();
-          if (seqData?.orderId) walletOrderId = String(seqData.orderId);
-        }
-      } catch {
-        walletOrderId = 'ORD-' + Math.floor(100000 + Math.random() * 900000);
-      }
-      const isSoftwareOnly = !cart.some(item => item.product.category === 'hardware');
-      if (walletDeduction > 0) {
-        const deductResult = await deductWalletBalance(walletDeduction, walletOrderId);
-        if (!deductResult.ok) {
-          addNotification('Wallet Balance Error', deductResult.error || 'Insufficient wallet balance.', 'error');
-          setIsCheckoutOpen(true);
+        if (availableKeys.length < item.quantity) {
+          addNotification(
+            'No Stock',
+            `No Stock: Genuine activation keys are not available for "${item.product.name}". (Available: ${availableKeys.length}, Requested: ${item.quantity})`,
+            'error'
+          );
           return;
         }
       }
-      const walletOrder: Order = {
-        id: walletOrderId,
-        customerEmail,
-        customerName,
-        customerPhone,
-        items: cart.map(item => ({ product: item.product, quantity: item.quantity })),
-        subtotal,
-        discount: discount + walletDeduction,
-        walletAmountUsed: walletDeduction > 0 ? walletDeduction : undefined,
-        total: 0,
-        couponCode: appliedCoupon?.code,
-        paymentId: 'pay_wallet_' + Date.now(),
-        paymentStatus: 'paid',
-        shippingStatus: isSoftwareOnly ? 'not_applicable' : 'pending',
-        trackingId: isSoftwareOnly ? undefined : 'TRK' + Math.floor(10000000 + Math.random() * 90000000),
-        courierName: isSoftwareOnly ? undefined : 'BlueDart Express',
-        createdAt: new Date().toISOString(),
-        optInWhatsApp,
-        b2bReferralCode: isReferralApplied && appliedReferral
-          ? appliedReferral.referralCode
-          : (activeReseller ? activeReseller.referralCode : undefined)
-      };
-      addNotification('Wallet Payment Success', `₹${walletDeduction.toFixed(2)} deducted from your wallet balance. Order completed!`, 'success');
-      createSuccessfulOrder(walletOrder.paymentId, 'Store Wallet Balance', 'paid', walletOrder, true);
-      return;
     }
 
-    if (selectedPaymentMethod === 'razorpay') {
-      try {
-        addNotification('Connecting Razorpay', 'Connecting to Razorpay Payment Gateway...', 'info');
-        const response = await fetch('/api/payment/razorpay/order', {
-          method: 'POST',
-          headers: { 
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${localStorage.getItem('session_token') || ''}`
-          },
-          body: JSON.stringify({
-            amount: netPayable,
-            currency: 'INR',
-            receipt: 'rec_' + Math.floor(100000 + Math.random() * 900000),
-            customerEmail,
-            customerName,
-            customerPhone,
-            cart: cart.map(item => ({ product: item.product, quantity: item.quantity })),
-            shippingAddress,
-            shippingCity,
-            shippingPin,
-            couponCode: appliedCoupon?.code || undefined,
-            discount: discount + walletDeduction,
-            subtotal,
-            total: netPayable,
-            b2bReferralCode: isReferralApplied && appliedReferral 
-              ? appliedReferral.referralCode 
-              : (activeReseller ? activeReseller.referralCode : undefined)
-          })
-        });
-        const data = await response.json();
-        if (!response.ok && data?.error) {
-          throw new Error(data.error);
+    setIsCheckoutOpen(false);
+    setIsInitiatingRazorpay(true);
+
+    // Compute exact payable amounts for activeCart
+    const activeSubtotal = activeCart.reduce((s, it) => s + Number(it.product?.price || 0) * Math.max(1, Number(it.quantity || 1)), 0);
+    const activeNetPayable = cartOverride ? Math.max(0, activeSubtotal - (useWalletBalance ? Math.min(availableWallet, activeSubtotal) : 0)) : netPayable;
+    const activeWalletDeduction = cartOverride ? (useWalletBalance ? Math.min(availableWallet, activeSubtotal) : 0) : walletDeduction;
+
+    try {
+      // If order is fully covered by Wallet balance (Net Payable is 0)
+      if (activeNetPayable === 0) {
+        let walletOrderId = 'ORD-1';
+        try {
+          const seqRes = await fetch('/api/store/next-order-id');
+          if (seqRes.ok) {
+            const seqData = await seqRes.json();
+            if (seqData?.orderId) walletOrderId = String(seqData.orderId);
+          }
+        } catch {
+          walletOrderId = 'ORD-' + Math.floor(100000 + Math.random() * 900000);
         }
-        const orderId = data.orderId || ('sim_order_' + Math.floor(100000 + Math.random() * 900000));
-        setCurrentRazorpayOrderId(orderId);
-        setRazorpayOrderData(data);
-        setRazorpaySuccessOrder(null);
-        setIsCheckoutOpen(false);
+        const isSoftwareOnly = !activeCart.some(item => item.product.category === 'hardware');
+        if (activeWalletDeduction > 0) {
+          const deductResult = await deductWalletBalance(activeWalletDeduction, walletOrderId);
+          if (!deductResult.ok) {
+            addNotification('Wallet Balance Error', deductResult.error || 'Insufficient wallet balance.', 'error');
+            return;
+          }
+        }
+        const walletOrder: Order = {
+          id: walletOrderId,
+          customerEmail: activeEmail,
+          customerName: activeName,
+          customerPhone: activePhone,
+          items: activeCart.map(item => ({ product: item.product, quantity: item.quantity })),
+          subtotal: activeSubtotal,
+          discount: cartOverride ? activeWalletDeduction : discount + activeWalletDeduction,
+          walletAmountUsed: activeWalletDeduction > 0 ? activeWalletDeduction : undefined,
+          total: 0,
+          couponCode: appliedCoupon?.code,
+          paymentId: 'pay_wallet_' + Date.now(),
+          paymentStatus: 'paid',
+          shippingStatus: isSoftwareOnly ? 'not_applicable' : 'pending',
+          trackingId: isSoftwareOnly ? undefined : 'TRK' + Math.floor(10000000 + Math.random() * 90000000),
+          courierName: isSoftwareOnly ? undefined : 'BlueDart Express',
+          createdAt: new Date().toISOString(),
+          optInWhatsApp,
+          b2bReferralCode: isReferralApplied && appliedReferral
+            ? appliedReferral.referralCode
+            : (activeReseller ? activeReseller.referralCode : undefined)
+        };
+        addNotification('Wallet Payment Success', `₹${activeWalletDeduction.toFixed(2)} deducted from your wallet balance. Order completed!`, 'success');
+        createSuccessfulOrder(walletOrder.paymentId, 'Store Wallet Balance', 'paid', walletOrder, true);
+        return;
+      }
+
+      // Direct Razorpay PG launch
+      addNotification('Connecting Razorpay', 'Opening Razorpay Payment Gateway...', 'info');
+      const token =
+        localStorage.getItem('customer_session_token') ||
+        localStorage.getItem('session_token') ||
+        '';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const response = await fetch('/api/payment/razorpay/order', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          amount: activeNetPayable,
+          currency: 'INR',
+          receipt: 'rec_' + Math.floor(100000 + Math.random() * 900000),
+          customerEmail: activeEmail,
+          customerName: activeName,
+          customerPhone: activePhone,
+          cart: activeCart.map(item => ({ product: item.product, quantity: item.quantity })),
+          shippingAddress,
+          shippingCity,
+          shippingPin,
+          couponCode: appliedCoupon?.code || undefined,
+          discount: cartOverride ? activeWalletDeduction : discount + activeWalletDeduction,
+          subtotal: activeSubtotal,
+          total: activeNetPayable,
+          b2bReferralCode: isReferralApplied && appliedReferral
+            ? appliedReferral.referralCode
+            : (activeReseller ? activeReseller.referralCode : undefined)
+        })
+      });
+      const data = await response.json();
+      if (!response.ok && data?.error) {
+        throw new Error(data.error);
+      }
+      const orderId = data.orderId || ('sim_order_' + Math.floor(100000 + Math.random() * 900000));
+      setCurrentRazorpayOrderId(orderId);
+      setRazorpayOrderData(data);
+      setRazorpaySuccessOrder(null);
+
+      // Live Razorpay configured: open official Razorpay checkout popup directly with ZERO intermediate windows
+      if (!data.simulation && typeof orderId === 'string' && orderId.startsWith('order_')) {
+        launchOfficialRazorpayPopup(data);
+      } else {
         setRazorpayStep('checkout');
         setIsRazorpayOpen(true);
-      } catch (err: any) {
-        console.warn('Razorpay order fallback:', err);
-        addNotification('Payment Gateway Error', err?.message || 'Unable to connect to Razorpay. Please try again.', 'error');
-        setIsCheckoutOpen(true);
       }
+    } catch (err: any) {
+      console.warn('Razorpay order error:', err);
+      addNotification('Payment Gateway Error', err?.message || 'Unable to connect to Razorpay. Please try again.', 'error');
+    } finally {
+      setIsInitiatingRazorpay(false);
+    }
+  };
+
+  const handleCheckoutSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedPaymentMethod === 'razorpay' || netPayable === 0) {
+      await initiateDirectRazorpayCheckout();
       return;
     } else if (selectedPaymentMethod === 'paytm') {
       try {
@@ -6392,10 +6449,18 @@ export default function CustomerWebsite({
                   </div>
 
                   <button
-                    onClick={startCheckout}
-                    className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-blue-100 hover:scale-[1.01] transition-all cursor-pointer"
+                    type="button"
+                    disabled={isInitiatingRazorpay}
+                    onClick={() => startCheckout()}
+                    className="w-full py-3 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-800 disabled:opacity-60 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-blue-200 hover:scale-[1.01] transition-all cursor-pointer"
+                    id="cart-direct-razorpay-btn"
                   >
-                    {netPayable === 0 ? (
+                    {isInitiatingRazorpay ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        Connecting to Razorpay...
+                      </>
+                    ) : netPayable === 0 ? (
                       <>
                         <Wallet className="w-4 h-4" />
                         Pay ₹0.00 via Wallet Balance
@@ -6403,7 +6468,7 @@ export default function CustomerWebsite({
                     ) : (
                       <>
                         <CreditCard className="w-4 h-4" />
-                        Proceed to Checkout (₹{netPayable.toFixed(2)})
+                        Pay with Razorpay (₹{netPayable.toFixed(2)})
                       </>
                     )}
                   </button>
@@ -6442,10 +6507,11 @@ export default function CustomerWebsite({
             return;
           }
 
-          // Rapid Checkout: Set cart exclusively to this product & quantity
-          setCart([{ product: buyNowProduct, quantity: buyNowQty }]);
+          // Rapid Direct Razorpay Checkout: Set cart exclusively to this product & quantity
+          const rapidCart = [{ product: buyNowProduct, quantity: buyNowQty }];
+          setCart(rapidCart);
           setIsBuyNowModalOpen(false);
-          setIsCheckoutOpen(true);
+          startCheckout(rapidCart);
         };
 
         return (
@@ -6624,234 +6690,7 @@ export default function CustomerWebsite({
         );
       })()}
 
-      {/* 5. Checkout Address / Phone Input Modal Dialog */}
-      {isCheckoutOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm" id="checkout-address-modal">
-          <form onSubmit={handleCheckoutSubmit} className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 text-slate-800">
-            
-            <div className="px-6 py-4 border-b border-slate-150 bg-slate-50 flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
-                  <Truck className="w-5 h-5 text-blue-600" />
-                  Delivery & Contact Registration
-                </h3>
-                <p className="text-xs text-slate-450">WooCommerce Checkout Validation</p>
-              </div>
-              <button type="button" onClick={() => setIsCheckoutOpen(false)} className="p-1.5 hover:bg-slate-100 text-slate-400 hover:text-slate-600 rounded-lg">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1">Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="Enter your name"
-                    className="w-full px-3 py-2 bg-white border border-slate-250 rounded-lg text-xs text-slate-850 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1">Phone Number (WhatsApp alerts)</label>
-                  <input
-                    type="tel"
-                    required
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    placeholder="e.g. 9876543210"
-                    className="w-full px-3 py-2 bg-white border border-slate-250 rounded-lg text-xs text-slate-850 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1">Email Address (Key Dispatch SMTP)</label>
-                <input
-                  type="email"
-                  required
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  placeholder="name@gmail.com"
-                  className="w-full px-3 py-2 bg-white border border-slate-250 rounded-lg text-xs text-slate-850 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-sm"
-                />
-              </div>
-
-              {/* B2B Reseller Referral Code */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5 mt-2">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-slate-700">B2B Reseller Code (Optional)</label>
-                  <span className="text-[9px] bg-blue-50 text-blue-600 font-bold px-2 py-0.5 rounded-full uppercase tracking-wider font-mono">Commission</span>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={referralCodeInput}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setReferralCodeInput(val);
-                      const cleanCode = val.trim().toUpperCase();
-                      const found = (resellers || []).find(r => r.referralCode.toUpperCase() === cleanCode);
-                      if (found && found.status === 'active') {
-                        setIsReferralApplied(true);
-                        setAppliedReferral(found);
-                        addNotification('Referral Applied', `Partner referral "${found.name}" verified! You get a special 5% B2C discount on checkout!`, 'success');
-                      }
-                    }}
-                    disabled={isReferralApplied}
-                    placeholder="e.g. RAVI10"
-                    className="flex-1 px-3 py-1.5 bg-white border border-slate-250 rounded-lg text-xs font-mono text-slate-850 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-sm uppercase disabled:bg-slate-100 disabled:text-slate-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleApplyReferral}
-                    disabled={isReferralApplied || !referralCodeInput.trim()}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-750 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold rounded-lg transition-all"
-                  >
-                    {isReferralApplied ? 'Applied' : 'Verify'}
-                  </button>
-                </div>
-                {isReferralApplied && appliedReferral && (
-                  <div className="flex items-center justify-between animate-in fade-in pt-0.5">
-                    <span className="text-[10px] text-emerald-600 font-semibold flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> 5% Partner discount applied!
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsReferralApplied(false);
-                        setAppliedReferral(null);
-                        setReferralCodeInput('');
-                      }}
-                      className="text-[9px] text-red-500 hover:underline"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2.5 mt-2 bg-emerald-50/65 border border-emerald-100 rounded-lg p-2.5 shadow-sm">
-                <input
-                  type="checkbox"
-                  id="opt-whatsapp-notif"
-                  checked={optInWhatsApp}
-                  onChange={(e) => setOptInWhatsApp(e.target.checked)}
-                  className="w-4 h-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500 cursor-pointer"
-                />
-                <label htmlFor="opt-whatsapp-notif" className="text-xs text-slate-700 font-medium cursor-pointer selection:bg-transparent flex-1">
-                  <span className="flex items-center gap-1.5 font-bold text-emerald-800">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
-                    Instant WhatsApp Dispatch Enabled
-                  </span>
-                  <p className="text-[10px] text-emerald-600 font-normal mt-0.5">Automated software key codes & order receipt will be dispatched to +91 {customerPhone || '[Phone]'}.</p>
-                </label>
-              </div>
-
-              {/* Digital software delivery note */}
-              <div className="p-3 bg-blue-50 border border-blue-100 text-blue-800 text-xs rounded-lg flex items-start gap-2 shadow-sm">
-                <CheckCircle2 className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
-                <span>Your order contains digital software licenses. Instant activations will be dispatched to <strong>{customerEmail || 'your email'}</strong> and WhatsApp upon payment confirmation.</span>
-              </div>
-
-              {/* Customer Wallet Balance Selector Box */}
-              {availableWallet > 0 && (
-                <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={useWalletBalance}
-                        onChange={(e) => setUseWalletBalance(e.target.checked)}
-                        className="w-4 h-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500 cursor-pointer"
-                      />
-                      <span className="flex items-center gap-1.5 text-emerald-950">
-                        <Wallet className="w-4 h-4 text-emerald-600" />
-                        Pay using Customer Wallet Balance
-                      </span>
-                    </label>
-                    <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-100/80 px-2.5 py-1 rounded-md border border-emerald-200">
-                      Available: ₹{availableWallet.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  {useWalletBalance && walletDeduction > 0 && (
-                    <div className="flex justify-between items-center text-xs text-emerald-800 pt-1.5 border-t border-emerald-200/60 font-bold">
-                      <span>Amount Deducted from Wallet:</span>
-                      <span className="font-mono text-emerald-900 text-xs bg-emerald-200/50 px-2 py-0.5 rounded">- ₹{walletDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Payment Method Selection - ONLY Razorpay */}
-              <div className="space-y-3 pt-3 border-t border-slate-150">
-                <label className="block text-xs font-bold text-slate-700">Payment Gateway</label>
-                <div className="grid grid-cols-1 gap-2.5">
-                  {/* Official Razorpay Payment Gateway */}
-                  <div
-                    className="p-4 border-2 border-blue-600 bg-blue-50/70 text-blue-950 rounded-2xl flex items-center justify-between gap-3 shadow-xs font-bold"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                        <CreditCard className="w-5 h-5" />
-                      </div>
-                      <div className="text-left">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <strong className="text-sm text-slate-900 font-extrabold">Razorpay Payment Gateway</strong>
-                          <span className="text-[10px] bg-blue-600 text-white font-black px-2 py-0.5 rounded-full">Official & Verified</span>
-                          <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded-full">PCI-DSS Level 1</span>
-                        </div>
-                        <p className="text-[11px] text-slate-600 mt-1 font-normal">
-                          UPI (GPay / PhonePe / Paytm / BHIM), Credit & Debit Cards (Visa / Mastercard / RuPay), 50+ NetBanking Banks & Wallets
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-blue-700 bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 shrink-0 shadow-xs">
-                      ₹{netPayable.toFixed(2)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-
-            <div className="px-6 py-4 bg-slate-50 border-t border-slate-150 flex items-center justify-between">
-              <div className="flex flex-col text-xs text-slate-500 font-semibold">
-                {walletDeduction > 0 && (
-                  <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-1">
-                    <Wallet className="w-3 h-3 text-emerald-600" /> Wallet Deduction: -₹{walletDeduction.toFixed(2)}
-                  </span>
-                )}
-                <span>
-                  Net Payable: <strong className="text-slate-900 font-mono text-sm">₹{netPayable.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-                </span>
-              </div>
-              
-              <button
-                type="submit"
-                className="px-6 py-2.5 font-bold rounded-xl text-xs transition-all shadow-md flex items-center gap-2 cursor-pointer bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-800 text-white shadow-blue-500/20"
-              >
-                {netPayable === 0 ? (
-                  <>
-                    <Wallet className="w-4 h-4" />
-                    Pay ₹0.00 via Wallet Balance
-                  </>
-                ) : (
-                  <>
-                    <CreditCard className="w-4 h-4" />
-                    Proceed with Razorpay (₹{netPayable.toFixed(2)})
-                  </>
-                )}
-              </button>
-            </div>
-
-          </form>
-        </div>
-      )}
+      {/* Delivery & Contact Registration modal removed — direct Razorpay button launches checkout directly */}
 
       {/* Paytm-Style 3-Column Razorpay Checkout Modal */}
       <RazorpayGatewayModal
