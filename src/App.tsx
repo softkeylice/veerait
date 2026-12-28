@@ -248,6 +248,13 @@ export default function App() {
   const openMyOrdersHistory = useCallback(() => {
     setDashboardTabRequest({ tab: 'orders', nonce: Date.now() });
     setCurrentScreen('dashboard');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const openMyProfile = useCallback(() => {
+    setDashboardTabRequest({ tab: 'profile', nonce: Date.now() });
+    setCurrentScreen('dashboard');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   // Automatically clear shopping bag and close cart whenever user signs out or session is null
@@ -2146,6 +2153,7 @@ export default function App() {
           }
         }}
         onOpenMyOrders={openMyOrdersHistory}
+        onOpenProfile={openMyProfile}
         onRefreshAccount={() => {
           void refreshPrivateData();
         }}
@@ -2185,6 +2193,7 @@ export default function App() {
             selectedProduct={selectedProduct}
             setSelectedProduct={setSelectedProduct}
             dealerSettings={dealerSettings}
+            onOpenMyOrders={openMyOrdersHistory}
           />
         )}
 
@@ -2218,6 +2227,7 @@ export default function App() {
               }}
               onOpenLogin={() => handleSetIsAuthOpen(true, false)}
               dealerSettings={dealerSettings}
+              onOpenMyOrders={openMyOrdersHistory}
             />
           </Suspense>
         )}

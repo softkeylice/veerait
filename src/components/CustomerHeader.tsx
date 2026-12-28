@@ -35,6 +35,7 @@ interface CustomerHeaderProps {
   isActiveReseller?: boolean;
   onOpenAddMoney?: () => void;
   onOpenMyOrders?: () => void;
+  onOpenProfile?: () => void;
   onRefreshAccount?: () => void;
 }
 
@@ -64,6 +65,7 @@ export default function CustomerHeader({
   isActiveReseller = false,
   onOpenAddMoney,
   onOpenMyOrders,
+  onOpenProfile,
   onRefreshAccount
 }: CustomerHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -483,7 +485,11 @@ export default function CustomerHeader({
                           type="button"
                           onClick={() => {
                             setIsProfileDropdownOpen(false);
-                            setCurrentScreen('dashboard');
+                            if (onOpenProfile) {
+                              onOpenProfile();
+                            } else {
+                              setCurrentScreen('dashboard');
+                            }
                           }}
                           className="w-full px-4 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-950 flex items-center gap-2.5 transition-colors cursor-pointer"
                           role="menuitem"
@@ -624,7 +630,13 @@ export default function CustomerHeader({
 
               {/* Box 5: My Profile */}
               <div 
-                onClick={() => setCurrentScreen('dashboard')}
+                onClick={() => {
+                  if (onOpenProfile) {
+                    onOpenProfile();
+                  } else {
+                    setCurrentScreen('dashboard');
+                  }
+                }}
                 className="bg-slate-50/70 border border-slate-100/90 hover:border-cyan-200 hover:bg-cyan-50/40 rounded-xl p-2.5 sm:p-3 flex items-center gap-3 cursor-pointer transition-all group"
               >
                 <div className="w-9 h-9 rounded-full bg-cyan-100/80 text-cyan-500 flex items-center justify-center shrink-0 group-hover:bg-cyan-200/80 transition-colors">

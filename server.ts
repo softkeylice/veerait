@@ -7750,31 +7750,34 @@ app.use(async (req, res, next) => {
     const userId = String(req.user?.id || req.user?.userId || "");
     const isAdmin = req.user?.role === "admin";
 
-    // Auto-reconcile any cancelled/keyless order that still has an unrefunded wallet debit (idempotent)
+    // Auto-reconcile any cancelled/keyless order belonging to this user that still has an unrefunded wallet debit (idempotent)
     let didReconcileRefund = false;
     for (const o of db.orders) {
-      if (o.paymentStatus === "failed") {
-        const hasDebit = db.walletTransactions.some(
-          (t: any) =>
-            t.type === "withdrawal" &&
-            t.status === "completed" &&
-            (t.id === `tx-wallet-${o.id}` || t.orderId === o.id)
+      if (o.paymentStatus !== "failed") continue;
+      if (!isAdmin) {
+        const ordEmail = String(o.customerEmail || "").toLowerCase().trim();
+        if (!userEmail || ordEmail !== userEmail) continue;
+      }
+      const debitMatch = db.walletTransactions.find(
+        (t: any) =>
+          t.type === "withdrawal" &&
+          t.status === "completed" &&
+          (t.id === `tx-wallet-${o.id}` || t.orderId === o.id)
+      );
+      const hasRefund = db.walletTransactions.some(
+        (t: any) =>
+          t.id === `tx-refund-${o.id}` ||
+          (t.orderId === o.id && String(t.description || "").toLowerCase().includes("refund"))
+      );
+      if (debitMatch && !hasRefund) {
+        const refRes = await applyServerWalletRefund(
+          o.customerEmail || userEmail,
+          String(debitMatch.resellerId || ""),
+          o.id,
+          o.cancelReason || "Cancelled/keyless order auto-refund"
         );
-        const hasRefund = db.walletTransactions.some(
-          (t: any) =>
-            t.id === `tx-refund-${o.id}` ||
-            (t.orderId === o.id && String(t.description || "").toLowerCase().includes("refund"))
-        );
-        if (hasDebit && !hasRefund) {
-          const refRes = await applyServerWalletRefund(
-            o.customerEmail || userEmail,
-            "",
-            o.id,
-            o.cancelReason || "Cancelled/keyless order auto-refund"
-          );
-          if (refRes?.refunded) {
-            didReconcileRefund = true;
-          }
+        if (refRes?.refunded) {
+          didReconcileRefund = true;
         }
       }
     }
@@ -8286,9 +8289,25 @@ app.use(async (req, res, next) => {
   // Dealer/Customer checkout wallet redemption (server-verified & persisted to MySQL/JSON)
   app.post("/api/store/wallet-redeem", authenticateJwt, async (req: any, res: any) => {
     try {
-      const { amount, orderId } = req.body || {};
+      const { amount, orderId, cart } = req.body || {};
       const userEmail = String(req.user?.email || "").toLowerCase().trim();
       const userId = String(req.user?.id || req.user?.userId || "");
+
+      // Check stock authoritatively BEFORE deducting wallet balance so out-of-stock orders never create debit+refund pairs
+      if (Array.isArray(cart) && cart.length > 0) {
+        for (const item of cart) {
+          const prod = item?.product || {};
+          if (String(prod.category || "software").toLowerCase() !== "software") continue;
+          const qty = Math.max(1, Number(item?.quantity || 1));
+          const available = await getAuthoritativeAvailableKeyCount(prod);
+          if (available !== null && available < qty) {
+            return res.status(409).json({
+              ok: false,
+              error: `License key not available in stock for ${prod.name || "software product"}. Wallet balance was NOT deducted.`
+            });
+          }
+        }
+      }
 
       const result = await applyServerWalletDeduction(userEmail, userId, Number(amount), String(orderId || ""));
       if (!result.ok) {
@@ -8319,13 +8338,14 @@ app.use(async (req, res, next) => {
     if (!orderId) return { ok: false };
 
     const { db } = await loadUnifiedStoreDb();
+    const safeOrderRegex = new RegExp(`#${orderId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![0-9A-Za-z_-])`);
     const debitTx = db.walletTransactions.find(
       (t: any) =>
         t.type === "withdrawal" &&
         t.status === "completed" &&
         (t.id === `tx-wallet-${orderId}` ||
           t.orderId === orderId ||
-          String(t.description || "").includes(`#${orderId}`))
+          safeOrderRegex.test(String(t.description || "")))
     );
     if (!debitTx) {
       return { ok: true, refunded: false };
@@ -8333,7 +8353,10 @@ app.use(async (req, res, next) => {
 
     const refundTxId = `tx-refund-${orderId}`;
     const alreadyRefunded = db.walletTransactions.some(
-      (t: any) => t.id === refundTxId || (t.orderId === orderId && String(t.description || "").toLowerCase().includes("refund"))
+      (t: any) =>
+        t.id === refundTxId ||
+        ((t.orderId === orderId || safeOrderRegex.test(String(t.description || ""))) &&
+          String(t.description || "").toLowerCase().includes("refund"))
     );
     if (alreadyRefunded) {
       return { ok: true, refunded: false };
@@ -8364,7 +8387,7 @@ app.use(async (req, res, next) => {
       amount: refundAmt,
       status: "completed",
       orderId,
-      description: `Auto-refund for cancelled Order #${orderId}${reasonRaw ? ` (${String(reasonRaw).slice(0, 80)})` : ""}`,
+      description: `Refund (Reversal) for cancelled Order #${orderId}${reasonRaw ? ` (${String(reasonRaw).slice(0, 80)})` : ""}`,
       createdAt: new Date().toISOString()
     };
 

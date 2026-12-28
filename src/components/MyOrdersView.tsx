@@ -29,6 +29,9 @@ interface MyOrdersViewProps {
   onBuyAgain?: (order: Order) => void;
   title?: string;
   subtitle?: string;
+  resetSignal?: number;
+  initialOrderId?: string | null;
+  onOrderClosed?: () => void;
 }
 
 const formatRs = (amount: number): string => {
@@ -94,7 +97,10 @@ export default function MyOrdersView({
   onBrowseStore,
   onBuyAgain,
   title = 'My Orders',
-  subtitle = 'Track orders, download invoices, and manage reorders.'
+  subtitle = 'Track orders, download invoices, and manage reorders.',
+  resetSignal,
+  initialOrderId,
+  onOrderClosed
 }: MyOrdersViewProps) {
   const [searchInput, setSearchInput] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'cancel'>('all');
@@ -114,6 +120,43 @@ export default function MyOrdersView({
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [resendingOrderId, setResendingOrderId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const detailTopRef = React.useRef<HTMLDivElement | null>(null);
+
+  const openOrderDetail = (order: Order) => {
+    setSelectedOrder(order);
+    setTimeout(() => {
+      if (detailTopRef.current) {
+        detailTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, 30);
+  };
+
+  // Reset back to full Orders list when user clicks "My Orders" / "View & Track" again
+  React.useEffect(() => {
+    if (resetSignal !== undefined) {
+      setSelectedOrder(null);
+    }
+  }, [resetSignal]);
+
+  // Open a specific order when navigated from Payment History / B2B Sales table
+  React.useEffect(() => {
+    if (!initialOrderId) return;
+    const found = (orders || []).find((o) => String(o.id) === String(initialOrderId));
+    if (found) {
+      openOrderDetail(found);
+    }
+  }, [initialOrderId, orders]);
+
+  // Keep opened order synced with live database refresh (e.g. newly assigned keys/status)
+  React.useEffect(() => {
+    if (!selectedOrder) return;
+    const latest = (orders || []).find((o) => String(o.id) === String(selectedOrder.id));
+    if (latest && latest !== selectedOrder) {
+      setSelectedOrder(latest);
+    }
+  }, [orders, selectedOrder]);
 
   const activeSearch = searchInput.trim() || appliedFilters.search.trim();
 
@@ -257,11 +300,14 @@ export default function MyOrdersView({
     const otherDiscount = Math.max(0, Number(selectedOrder.discount || 0) - walletUsed);
 
     return (
-      <div className="space-y-5 animate-in fade-in duration-200 font-sans" id="order-information-view">
+      <div ref={detailTopRef} className="space-y-5 animate-in fade-in duration-200 font-sans scroll-mt-6" id="order-information-view">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setSelectedOrder(null)}
+            onClick={() => {
+              setSelectedOrder(null);
+              if (onOrderClosed) onOrderClosed();
+            }}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -665,10 +711,19 @@ export default function MyOrdersView({
             return (
               <div
                 key={order.id}
-                className={`rounded-2xl border p-4 flex flex-col justify-between gap-4 transition-all ${
+                role="button"
+                tabIndex={0}
+                onClick={() => openOrderDetail(order)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openOrderDetail(order);
+                  }
+                }}
+                className={`rounded-2xl border p-4 flex flex-col justify-between gap-4 transition-all cursor-pointer ${
                   paid
-                    ? 'bg-white border-slate-200/90 hover:border-blue-300 shadow-[0_2px_10px_rgba(15,23,42,0.03)]'
-                    : 'bg-[#fff5f5] border-[#fecaca] hover:border-red-300'
+                    ? 'bg-white border-slate-200/90 hover:border-blue-400 hover:shadow-md shadow-[0_2px_10px_rgba(15,23,42,0.03)]'
+                    : 'bg-[#fff5f5] border-[#fecaca] hover:border-red-400 hover:shadow-md'
                 }`}
               >
                 <div className="space-y-2">
@@ -701,7 +756,10 @@ export default function MyOrdersView({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedOrder(order)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openOrderDetail(order);
+                      }}
                       className="flex-1 py-2 px-2.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                     >
                       View Order / Keys
@@ -709,7 +767,10 @@ export default function MyOrdersView({
                     <button
                       type="button"
                       disabled={!paid}
-                      onClick={() => onDownloadInvoice(order)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDownloadInvoice(order);
+                      }}
                       className={`flex-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap ${
                         paid
                           ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer'
@@ -724,7 +785,10 @@ export default function MyOrdersView({
                     <button
                       type="button"
                       disabled={resendingOrderId === order.id}
-                      onClick={() => handleResendWhatsApp(order)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleResendWhatsApp(order);
+                      }}
                       className="w-full py-1.5 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
                     >
                       {resendingOrderId === order.id ? (

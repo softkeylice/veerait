@@ -64,10 +64,18 @@ export default function CustomerDashboard({
 }: CustomerDashboardProps) {
   // 8 Specific Sections state + B2B tab
   const [activeTab, setActiveTab] = useState<'overview' | 'profile' | 'orders' | 'licenses' | 'hardware' | 'downloads' | 'payments' | 'whatsapp' | 'b2b'>(requestedTab?.tab || 'overview');
+  const [orderIdToOpen, setOrderIdToOpen] = useState<string | null>(null);
+  const [ordersResetNonce, setOrdersResetNonce] = useState<number>(0);
 
   React.useEffect(() => {
     if (requestedTab?.tab) {
       setActiveTab(requestedTab.tab);
+      setIsEditing(false);
+      if (requestedTab.tab === 'orders') {
+        setOrderIdToOpen(null);
+        setOrdersResetNonce(requestedTab.nonce || Date.now());
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [requestedTab?.nonce, requestedTab?.tab]);
   
@@ -637,7 +645,11 @@ export default function CustomerDashboard({
                 </button>
 
                 <button
-                  onClick={() => setActiveTab('orders')}
+                  onClick={() => {
+                    setActiveTab('orders');
+                    setOrderIdToOpen(null);
+                    setOrdersResetNonce(Date.now());
+                  }}
                   className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-base font-black transition-all ${
                     activeTab === 'orders' 
                       ? 'bg-blue-600 text-white shadow-md shadow-blue-200' 
@@ -1335,6 +1347,9 @@ export default function CustomerDashboard({
                 orders={userOrders}
                 user={user}
                 addNotification={addNotification}
+                resetSignal={ordersResetNonce}
+                initialOrderId={orderIdToOpen}
+                onOrderClosed={() => setOrderIdToOpen(null)}
                 onDownloadInvoice={(order) => {
                   if (!isOrderValidPaid(order)) {
                     addNotification('Bill Not Allowed', 'Payment nahi hua hai — is order ka bill/invoice generate nahi hoga.', 'error');
@@ -1605,21 +1620,28 @@ export default function CustomerDashboard({
                         </thead>
                         <tbody className="divide-y divide-slate-150 font-medium text-slate-700">
                           {userOrders.map((order, index) => (
-                            <tr key={index} className="hover:bg-slate-50 transition-colors">
+                            <tr
+                              key={order.id || index}
+                              onClick={() => {
+                                setOrderIdToOpen(order.id);
+                                setActiveTab('orders');
+                              }}
+                              className="hover:bg-blue-50/50 transition-colors cursor-pointer"
+                            >
                               <td className="p-4">
                                 <p className="font-bold text-slate-900">{new Date(order.createdAt).toLocaleDateString()}</p>
                                 <p className="text-[10px] text-slate-450 mt-0.5">{new Date(order.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</p>
                               </td>
-                              <td className="p-4 font-mono font-bold text-blue-600">{order.paymentId || 'pay_simulated'}</td>
+                              <td className="p-4 font-mono font-bold text-blue-600 underline decoration-blue-200">{order.paymentId || 'pay_simulated'}</td>
                               <td className="p-4">UPI / NetBanking</td>
                               <td className="p-4 text-right font-mono font-bold text-slate-950">₹{order.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                               <td className="p-4 text-center">
                                 <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase ${
-                                  order.paymentStatus === 'paid'
+                                  isOrderValidPaid(order)
                                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-150'
                                     : 'bg-red-50 text-red-700 border border-red-200'
                                 }`}>
-                                  {order.paymentStatus === 'paid' ? 'Paid' : 'Cancel'}
+                                  {isOrderValidPaid(order) ? 'Paid' : 'Cancel'}
                                 </span>
                               </td>
                             </tr>
@@ -2060,8 +2082,15 @@ export default function CustomerDashboard({
                                   {resellerOrders.map(order => {
                                     const commission = Math.round(order.total * ((currentReseller.commissionRate || 10) / 100));
                                     return (
-                                      <tr key={order.id} className="text-slate-700">
-                                        <td className="py-2.5 font-mono font-bold text-slate-900">{order.id}</td>
+                                      <tr
+                                        key={order.id}
+                                        onClick={() => {
+                                          setOrderIdToOpen(order.id);
+                                          setActiveTab('orders');
+                                        }}
+                                        className="text-slate-700 hover:bg-blue-50/50 cursor-pointer transition-colors"
+                                      >
+                                        <td className="py-2.5 font-mono font-bold text-blue-700 underline decoration-blue-200">{order.id}</td>
                                         <td className="py-2.5 text-slate-400">{new Date(order.createdAt).toLocaleDateString()}</td>
                                         <td className="py-2.5 truncate max-w-[100px]">{order.customerName}</td>
                                         <td className="py-2.5 font-mono">₹{order.total.toLocaleString('en-IN')}</td>

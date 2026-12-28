@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { ClientQRCode } from './ClientQRCode';
-import { RazorpayGatewayModal, GatewayPaymentOption } from './RazorpayGatewayModal';
+type GatewayPaymentOption = 'upi' | 'card' | 'netbanking' | 'wallet' | 'emi';
 import { Search, ShoppingBag, Eye, Tag, AlertTriangle, AlertCircle, CreditCard, ChevronRight, ChevronLeft, CheckCircle2, Truck, RefreshCw, Star, Info, ShieldAlert, X, Gift, Zap, Award, Building2, QrCode, Upload, Layers, Lock, ShieldCheck, FileText, Wallet, Briefcase, Home, Key, MessageSquare, User, Share2, Headphones, Phone, Globe, HelpCircle, Send, MapPin, PackageCheck, Clock, Mail, Copy, ExternalLink } from 'lucide-react';
 import { Product, Coupon, PromoBanner, Order, LicenseKey, B2BReseller, WalletTransaction, DealerSettings } from '../types';
 import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
@@ -59,6 +59,7 @@ interface CustomerWebsiteProps {
   selectedProduct?: Product | null;
   setSelectedProduct?: (product: Product | null) => void;
   dealerSettings?: DealerSettings;
+  onOpenMyOrders?: () => void;
 }
 
 export default function CustomerWebsite({
@@ -91,8 +92,16 @@ export default function CustomerWebsite({
   setSelectedSubcategory: propSetSelectedSubcategory,
   selectedProduct: propSelectedProduct,
   setSelectedProduct: propSetSelectedProduct,
-  dealerSettings = DEFAULT_DEALER_SETTINGS
+  dealerSettings = DEFAULT_DEALER_SETTINGS,
+  onOpenMyOrders
 }: CustomerWebsiteProps) {
+  const goToOrdersDashboard = () => {
+    if (onOpenMyOrders) {
+      onOpenMyOrders();
+    } else {
+      setCurrentScreen('dashboard');
+    }
+  };
   const [localSelectedProduct, setLocalSelectedProduct] = useState<Product | null>(null);
   const selectedProduct = propSelectedProduct !== undefined ? propSelectedProduct : localSelectedProduct;
   const setSelectedProduct = propSetSelectedProduct !== undefined ? propSetSelectedProduct : setLocalSelectedProduct;
@@ -682,7 +691,8 @@ export default function CustomerWebsite({
 
   const deductWalletBalance = async (
     amountToDeduct: number,
-    orderId: string
+    orderId: string,
+    cartItems?: { product: Product; quantity: number }[]
   ): Promise<{ ok: boolean; error?: string; serverBalance?: number }> => {
     if (amountToDeduct <= 0) return { ok: true };
 
@@ -706,7 +716,13 @@ export default function CustomerWebsite({
         method: 'POST',
         credentials: 'include',
         headers,
-        body: JSON.stringify({ amount: amountToDeduct, orderId })
+        body: JSON.stringify({
+          amount: amountToDeduct,
+          orderId,
+          cart: Array.isArray(cartItems)
+            ? cartItems.map(item => ({ product: item.product, quantity: item.quantity }))
+            : undefined
+        })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -982,7 +998,7 @@ export default function CustomerWebsite({
         setUploadedReceipt('');
         addNotification('Order Completed', `Payment Verified. Order ${enrichedOrder.id} successfully registered.`, 'success');
         addNotification('Delivery Note', 'Software licenses, SMTP Invoice and WhatsApp alerts delivered instantly.', 'success');
-        setCurrentScreen('dashboard');
+        goToOrdersDashboard();
       } else {
         setIsRazorpayOpen(false);
         addNotification(
@@ -990,7 +1006,7 @@ export default function CustomerWebsite({
           cancelReason || `Order ${enrichedOrder.id} could not be completed and was marked as Cancel.`,
           'error'
         );
-        setCurrentScreen('dashboard');
+        goToOrdersDashboard();
       }
       return;
     }
@@ -1066,7 +1082,7 @@ export default function CustomerWebsite({
       addNotification('Alternative Method', 'Once the administrator verifies your transfer, your license keys will be dispatched.', 'info');
     }
 
-    setCurrentScreen('dashboard');
+    goToOrdersDashboard();
   };
 
   const initiateDirectRazorpayCheckout = async (
@@ -1128,7 +1144,7 @@ export default function CustomerWebsite({
         }
         const isSoftwareOnly = !activeCart.some(item => item.product.category === 'hardware');
         if (activeWalletDeduction > 0) {
-          const deductResult = await deductWalletBalance(activeWalletDeduction, walletOrderId);
+          const deductResult = await deductWalletBalance(activeWalletDeduction, walletOrderId, activeCart);
           if (!deductResult.ok) {
             addNotification('Wallet Balance Error', deductResult.error || 'Insufficient wallet balance.', 'error');
             return;
@@ -1205,7 +1221,7 @@ export default function CustomerWebsite({
           `₹${activeWalletDeduction.toFixed(2)} paid from wallet. Order #${finalizedWalletOrder.id} confirmed with genuine license key!`,
           'success'
         );
-        setCurrentScreen('dashboard');
+        goToOrdersDashboard();
         return;
       }
 
@@ -1251,12 +1267,18 @@ export default function CustomerWebsite({
       setRazorpayOrderData(data);
       setRazorpaySuccessOrder(null);
 
-      // Live Razorpay configured: open official Razorpay checkout popup directly with ZERO intermediate windows
+      // Live Razorpay configured: open official Razorpay checkout popup directly with ZERO intermediate or demo windows
       if (!data.simulation && typeof orderId === 'string' && orderId.startsWith('order_')) {
         launchOfficialRazorpayPopup(data);
       } else {
-        setRazorpayStep('checkout');
-        setIsRazorpayOpen(true);
+        setIsRazorpayOpen(false);
+        setIsCartOpen(false);
+        addNotification(
+          'Payment Gateway Unavailable',
+          'Razorpay live payment gateway is not configured. Please contact admin or pay via Prepaid Wallet.',
+          'error'
+        );
+        setCurrentScreen('dashboard');
       }
     } catch (err: any) {
       console.warn('Razorpay order error:', err);
@@ -1437,13 +1459,15 @@ export default function CustomerWebsite({
         createSuccessfulOrder(paymentId, `Razorpay (${methodUsed})`, 'paid', verifyData.order);
       } else {
         setIsRazorpayOpen(false);
-        setIsCheckoutOpen(true);
-        addNotification('Payment Verification Failed', verifyData.error || 'Could not verify payment. No order was created.', 'error');
+        setIsCartOpen(false);
+        addNotification('Payment Verification Failed', verifyData.error || 'Could not verify payment. Order marked as Cancel.', 'error');
+        setCurrentScreen('dashboard');
       }
     } catch (err: any) {
       setIsRazorpayOpen(false);
-      setIsCheckoutOpen(true);
+      setIsCartOpen(false);
       addNotification('Payment Verification Error', err?.message || 'Unable to verify payment.', 'error');
+      setCurrentScreen('dashboard');
     } finally {
       setIsVerifyingRazorpay(false);
     }
@@ -1464,14 +1488,19 @@ export default function CustomerWebsite({
         launchOfficialRazorpayPopup(orderDataOverride, methodOpts);
       };
       script.onerror = () => {
+        if (orderId) {
+          recordCancelledOrder(orderId, '', 'Unable to load Razorpay checkout script.');
+        }
+        setIsRazorpayOpen(false);
+        setIsCartOpen(false);
         addNotification('Payment Gateway Error', 'Unable to load Razorpay checkout script. Please check your internet connection.', 'error');
-        setRazorpayStep('checkout');
-        setIsRazorpayOpen(true);
+        setCurrentScreen('dashboard');
       };
       document.body.appendChild(script);
       return;
     }
     try {
+      let paymentHandled = false;
       const preferredBlock = methodOpts?.method;
       const options: any = {
         key: key,
@@ -1482,8 +1511,9 @@ export default function CustomerWebsite({
         image: 'https://veerait.com/favicon.ico',
         order_id: (orderId && orderId.startsWith('order_')) ? orderId : undefined,
         handler: async function (paymentResponse: any) {
-          setIsRazorpayOpen(true);
-          setRazorpayStep('processing');
+          paymentHandled = true;
+          setIsRazorpayOpen(false);
+          setIsCartOpen(false);
           addNotification('Payment Success', 'Razorpay checkout completed. Verifying signature and allocating license...', 'info');
           try {
             const verifyRes = await fetch('/api/payment/razorpay/verify', {
@@ -1513,13 +1543,17 @@ export default function CustomerWebsite({
               const reason = verifyData?.error || 'Payment verification failed.';
               recordCancelledOrder(orderId, paymentResponse.razorpay_payment_id, reason);
               setIsRazorpayOpen(false);
+              setIsCartOpen(false);
               addNotification('Order Cancelled', reason, 'error');
+              setCurrentScreen('dashboard');
             }
           } catch (vErr: any) {
             const reason = vErr?.message || 'Unable to verify payment with server.';
             recordCancelledOrder(orderId, paymentResponse.razorpay_payment_id, reason);
             setIsRazorpayOpen(false);
+            setIsCartOpen(false);
             addNotification('Order Cancelled', reason, 'error');
+            setCurrentScreen('dashboard');
           }
         },
         prefill: {
@@ -1551,31 +1585,44 @@ export default function CustomerWebsite({
         },
         modal: {
           ondismiss: function () {
+            if (paymentHandled) return;
+            paymentHandled = true;
             if (orderId) {
               recordCancelledOrder(orderId, '', 'Payment checkout was cancelled before completion.');
             }
-            addNotification('Payment Cancelled', 'Razorpay checkout window was closed. Order marked as Cancel.', 'warning');
+            setIsRazorpayOpen(false);
             setRazorpayStep('checkout');
-            setIsRazorpayOpen(true);
+            setIsCartOpen(false);
+            addNotification('Payment Cancelled', 'Razorpay checkout window was closed. Order marked as Cancel.', 'warning');
+            goToOrdersDashboard();
           }
         }
       };
       const rzp = new (window as any).Razorpay(options);
       rzp.on('payment.failed', function (resp: any) {
+        if (paymentHandled) return;
+        paymentHandled = true;
         const failReason = resp.error?.description || 'Payment failed on Razorpay.';
         if (orderId) {
           recordCancelledOrder(orderId, resp.error?.metadata?.payment_id || '', failReason);
         }
-        addNotification('Payment Failed', `${failReason} Order marked as Cancel.`, 'error');
+        setIsRazorpayOpen(false);
         setRazorpayStep('checkout');
-        setIsRazorpayOpen(true);
+        setIsCartOpen(false);
+        addNotification('Payment Failed', `${failReason} Order marked as Cancel.`, 'error');
+        goToOrdersDashboard();
       });
       rzp.open();
     } catch (popupErr: any) {
       console.warn('Could not launch Razorpay popup:', popupErr);
-      addNotification('Payment Cancelled', 'Could not launch Razorpay checkout popup.', 'info');
+      if (orderId) {
+        recordCancelledOrder(orderId, '', 'Could not launch Razorpay checkout popup.');
+      }
+      setIsRazorpayOpen(false);
       setRazorpayStep('checkout');
-      setIsRazorpayOpen(true);
+      setIsCartOpen(false);
+      addNotification('Payment Cancelled', 'Could not launch Razorpay checkout popup. Order marked as Cancel.', 'error');
+      goToOrdersDashboard();
     }
   };
 
@@ -6768,59 +6815,7 @@ export default function CustomerWebsite({
 
       {/* Delivery & Contact Registration modal removed — direct Razorpay button launches checkout directly */}
 
-      {/* Paytm-Style 3-Column Razorpay Checkout Modal */}
-      <RazorpayGatewayModal
-        isOpen={isRazorpayOpen}
-        step={razorpayStep}
-        orderId={currentRazorpayOrderId}
-        amount={netPayable}
-        subtotal={subtotal}
-        discount={discount}
-        walletDeduction={walletDeduction}
-        items={cart.map((item) => ({
-          name: item.product.name,
-          quantity: item.quantity,
-          price: item.product.price,
-        }))}
-        storeName="Veera Computers"
-        upiId={storePaymentSettings.upiId}
-        customerName={customerName}
-        customerEmail={customerEmail}
-        customerPhone={customerPhone}
-        isLiveConfigured={Boolean(isRazorpayReal && !razorpayOrderData?.simulation)}
-        razorpayMode={razorpayMode}
-        isVerifying={isVerifyingRazorpay}
-        successOrder={razorpaySuccessOrder}
-        copiedKeyId={copiedRazorpayKeyId}
-        onCopyKey={(k) => {
-          navigator.clipboard.writeText(k);
-          setCopiedRazorpayKeyId(k);
-          addNotification('Key Copied', 'License key copied to clipboard.', 'success');
-          setTimeout(() => setCopiedRazorpayKeyId(null), 2000);
-        }}
-        onClose={() => {
-          if (!razorpaySuccessOrder && !isVerifyingRazorpay && razorpayStep === 'checkout' && cart.length > 0) {
-            recordCancelledOrder(
-              currentRazorpayOrderId || '',
-              '',
-              'Checkout modal was closed before payment was completed.'
-            );
-          }
-          setIsRazorpayOpen(false);
-          setRazorpayStep('checkout');
-        }}
-        onDoneSuccess={() => {
-          setIsRazorpayOpen(false);
-          setRazorpayStep('checkout');
-          setCurrentScreen('dashboard');
-        }}
-        onLaunchOfficialRazorpay={(opts) => {
-          launchOfficialRazorpayPopup(razorpayOrderData, opts);
-        }}
-        onCompleteSimulatedPayment={(methodLabel) => {
-          void completeRazorpayPayment(methodLabel);
-        }}
-      />
+      {/* Demo RazorpayGatewayModal removed — cancelling/exiting official Razorpay redirects directly to Dashboard */}
 
       {/* FOOTER INTERACTIVE MODALS */}
       {footerModalType && (

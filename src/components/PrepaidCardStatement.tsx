@@ -46,6 +46,19 @@ const formatDateTime = (iso: string): string => {
   });
 };
 
+const isRefundTx = (tx: WalletTransaction): boolean =>
+  String(tx.id || '').startsWith('tx-refund-') ||
+  String(tx.description || '').toLowerCase().includes('refund');
+
+const isCreditTx = (tx: WalletTransaction): boolean =>
+  tx.type === 'topup' || tx.type === 'commission' || tx.type === 'cashback';
+
+const txOrderRank = (tx: WalletTransaction): number => {
+  if (tx.type === 'withdrawal') return 0; // Debit always precedes its refund
+  if (isRefundTx(tx)) return 2;           // Refund always follows debit
+  return 1;
+};
+
 export default function PrepaidCardStatement({
   user,
   activeReseller,
@@ -53,7 +66,7 @@ export default function PrepaidCardStatement({
   onOpenAddMoney,
   onOpenLogin
 }: PrepaidCardStatementProps) {
-  const currentBalance = Number(activeReseller?.walletBalance || 0);
+  const currentBalance = Math.max(0, Math.round(Number(activeReseller?.walletBalance || 0) * 100) / 100);
 
   const { rows, hasPending } = useMemo<{ rows: StatementRow[]; hasPending: boolean }>(() => {
     if (!user) return { rows: [], hasPending: false };
@@ -70,28 +83,37 @@ export default function PrepaidCardStatement({
 
     const pendingFound = matched.some((tx) => tx.status === 'pending');
 
-    // Walk chronologically (oldest -> newest) so running balance ends cleanly at current walletBalance
-    const chronological = [...matched].sort(
-      (a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()
-    );
+    // Sort newest -> oldest with deterministic tie-breaking so Refund always sits ABOVE (newer than) its Debit
+    const newestFirstRaw = [...matched].sort((a, b) => {
+      const ta = new Date(a.createdAt || 0).getTime();
+      const tb = new Date(b.createdAt || 0).getTime();
+      const sameOrder = Boolean(a.orderId && b.orderId && String(a.orderId) === String(b.orderId));
+      if (sameOrder || Math.abs(tb - ta) < 2000) {
+        const rankDiff = txOrderRank(b) - txOrderRank(a);
+        if (rankDiff !== 0) return rankDiff;
+      }
+      if (tb !== ta) return tb - ta;
+      return String(b.id || '').localeCompare(String(a.id || ''));
+    });
 
-    const netDeltaCompleted = chronological.reduce((acc, tx) => {
-      if (tx.status !== 'completed') return acc;
-      const isCredit = tx.type === 'topup' || tx.type === 'commission' || tx.type === 'cashback';
-      return acc + (isCredit ? Number(tx.amount || 0) : -Number(tx.amount || 0));
-    }, 0);
+    // Walk BACKWARDS from the authoritative currentBalance so row 1 ALWAYS matches the main wallet balance
+    let runningAfter = currentBalance;
+    const computed: StatementRow[] = newestFirstRaw.map((tx, idx) => {
+      const refund = isRefundTx(tx);
+      const isCredit = isCreditTx(tx);
+      const amt = Math.round(Number(tx.amount || 0) * 100) / 100;
+      const balanceForThisRow = tx.status === 'completed' ? runningAfter : currentBalance;
 
-    let running = Math.max(0, Math.round((currentBalance - netDeltaCompleted) * 100) / 100);
-
-    const computed = chronological.map((tx) => {
-      const isCredit = tx.type === 'topup' || tx.type === 'commission' || tx.type === 'cashback';
-      const amt = Number(tx.amount || 0);
       if (tx.status === 'completed') {
-        running = Math.max(0, Math.round((running + (isCredit ? amt : -amt)) * 100) / 100);
+        runningAfter = Math.max(
+          0,
+          Math.round((runningAfter - (isCredit ? amt : -amt)) * 100) / 100
+        );
       }
 
       let typeLabel = 'Credit';
-      if (tx.type === 'cashback') typeLabel = 'Cashback';
+      if (refund) typeLabel = 'Refund';
+      else if (tx.type === 'cashback') typeLabel = 'Cashback';
       else if (tx.type === 'commission') typeLabel = 'Commission';
       else if (tx.type === 'withdrawal') typeLabel = 'Debit';
 
@@ -100,52 +122,57 @@ export default function PrepaidCardStatement({
 
       return {
         id: tx.id,
-        sno: 0,
+        sno: idx + 1,
         amount: amt,
         isCredit,
         typeLabel,
         status: tx.status,
-        runningBalance: tx.status === 'completed' ? running : currentBalance,
+        runningBalance: balanceForThisRow,
         orderRef: tx.orderId || tx.paymentRef || '-',
         remark: tx.description || '-',
         timeText: formatDateTime(tx.createdAt)
       };
     });
 
-    // Show newest transactions first with S.No. 1, 2, 3...
-    const newestFirst = computed.reverse().map((row, idx) => ({
-      ...row,
-      sno: idx + 1
-    }));
-
-    return { rows: newestFirst, hasPending: pendingFound };
+    return { rows: computed, hasPending: pendingFound };
   }, [user, activeReseller, walletTransactions, currentBalance]);
 
   return (
     <div className="bg-[#f4f6f9] min-h-[65vh] py-6 sm:py-8 px-4 sm:px-6 font-sans" id="prepaid-card-statement-page">
       <div className="max-w-5xl mx-auto space-y-6">
         {/* Top Add Money Card (Matches Screenshot) */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_rgba(15,23,42,0.03)] px-6 py-6 sm:px-7 sm:py-7">
-          <h1 className="text-xl sm:text-[22px] font-extrabold text-slate-900 tracking-tight">
-            Add money
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed">
-            Top up your prepaid wallet with UPI. Open the add-balance page to enter an amount and pay securely.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              if (!user && onOpenLogin) {
-                onOpenLogin();
-              } else {
-                onOpenAddMoney();
-              }
-            }}
-            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0f172a] hover:bg-[#1e293b] text-white text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Add balance</span>
-          </button>
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_rgba(15,23,42,0.03)] px-6 py-6 sm:px-7 sm:py-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-[22px] font-extrabold text-slate-900 tracking-tight">
+              Add money
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed">
+              Top up your prepaid wallet with UPI. Open the add-balance page to enter an amount and pay securely.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (!user && onOpenLogin) {
+                  onOpenLogin();
+                } else {
+                  onOpenAddMoney();
+                }
+              }}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0f172a] hover:bg-[#1e293b] text-white text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Add balance</span>
+            </button>
+          </div>
+
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-5 py-4 sm:min-w-[200px] shrink-0">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+              Current Wallet Balance
+            </p>
+            <p className="text-2xl sm:text-3xl font-black text-slate-900 font-mono mt-1">
+              {formatRs(currentBalance)}
+            </p>
+          </div>
         </div>
 
         {/* Prepaid Card Statement Section */}
@@ -205,6 +232,8 @@ export default function PrepaidCardStatement({
                                 ? 'bg-amber-100 text-amber-800'
                                 : row.status === 'failed'
                                 ? 'bg-red-100 text-red-700'
+                                : row.typeLabel.startsWith('Refund')
+                                ? 'bg-blue-100 text-blue-700'
                                 : row.isCredit
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : 'bg-slate-100 text-slate-700'

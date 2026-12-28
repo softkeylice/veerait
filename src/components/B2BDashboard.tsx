@@ -31,6 +31,7 @@ interface B2BDashboardProps {
   onOpenAddMoney: () => void;
   onOpenLogin: () => void;
   dealerSettings?: DealerSettings;
+  onOpenMyOrders?: () => void;
 }
 
 const B2B_STEPS = [
@@ -75,7 +76,8 @@ export default function B2BDashboard({
   onAddToCart,
   onOpenAddMoney,
   onOpenLogin,
-  dealerSettings = DEFAULT_DEALER_SETTINGS
+  dealerSettings = DEFAULT_DEALER_SETTINGS,
+  onOpenMyOrders
 }: B2BDashboardProps) {
   const dealerPct = dealerSettings.dealerDiscountPct;
   const prepaidPct = dealerSettings.prepaidDiscountEnabled ? dealerSettings.prepaidDiscountPct : 0;
@@ -403,7 +405,18 @@ export default function B2BDashboard({
                 </p>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-2">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setActiveSection('orders')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setActiveSection('orders');
+                  }
+                }}
+                className="bg-white border border-slate-200 hover:border-indigo-300 rounded-2xl p-5 shadow-2xs space-y-2 cursor-pointer transition-all"
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">B2B Order Volume</span>
                   <ShoppingCart className="w-4 h-4 text-indigo-600" />
@@ -411,7 +424,7 @@ export default function B2BDashboard({
                 <p className="text-2xl font-black text-slate-900 font-mono">
                   ₹{totalSpend.toLocaleString('en-IN')}
                 </p>
-                <p className="text-[11px] text-slate-500">{myOrders.length} total order(s) linked</p>
+                <p className="text-[11px] text-indigo-600 font-bold">{myOrders.length} total order(s) — View Orders →</p>
               </div>
             </div>
 
@@ -624,8 +637,12 @@ export default function B2BDashboard({
             title="My Orders"
             subtitle="Track B2B orders, download invoices, export Excel, and manage reorders."
             onDownloadInvoice={() => {
-              setCurrentScreen('dashboard');
-              addNotification('Invoice Ready', 'My Account → My Orders se GST invoice print/download karein.', 'info');
+              if (onOpenMyOrders) {
+                onOpenMyOrders();
+              } else {
+                setCurrentScreen('dashboard');
+              }
+              addNotification('Invoice Ready', 'My Orders se GST invoice print/download karein.', 'info');
             }}
             onBrowseStore={() => setActiveSection('rates')}
             onBuyAgain={(order) => {
