@@ -1730,6 +1730,14 @@ export default function App() {
       })
         .then(res => (res.ok ? res.json() : null))
         .then(data => {
+          if (data?.order && data.order.id) {
+            setOrdersState(prev => {
+              const exists = prev.some(o => o.id === data.order.id);
+              return exists
+                ? prev.map(o => (o.id === data.order.id ? data.order : o))
+                : [data.order, ...prev];
+            });
+          }
           if (data?.cancelled) {
             setOrdersState(prev =>
               prev.map(o =>
@@ -1872,12 +1880,28 @@ export default function App() {
     let missingLicenseKey = false;
     let missingKeyProductName = '';
 
+    // If client doesn't hold the unassigned license key pool (normal customer/dealer session), delegate atomic allocation to server
+    if (user?.role !== 'admin' || updatedLicenseKeysPool.length === 0) {
+      upsertLocalOrder(newOrder);
+      syncOrderToServer(newOrder);
+      return;
+    }
+
+    const keyMatchesItem = (k: LicenseKey, itemProduct: Product) => {
+      const kpId = String(k.productId || '').trim().toLowerCase();
+      const kpName = String(k.productName || '').trim().toLowerCase();
+      const pId = String(itemProduct.id || '').trim().toLowerCase();
+      const pName = String(itemProduct.name || '').trim().toLowerCase();
+      const kStatus = String(k.status || '').trim().toLowerCase();
+      const isAvailable = kStatus === 'available' || (kStatus === '' && !k.assignedOrderId);
+      if (!isAvailable) return false;
+      return (pId && kpId === pId) || (pName && kpName === pName);
+    };
+
     // Check genuine license key availability BEFORE mutating stock/pool
     for (const item of newOrder.items) {
-      if ((item.product.category || 'software') === 'software') {
-        const avail = updatedLicenseKeysPool.filter(
-          k => k.productId === item.product.id && (k.status === 'available' || k.status === 'Available')
-        );
+      if ((item.product.category || 'software').toLowerCase() === 'software') {
+        const avail = updatedLicenseKeysPool.filter(k => keyMatchesItem(k, item.product));
         if (avail.length < Math.max(1, Number(item.quantity || 1))) {
           missingLicenseKey = true;
           missingKeyProductName = item.product.name;
@@ -1887,27 +1911,16 @@ export default function App() {
     }
 
     if (missingLicenseKey) {
-      const cancelledOrder: Order = {
-        ...newOrder,
-        paymentStatus: 'failed',
-        cancelReason: `License key not available for "${missingKeyProductName}". Order marked as Cancel.`
-      };
-      upsertLocalOrder(cancelledOrder);
-      syncOrderToServer(cancelledOrder);
-      addNotification(
-        'Order Cancelled',
-        cancelledOrder.cancelReason || 'License key unavailable.',
-        'error'
-      );
+      // Fall back to server-side allocation in case keys live on Hostinger MySQL rather than local state
+      upsertLocalOrder(newOrder);
+      syncOrderToServer(newOrder);
       return;
     }
 
     // Modify Order Items to map and append real license keys only
     const modifiedItems = newOrder.items.map(item => {
-      if (item.product.category === 'software') {
-        const availableKeys = updatedLicenseKeysPool.filter(
-          k => k.productId === item.product.id && (k.status === 'available' || k.status === 'Available')
-        );
+      if ((item.product.category || 'software').toLowerCase() === 'software') {
+        const availableKeys = updatedLicenseKeysPool.filter(k => keyMatchesItem(k, item.product));
 
         const assignedKeysList: string[] = [];
         for (let q = 0; q < item.quantity; q++) {

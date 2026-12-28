@@ -44,7 +44,8 @@ import {
   syncPaymentsTableInMysql,
   syncWebhookLogsTableInMysql,
   countAvailableLicenseKeysInMysql,
-  allocateLicenseKeysInMysql
+  allocateLicenseKeysInMysql,
+  upsertLicenseKeysInMysql
 } from "./server/mysql";
 import { handleInboundWhatsAppChatbotMessage } from "./server/whatsappChatbot";
 import {
@@ -4028,51 +4029,18 @@ app.use(async (req, res, next) => {
       return res.status(403).json({ error: "Access denied. Checkout email must match logged in user." });
     }
 
-    // Validate stock for software products (Hostinger MySQL primary, Supabase fallback)
+    // Validate stock for software products (authoritative MySQL + productName matching + multi-pool fallback)
     if (cart && Array.isArray(cart)) {
-      const softwareItems = cart.filter((item: any) => item.product && (item.product.category || 'software') === 'software');
+      const softwareItems = cart.filter((item: any) => item.product && String(item.product.category || 'software').toLowerCase() === 'software');
       for (const item of softwareItems) {
         const product = item.product;
         const quantity = Math.max(1, Number(item.quantity || 1));
-
-        if (isMysqlConfigured()) {
-          try {
-            const availableCount = await countAvailableLicenseKeysInMysql(product.id);
-            if (availableCount !== null && availableCount < quantity) {
-              console.warn(`[MYSQL STOCK CHECK] Not enough keys for ${product.name}. Requested: ${quantity}, Available: ${availableCount}`);
-              return res.status(400).json({
-                error: `No Stock: Genuine activation keys are not available for "${product.name}". (Available: ${availableCount}, Requested: ${quantity})`
-              });
-            }
-            continue;
-          } catch (mysqlErr) {
-            console.error("[MYSQL STOCK CHECK ERROR]", mysqlErr);
-          }
-        }
-
-        if (isSupabaseConfigured && supabaseServer) {
-          try {
-            const { data: keys, error: keysError } = await supabaseServer
-              .from("license_keys")
-              .select("id")
-              .eq("product_id", product.id)
-              .eq("status", "available");
-
-            if (keysError) {
-              console.error("[STOCK CHECK] Supabase error:", keysError);
-              continue;
-            }
-
-            const availableCount = keys ? keys.length : 0;
-            if (availableCount < quantity) {
-              console.warn(`[STOCK CHECK] Not enough keys for ${product.name}. Requested: ${quantity}, Available: ${availableCount}`);
-              return res.status(400).json({ 
-                error: `No Stock: There are not enough genuine activation keys available in the admin panel for "${product.name}". (Available: ${availableCount}, Requested: ${quantity})` 
-              });
-            }
-          } catch (err: any) {
-            console.error("[STOCK CHECK ERROR] failed to verify license keys stock:", err);
-          }
+        const availableCount = await getAuthoritativeAvailableKeyCount(product);
+        if (availableCount !== null && availableCount < quantity) {
+          console.warn(`[STOCK CHECK] Not enough keys for ${product.name}. Requested: ${quantity}, Available: ${availableCount}`);
+          return res.status(400).json({
+            error: `No Stock: Genuine activation keys are not available for "${product.name}". (Available: ${availableCount}, Requested: ${quantity})`
+          });
         }
       }
     }
@@ -6938,10 +6906,74 @@ app.use(async (req, res, next) => {
       const sourceLabel = String(req.body?.source || "EXCEL").slice(0, 32).toUpperCase();
       const now = new Date().toISOString();
 
+      // Hostinger MySQL primary bulk save (works even when Supabase is not configured)
       if (!isSupabaseConfigured || !supabaseServer) {
-        return res.status(503).json({
-          error: "Supabase cloud storage is not configured on the server.",
-          code: "SUPABASE_UNAVAILABLE"
+        const { db } = await loadUnifiedStoreDb();
+        const existingSetLocal = new Set(
+          (db.licenseKeys || []).map((k: any) => String(k.key || "").trim().toLowerCase())
+        );
+        const seenLocal = new Set<string>();
+        const newKeysLocal: any[] = [];
+        const newHistoryLocal: any[] = [];
+        let skippedLocal = 0;
+
+        for (let i = 0; i < incoming.length; i++) {
+          const item = incoming[i] || {};
+          const keyString = String(item.key || "").trim();
+          const productId = String(item.productId || "").trim();
+          const productName = String(item.productName || "").trim() || productId;
+          const status: "available" | "sold" =
+            String(item.status || "available").trim().toLowerCase() === "sold" ? "sold" : "available";
+          if (!keyString || !productId) continue;
+          const keyNorm = keyString.toLowerCase();
+          if (existingSetLocal.has(keyNorm) || seenLocal.has(keyNorm)) {
+            skippedLocal++;
+            continue;
+          }
+          seenLocal.add(keyNorm);
+          const id =
+            typeof item.id === "string" && item.id.trim()
+              ? item.id.trim()
+              : `lk-bulk-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`;
+          newKeysLocal.push({
+            id,
+            productId,
+            productName,
+            key: keyString,
+            status,
+            assignedToEmail: status === "sold" ? (item.assignedToEmail || "bulk-imported-client@gmail.com") : undefined,
+            assignedOrderId: status === "sold" ? (item.assignedOrderId || `ORD-BULK-${Date.now().toString().slice(-6)}`) : undefined,
+            assignedAt: status === "sold" ? (item.assignedAt || now) : undefined
+          });
+          newHistoryLocal.push({
+            id: `lh-bulk-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 5)}`,
+            keyId: id,
+            keyString,
+            productId,
+            productName,
+            action: "Imported",
+            details: `Bulk imported via ${sourceLabel} with initial status ${status}.`,
+            timestamp: now
+          });
+        }
+
+        if (newKeysLocal.length > 0) {
+          db.licenseKeys = [...newKeysLocal, ...(db.licenseKeys || [])];
+          db.licenseHistory = [...newHistoryLocal, ...(db.licenseHistory || [])];
+          writeStoreDb(db);
+          if (isMysqlConfigured()) {
+            await upsertLicenseKeysInMysql(newKeysLocal);
+          }
+        }
+
+        return res.json({
+          success: true,
+          savedCount: newKeysLocal.length,
+          skippedDuplicates: skippedLocal,
+          failedCount: 0,
+          failedReasons: [],
+          savedKeys: newKeysLocal,
+          savedHistory: newHistoryLocal
         });
       }
 
@@ -7847,6 +7879,90 @@ app.use(async (req, res, next) => {
     }
   });
 
+  // Authoritative software key availability helper (MySQL primary + productName match + local/Supabase fallback)
+  async function getAuthoritativeAvailableKeyCount(product: any): Promise<number | null> {
+    const pid = String(product?.id || "").trim();
+    const pname = String(product?.name || "").trim();
+    if (!pid && !pname) return 0;
+
+    let bestCount: number | null = null;
+
+    if (isMysqlConfigured()) {
+      try {
+        const mysqlCount = await countAvailableLicenseKeysInMysql(pid, pname);
+        if (mysqlCount !== null) {
+          bestCount = mysqlCount;
+          if (mysqlCount > 0) return mysqlCount;
+        }
+      } catch (err) {
+        console.error("[MYSQL STOCK CHECK ERROR]", err);
+      }
+    }
+
+    // Check server local store_db.json pool
+    try {
+      const localDb = readStoreDb();
+      const pidLow = pid.toLowerCase();
+      const pnameLow = pname.toLowerCase();
+      const localCount = (localDb.licenseKeys || []).filter((k: any) => {
+        const st = String(k?.status || "").trim().toLowerCase();
+        const isAvail = st === "available" || (st === "" && !k?.assignedOrderId);
+        if (!isAvail) return false;
+        const kpid = String(k?.productId || "").trim().toLowerCase();
+        const kpname = String(k?.productName || "").trim().toLowerCase();
+        return (pidLow && kpid === pidLow) || (pnameLow && kpname === pnameLow);
+      }).length;
+      if (localCount > 0) {
+        bestCount = bestCount === null ? localCount : Math.max(bestCount, localCount);
+      }
+    } catch {}
+
+    // Check Supabase pool if configured
+    if (isSupabaseConfigured && supabaseServer) {
+      try {
+        const { data: keys, error: keysError } = await supabaseServer
+          .from("license_keys")
+          .select("id")
+          .eq("product_id", pid)
+          .eq("status", "available");
+        if (!keysError && Array.isArray(keys)) {
+          bestCount = bestCount === null ? keys.length : Math.max(bestCount, keys.length);
+        }
+      } catch (err) {
+        console.error("[SUPABASE STOCK CHECK ERROR]", err);
+      }
+    }
+
+    return bestCount;
+  }
+
+  // Authoritative stock check endpoint for direct checkout & wallet purchases
+  app.post("/api/store/check-stock", async (req: any, res: any) => {
+    try {
+      const cart = Array.isArray(req.body?.cart) ? req.body.cart : [];
+      const softwareItems = cart.filter(
+        (item: any) => item?.product && String(item.product.category || "software").toLowerCase() === "software"
+      );
+      for (const item of softwareItems) {
+        const product = item.product;
+        const qty = Math.max(1, Number(item.quantity || 1));
+        const availableCount = await getAuthoritativeAvailableKeyCount(product);
+        if (availableCount !== null && availableCount < qty) {
+          return res.status(400).json({
+            ok: false,
+            error: `No Stock: Genuine activation keys are not available for "${product.name}". (Available: ${availableCount}, Requested: ${qty})`,
+            available: availableCount,
+            requested: qty
+          });
+        }
+      }
+      return res.json({ ok: true });
+    } catch (err: any) {
+      console.error("[CHECK-STOCK ERROR]", err);
+      return res.json({ ok: true });
+    }
+  });
+
   // Customer order persistence onto Hostinger MySQL + local server mirror (auth & ownership enforced)
   app.post("/api/store/order-sync", optionalAuthenticateJwt, async (req: any, res: any) => {
     try {
@@ -7894,14 +8010,84 @@ app.use(async (req, res, next) => {
           order.cancelReason = "Software product / license key was not recorded for this order. Order marked as Cancel.";
           orderCancelled = true;
         } else {
-          const missingKeyItem = order.items.find((it: any) => {
-            if ((it?.product?.category || "software") !== "software") return false;
+          const isMissingKeys = (it: any) => {
+            if (String(it?.product?.category || "software").toLowerCase() !== "software") return false;
             const qty = Math.max(1, Number(it?.quantity || 1));
             const validKeys = Array.isArray(it?.assignedKeys)
               ? it.assignedKeys.filter((k: any) => k && String(k).trim() !== "" && !String(k).toUpperCase().startsWith("GENUINE-FALLBACK"))
               : [];
             return validKeys.length < qty;
-          });
+          };
+
+          let missingKeyItem = order.items.find(isMissingKeys);
+
+          // If a paid order arrived without assignedKeys (e.g. 100% wallet checkout from customer browser), allocate genuine keys right on the server!
+          if (missingKeyItem) {
+            let serverAllocated = false;
+
+            if (isMysqlConfigured()) {
+              try {
+                const alloc = await allocateLicenseKeysInMysql(order.id, order.customerEmail, order.items);
+                if (alloc.ok) {
+                  order.items = alloc.assignedItems;
+                  serverAllocated = true;
+                }
+              } catch (allocErr) {
+                console.error("[ORDER-SYNC MYSQL ALLOC ERROR]", allocErr);
+              }
+            }
+
+            if (!serverAllocated) {
+              // Local store_db.json pool fallback
+              const localPool = Array.isArray(db.licenseKeys) ? db.licenseKeys : [];
+              const pickedIds: string[] = [];
+              let allLocalOk = true;
+              const nextItems = order.items.map((it: any) => {
+                if (String(it?.product?.category || "software").toLowerCase() !== "software") return it;
+                const qty = Math.max(1, Number(it?.quantity || 1));
+                const existingValid = Array.isArray(it?.assignedKeys)
+                  ? it.assignedKeys.filter((k: any) => k && String(k).trim() !== "" && !String(k).toUpperCase().startsWith("GENUINE-FALLBACK"))
+                  : [];
+                if (existingValid.length >= qty) return it;
+                const pidLow = String(it?.product?.id || "").trim().toLowerCase();
+                const pnameLow = String(it?.product?.name || "").trim().toLowerCase();
+                const avail = localPool.filter((k: any) => {
+                  if (pickedIds.includes(k.id)) return false;
+                  const st = String(k?.status || "").trim().toLowerCase();
+                  if (!(st === "available" || (st === "" && !k?.assignedOrderId))) return false;
+                  const kpid = String(k?.productId || "").trim().toLowerCase();
+                  const kpname = String(k?.productName || "").trim().toLowerCase();
+                  return (pidLow && kpid === pidLow) || (pnameLow && kpname === pnameLow);
+                });
+                if (avail.length < qty - existingValid.length) {
+                  allLocalOk = false;
+                  return it;
+                }
+                const assignedNow: string[] = [...existingValid];
+                for (let i = 0; i < qty - existingValid.length; i++) {
+                  const chosen = avail[i];
+                  pickedIds.push(chosen.id);
+                  assignedNow.push(chosen.key);
+                }
+                return { ...it, assignedKeys: assignedNow };
+              });
+
+              if (allLocalOk) {
+                order.items = nextItems;
+                const pickSet = new Set(pickedIds);
+                const nowIso = new Date().toISOString();
+                db.licenseKeys = localPool.map((k: any) =>
+                  pickSet.has(k.id)
+                    ? { ...k, status: "sold", assignedOrderId: order.id, assignedToEmail: order.customerEmail, assignedAt: nowIso }
+                    : k
+                );
+                serverAllocated = true;
+              }
+            }
+
+            missingKeyItem = serverAllocated ? undefined : order.items.find(isMissingKeys);
+          }
+
           if (missingKeyItem) {
             order.paymentStatus = "failed";
             order.cancelReason = `License key not assigned for "${missingKeyItem?.product?.name || "Software"}". Order marked as Cancel.`;
@@ -7988,6 +8174,7 @@ app.use(async (req, res, next) => {
 
       return res.json({
         ok: true,
+        order,
         cancelled: orderCancelled,
         error: orderCancelled ? order.cancelReason : undefined,
         updatedAt: saved.updatedAt,

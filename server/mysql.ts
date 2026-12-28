@@ -1034,14 +1034,73 @@ export async function upsertOrderInMysql(order: any, assignedKeyIds?: string[]) 
   }
 }
 
-export async function countAvailableLicenseKeysInMysql(productId: string): Promise<number | null> {
+export async function countAvailableLicenseKeysInMysql(
+  productId: string,
+  productName?: string
+): Promise<number | null> {
   const pool = getMysqlPool();
   if (!pool) return null;
+  const pid = String(productId || "").trim().toLowerCase();
+  const pname = String(productName || "").trim().toLowerCase();
+  const availExpr = "(LOWER(TRIM(COALESCE(`status`, ''))) = 'available' OR (TRIM(COALESCE(`status`, '')) = '' AND (`assigned_order_id` IS NULL OR TRIM(`assigned_order_id`) = '')))";
+
+  if (pname) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS cnt FROM \`license_keys\`
+       WHERE (LOWER(TRIM(\`product_id\`)) = ? OR LOWER(TRIM(COALESCE(\`product_name\`, ''))) = ?)
+         AND ${availExpr}`,
+      [pid, pname]
+    );
+    return Number(rows[0]?.cnt || 0);
+  }
+
   const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS cnt FROM `license_keys` WHERE `product_id` = ? AND LOWER(`status`) = 'available'",
-    [productId]
+    `SELECT COUNT(*) AS cnt FROM \`license_keys\`
+     WHERE LOWER(TRIM(\`product_id\`)) = ?
+       AND ${availExpr}`,
+    [pid]
   );
   return Number(rows[0]?.cnt || 0);
+}
+
+export async function upsertLicenseKeysInMysql(keys: any[]): Promise<void> {
+  const pool = getMysqlPool();
+  if (!pool || !Array.isArray(keys) || keys.length === 0) return;
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    for (const k of keys) {
+      await conn.execute(
+        `INSERT INTO \`license_keys\` (\`id\`, \`product_id\`, \`product_name\`, \`license_key\`, \`status\`, \`assigned_to_email\`, \`assigned_order_id\`, \`assigned_at\`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           \`product_id\`=VALUES(\`product_id\`),
+           \`product_name\`=VALUES(\`product_name\`),
+           \`status\`=VALUES(\`status\`),
+           \`assigned_to_email\`=VALUES(\`assigned_to_email\`),
+           \`assigned_order_id\`=VALUES(\`assigned_order_id\`),
+           \`assigned_at\`=VALUES(\`assigned_at\`)`,
+        [
+          k.id,
+          String(k.productId || "").trim(),
+          String(k.productName || "").trim(),
+          String(k.key || "").trim(),
+          ["available", "assigned", "revoked", "sold"].includes(String(k.status || "").trim().toLowerCase())
+            ? String(k.status).trim().toLowerCase()
+            : "available",
+          k.assignedToEmail || null,
+          k.assignedOrderId || null,
+          k.assignedAt ? toMysqlDateTime(k.assignedAt) : null
+        ]
+      );
+    }
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 export async function allocateLicenseKeysInMysql(
@@ -1058,6 +1117,8 @@ export async function allocateLicenseKeysInMysql(
     return { ok: false, assignedItems: [], assignedKeyIds: [], missingProduct: "Order items missing" };
   }
 
+  const availExpr = "(LOWER(TRIM(COALESCE(`status`, ''))) = 'available' OR (TRIM(COALESCE(`status`, '')) = '' AND (`assigned_order_id` IS NULL OR TRIM(`assigned_order_id`) = '')))";
+
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -1071,10 +1132,23 @@ export async function allocateLicenseKeysInMysql(
       const assignedKeys: string[] = [];
 
       if (category === "software") {
-        const [rows] = await conn.query<RowDataPacket[]>(
-          "SELECT `id`, `license_key` FROM `license_keys` WHERE `product_id` = ? AND LOWER(`status`) = 'available' LIMIT ? FOR UPDATE",
-          [product.id, qty]
-        );
+        const pid = String(product.id || "").trim().toLowerCase();
+        const pname = String(product.name || "").trim().toLowerCase();
+        const [rows] = pname
+          ? await conn.query<RowDataPacket[]>(
+              `SELECT \`id\`, \`license_key\` FROM \`license_keys\`
+               WHERE (LOWER(TRIM(\`product_id\`)) = ? OR LOWER(TRIM(COALESCE(\`product_name\`, ''))) = ?)
+                 AND ${availExpr}
+               LIMIT ? FOR UPDATE`,
+              [pid, pname, qty]
+            )
+          : await conn.query<RowDataPacket[]>(
+              `SELECT \`id\`, \`license_key\` FROM \`license_keys\`
+               WHERE LOWER(TRIM(\`product_id\`)) = ?
+                 AND ${availExpr}
+               LIMIT ? FOR UPDATE`,
+              [pid, qty]
+            );
         if (rows.length < qty) {
           await conn.rollback();
           return {

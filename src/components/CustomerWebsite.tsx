@@ -925,6 +925,31 @@ export default function CustomerWebsite({
       let resolvedStatus = effectiveStatus;
       let cancelReason: string | undefined = precompiledOrder.cancelReason;
 
+      // Never deduct prepaid wallet balance if items are missing or genuine software keys were not assigned
+      if (resolvedStatus === 'paid') {
+        const orderItems = Array.isArray(precompiledOrder.items) ? precompiledOrder.items : [];
+        const hasMissingKeys =
+          orderItems.length === 0 ||
+          orderItems.some((it: any) => {
+            if (String(it?.product?.category || 'software').toLowerCase() !== 'software') return false;
+            const qty = Math.max(1, Number(it?.quantity || 1));
+            const validKeys = Array.isArray(it?.assignedKeys)
+              ? it.assignedKeys.filter(
+                  (k: any) => k && String(k).trim() !== '' && !String(k).toUpperCase().startsWith('GENUINE-FALLBACK')
+                )
+              : [];
+            return validKeys.length < qty;
+          });
+        if (hasMissingKeys) {
+          resolvedStatus = 'failed';
+          finalWalletUsed = 0;
+          cancelReason =
+            orderItems.length === 0
+              ? 'Order items / license key not recorded. Wallet balance was NOT deducted.'
+              : 'License key not available in stock. Wallet balance was NOT deducted.';
+        }
+      }
+
       if (resolvedStatus === 'paid' && !walletAlreadyDeducted && walletDeduction > 0) {
         const deductRes = await deductWalletBalance(walletDeduction, precompiledOrder.id);
         if (!deductRes.ok) {
@@ -1059,24 +1084,7 @@ export default function CustomerWebsite({
       return;
     }
 
-    // Client stock pre-check only when licenseKeys pool is locally loaded (admin context); server enforces authoritative MySQL stock check for all users
-    if (licenseKeys.length > 0) {
-      const softwareItems = activeCart.filter(item => (item.product.category || 'software') === 'software');
-      for (const item of softwareItems) {
-        const availableKeys = licenseKeys.filter(
-          k => k.productId === item.product.id && String(k.status || '').toLowerCase() === 'available'
-        );
-        if (availableKeys.length < item.quantity) {
-          addNotification(
-            'No Stock',
-            `No Stock: Genuine activation keys are not available for "${item.product.name}". (Available: ${availableKeys.length}, Requested: ${item.quantity})`,
-            'error'
-          );
-          return;
-        }
-      }
-    }
-
+    // Authoritative stock check runs on server against Hostinger MySQL (never block from empty/stale client state)
     setIsCheckoutOpen(false);
     setIsInitiatingRazorpay(true);
 
@@ -1088,6 +1096,21 @@ export default function CustomerWebsite({
     try {
       // If order is fully covered by Wallet balance (Net Payable is 0)
       if (activeNetPayable === 0) {
+        try {
+          const stockRes = await fetch('/api/store/check-stock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              cart: activeCart.map(item => ({ product: item.product, quantity: item.quantity }))
+            })
+          });
+          if (stockRes.status === 400) {
+            const stockData = await stockRes.json().catch(() => ({}));
+            addNotification('No Stock', stockData?.error || 'Genuine activation keys are currently unavailable.', 'error');
+            return;
+          }
+        } catch {}
+
         let walletOrderId = 'ORD-1';
         try {
           const seqRes = await fetch('/api/store/next-order-id');
