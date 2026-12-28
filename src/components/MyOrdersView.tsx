@@ -345,7 +345,7 @@ export default function MyOrdersView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {items.map((it, idx) => {
+                {items.length > 0 ? items.map((it, idx) => {
                   const prod: Product | undefined = it.product;
                   const unitPrice = Number(prod?.price || 0);
                   const qty = Number(it.quantity || 1);
@@ -419,7 +419,32 @@ export default function MyOrdersView({
                       </td>
                     </tr>
                   );
-                })}
+                }) : (
+                  <tr className="align-top">
+                    <td className="py-5 px-5">
+                      <p className="text-sm font-bold text-slate-900 leading-snug">
+                        Digital Software License Purchase
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5 font-mono">
+                        Order #{selectedOrder.id}
+                      </p>
+                    </td>
+                    <td className="py-5 px-4 text-right text-sm font-bold text-slate-800 font-mono whitespace-nowrap">
+                      {formatRs(subtotalVal || selectedOrder.total)}
+                    </td>
+                    <td className="py-5 px-4 text-center">
+                      <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-800">
+                        1
+                      </span>
+                    </td>
+                    <td className="py-5 px-4 text-right text-sm font-bold text-slate-800 font-mono whitespace-nowrap">
+                      {formatRs(subtotalVal || selectedOrder.total)}
+                    </td>
+                    <td className="py-5 px-5 text-right text-sm font-bold text-slate-900 font-mono whitespace-nowrap">
+                      {formatRs(selectedOrder.total)}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

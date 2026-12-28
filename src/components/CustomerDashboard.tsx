@@ -44,6 +44,7 @@ interface CustomerDashboardProps {
   setWalletTransactions?: (value: WalletTransaction[] | ((prev: WalletTransaction[]) => WalletTransaction[])) => void;
   onOpenAddMoney?: () => void;
   dealerSettings?: DealerSettings;
+  requestedTab?: { tab: 'overview' | 'profile' | 'orders' | 'licenses' | 'hardware' | 'downloads' | 'payments' | 'whatsapp' | 'b2b'; nonce: number } | null;
 }
 
 export default function CustomerDashboard({
@@ -58,10 +59,17 @@ export default function CustomerDashboard({
   walletTransactions = [],
   setWalletTransactions = () => {},
   onOpenAddMoney,
-  dealerSettings = DEFAULT_DEALER_SETTINGS
+  dealerSettings = DEFAULT_DEALER_SETTINGS,
+  requestedTab = null
 }: CustomerDashboardProps) {
   // 8 Specific Sections state + B2B tab
-  const [activeTab, setActiveTab] = useState<'overview' | 'profile' | 'orders' | 'licenses' | 'hardware' | 'downloads' | 'payments' | 'whatsapp' | 'b2b'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'profile' | 'orders' | 'licenses' | 'hardware' | 'downloads' | 'payments' | 'whatsapp' | 'b2b'>(requestedTab?.tab || 'overview');
+
+  React.useEffect(() => {
+    if (requestedTab?.tab) {
+      setActiveTab(requestedTab.tab);
+    }
+  }, [requestedTab?.nonce, requestedTab?.tab]);
   
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [selectedOrderForDetails, setSelectedOrderForDetails] = useState<Order | null>(null);

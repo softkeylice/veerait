@@ -7629,17 +7629,29 @@ app.use(async (req, res, next) => {
       });
     }
 
+    const userPhone10 = String(req.user?.phone || "").replace(/\D/g, "").slice(-10);
+    const matchesPhone = (raw: any) => {
+      const p10 = String(raw || "").replace(/\D/g, "").slice(-10);
+      return Boolean(userPhone10.length === 10 && p10.length === 10 && p10 === userPhone10);
+    };
+
     const myReseller = db.resellers.filter(
-      (r: any) => String(r.email || "").toLowerCase().trim() === userEmail || (userId && r.userId === userId)
+      (r: any) =>
+        String(r.email || "").toLowerCase().trim() === userEmail ||
+        (userId && String(r.userId || "") === userId) ||
+        matchesPhone(r.phone)
     );
     const myResellerIds = new Set(myReseller.map((r: any) => r.userId));
     const myOrders = db.orders.filter(
-      (o: any) => String(o.customerEmail || "").toLowerCase().trim() === userEmail
+      (o: any) =>
+        String(o.customerEmail || "").toLowerCase().trim() === userEmail ||
+        matchesPhone(o.customerPhone)
     );
     const myTransactions = db.walletTransactions.filter(
       (t: any) =>
         myResellerIds.has(t.resellerId) ||
-        String(t.resellerId || "").toLowerCase().trim() === userEmail
+        String(t.resellerId || "").toLowerCase().trim() === userEmail ||
+        (userId && String(t.resellerId || "") === userId)
     );
 
     return res.json({
@@ -7717,9 +7729,28 @@ app.use(async (req, res, next) => {
       }
 
       // Strict validation BEFORE persisting as paid:
-      // 1. If wallet balance was requested, verify it is actually deducted on server
+      // 1. Check genuine license keys FIRST so wallet money is NEVER deducted for keyless/unfulfillable orders
       let walletResult: any = null;
-      let orderCancelled = false;
+      let refundResult: any = null;
+      let orderCancelled = order.paymentStatus !== "paid";
+
+      if (order.paymentStatus === "paid" && Array.isArray(order.items)) {
+        const missingKeyItem = order.items.find((it: any) => {
+          if ((it?.product?.category || "software") !== "software") return false;
+          const qty = Math.max(1, Number(it?.quantity || 1));
+          const validKeys = Array.isArray(it?.assignedKeys)
+            ? it.assignedKeys.filter((k: any) => k && String(k).trim() !== "" && !String(k).toUpperCase().startsWith("GENUINE-FALLBACK"))
+            : [];
+          return validKeys.length < qty;
+        });
+        if (missingKeyItem) {
+          order.paymentStatus = "failed";
+          order.cancelReason = `License key not assigned for "${missingKeyItem?.product?.name || "Software"}". Order marked as Cancel.`;
+          orderCancelled = true;
+        }
+      }
+
+      // 2. If order is still genuinely PAID & has real keys, verify/deduct wallet balance on server
       const requestedWalletUsed = Number(order.walletAmountUsed || 0);
       if (order.paymentStatus === "paid" && requestedWalletUsed > 0) {
         if (!req.user?.email) {
@@ -7742,20 +7773,17 @@ app.use(async (req, res, next) => {
         }
       }
 
-      // 2. If still marked paid, verify all software items actually received genuine license keys
-      if (order.paymentStatus === "paid" && Array.isArray(order.items)) {
-        const missingKeyItem = order.items.find((it: any) => {
-          if ((it?.product?.category || "software") !== "software") return false;
-          const qty = Math.max(1, Number(it?.quantity || 1));
-          const validKeys = Array.isArray(it?.assignedKeys)
-            ? it.assignedKeys.filter((k: any) => k && String(k).trim() !== "" && !String(k).toUpperCase().startsWith("GENUINE-FALLBACK"))
-            : [];
-          return validKeys.length < qty;
-        });
-        if (missingKeyItem) {
-          order.paymentStatus = "failed";
-          order.cancelReason = `License key not assigned for "${missingKeyItem?.product?.name || "Software"}". Order marked as Cancel.`;
-          orderCancelled = true;
+      // 3. If order is CANCELLED / FAILED, automatically refund any prior wallet debit for this order (idempotent!)
+      if (order.paymentStatus === "failed") {
+        const authUserId = String(req.user?.id || req.user?.userId || "");
+        refundResult = await applyServerWalletRefund(
+          orderEmail,
+          authUserId,
+          order.id,
+          order.cancelReason || "Order cancelled before completion"
+        );
+        if (refundResult?.refunded) {
+          order.walletAmountUsed = 0;
         }
       }
 
@@ -7803,8 +7831,9 @@ app.use(async (req, res, next) => {
         cancelled: orderCancelled,
         error: orderCancelled ? order.cancelReason : undefined,
         updatedAt: saved.updatedAt,
-        walletBalance: walletResult?.walletBalance,
-        walletDeducted: walletResult?.deducted
+        walletBalance: refundResult?.walletBalance ?? walletResult?.walletBalance,
+        walletDeducted: walletResult?.deducted,
+        walletRefunded: refundResult?.refundedAmount
       });
     } catch (err: any) {
       console.error("[STORE DB] Order sync failed:", err);
@@ -7922,6 +7951,103 @@ app.use(async (req, res, next) => {
     } catch (err: any) {
       console.error("[STORE DB] Wallet redeem failed:", err);
       return res.status(500).json({ error: "Failed to deduct wallet balance on server." });
+    }
+  });
+
+  // Helper: Idempotently auto-refund wallet balance if a deducted order is cancelled/failed
+  async function applyServerWalletRefund(
+    emailRaw: string,
+    userIdRaw: string,
+    orderIdRaw: string,
+    reasonRaw?: string
+  ): Promise<{
+    ok: boolean;
+    refunded?: boolean;
+    refundedAmount?: number;
+    walletBalance?: number;
+  }> {
+    const email = String(emailRaw || "").toLowerCase().trim();
+    const userId = String(userIdRaw || "").trim();
+    const orderId = String(orderIdRaw || "").trim();
+    if (!orderId) return { ok: false };
+
+    const { db } = await loadUnifiedStoreDb();
+    const debitTx = db.walletTransactions.find(
+      (t: any) =>
+        t.type === "withdrawal" &&
+        t.status === "completed" &&
+        (t.id === `tx-wallet-${orderId}` ||
+          t.orderId === orderId ||
+          String(t.description || "").includes(`#${orderId}`))
+    );
+    if (!debitTx) {
+      return { ok: true, refunded: false };
+    }
+
+    const refundTxId = `tx-refund-${orderId}`;
+    const alreadyRefunded = db.walletTransactions.some(
+      (t: any) => t.id === refundTxId || (t.orderId === orderId && String(t.description || "").toLowerCase().includes("refund"))
+    );
+    if (alreadyRefunded) {
+      return { ok: true, refunded: false };
+    }
+
+    const resellerIdx = db.resellers.findIndex(
+      (r: any) =>
+        r.userId === debitTx.resellerId ||
+        (userId && String(r.userId || "") === userId) ||
+        (email && String(r.email || "").toLowerCase().trim() === email)
+    );
+    if (resellerIdx < 0) return { ok: false };
+
+    const refundAmt = Math.round(Number(debitTx.amount || 0) * 100) / 100;
+    if (refundAmt <= 0) return { ok: true, refunded: false };
+
+    const reseller = db.resellers[resellerIdx];
+    const nextBalance = Math.round((Number(reseller.walletBalance || 0) + refundAmt) * 100) / 100;
+    db.resellers[resellerIdx] = {
+      ...reseller,
+      walletBalance: nextBalance
+    };
+
+    const refundTx = {
+      id: refundTxId,
+      resellerId: reseller.userId,
+      type: "topup",
+      amount: refundAmt,
+      status: "completed",
+      orderId,
+      description: `Auto-refund for cancelled Order #${orderId}${reasonRaw ? ` (${String(reasonRaw).slice(0, 80)})` : ""}`,
+      createdAt: new Date().toISOString()
+    };
+
+    db.walletTransactions.unshift(refundTx);
+    writeStoreDb(db);
+
+    if (isMysqlConfigured()) {
+      await updateResellerWalletInMysql(reseller.userId, nextBalance);
+      await insertWalletTransactionInMysql(refundTx);
+    }
+
+    return {
+      ok: true,
+      refunded: true,
+      refundedAmount: refundAmt,
+      walletBalance: nextBalance
+    };
+  }
+
+  // Dealer/Customer explicit wallet refund when a cancelled order had previously deducted wallet credit
+  app.post("/api/store/wallet-refund", authenticateJwt, async (req: any, res: any) => {
+    try {
+      const { orderId, reason } = req.body || {};
+      const userEmail = String(req.user?.email || "").toLowerCase().trim();
+      const userId = String(req.user?.id || req.user?.userId || "");
+      const result = await applyServerWalletRefund(userEmail, userId, String(orderId || ""), reason);
+      return res.json(result);
+    } catch (err: any) {
+      console.error("[STORE DB] Wallet refund failed:", err);
+      return res.status(500).json({ error: "Failed to refund wallet balance." });
     }
   });
 

@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, ShoppingCart, Tag, Smartphone, Layers, Key, Plus, Trash2, Edit, Save, ToggleLeft, ToggleRight, Check, RefreshCw, Eye, EyeOff, MessageSquare, Mail, AlertTriangle, Package, CheckCircle2, IndianRupee, Globe, Image as ImageIcon, Star, Sparkles, ChevronDown, ChevronRight, ExternalLink, HelpCircle, X, Search, Heart, Copy, Upload, AlertCircle, FileSpreadsheet, History, UserCheck, ShieldAlert, CheckSquare, CreditCard, Users, BarChart3, Settings, Sliders, FolderTree, ClipboardList, Send, Compass, Award, Database, MapPin, Printer, Wallet, FileText, Download, ArrowUpRight, ArrowDownRight, Building2, Zap } from 'lucide-react';
+import { LayoutDashboard, ShoppingCart, Tag, Smartphone, Layers, Key, Plus, Trash2, Edit, Save, ToggleLeft, ToggleRight, Check, RefreshCw, Eye, EyeOff, MessageSquare, Mail, AlertTriangle, Package, CheckCircle2, IndianRupee, Globe, Image as ImageIcon, Star, Sparkles, ChevronDown, ChevronRight, ExternalLink, HelpCircle, X, Search, Heart, Copy, Upload, AlertCircle, FileSpreadsheet, History, UserCheck, ShieldAlert, CheckSquare, CreditCard, Users, BarChart3, Settings, Sliders, FolderTree, ClipboardList, Send, Compass, Award, Database, MapPin, Printer, Wallet, FileText, Download, ArrowUpRight, ArrowDownRight, Building2, Zap, LogOut } from 'lucide-react';
 import { Product, Order, Coupon, PromoBanner, LicenseKey, CategoryType, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction, DealerSettings, CashbackSlab } from '../types';
 import {
   DEFAULT_DEALER_SETTINGS,
@@ -62,6 +62,7 @@ interface AdminPanelProps {
   setWalletTransactions?: React.Dispatch<React.SetStateAction<WalletTransaction[]>>;
   dealerSettings?: DealerSettings;
   onDealerSettingsUpdated?: (next: DealerSettings) => void;
+  onLogout?: () => void;
 }
 
 export default function AdminPanel({
@@ -87,7 +88,8 @@ export default function AdminPanel({
   walletTransactions = [],
   setWalletTransactions = () => {},
   dealerSettings = DEFAULT_DEALER_SETTINGS,
-  onDealerSettingsUpdated
+  onDealerSettingsUpdated,
+  onLogout
 }: AdminPanelProps) {
   const [activeTab, setActiveTab] = useState<
     | 'metrics'
@@ -3495,9 +3497,20 @@ export default function AdminPanel({
         </div>
 
         {/* Sidebar Footer area */}
-        <div className="p-4 border-t border-slate-800 text-[10px] text-slate-500 space-y-2 font-mono">
+        <div className="p-4 border-t border-slate-800 text-[10px] text-slate-500 space-y-2.5 font-mono">
           <p>Logged in: <strong>softkeylice@gmail.com</strong></p>
           <p>Console Node: v1.4.2</p>
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              id="admin-sidebar-logout-btn"
+              className="w-full py-2 px-3 rounded-xl bg-red-600/15 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 font-sans text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Logout Admin</span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -3538,6 +3551,17 @@ export default function AdminPanel({
               >
                 <Smartphone className="w-3.5 h-3.5" />
                 <span>WhatsApp / Notifications</span>
+              </button>
+            )}
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                id="admin-header-logout-btn"
+                className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
               </button>
             )}
             {sandboxMode && (

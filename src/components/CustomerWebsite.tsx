@@ -694,34 +694,37 @@ export default function CustomerWebsite({
     let serverBalance: number | undefined;
     let alreadyDeductedOnServer = false;
 
-    if (token) {
-      try {
-        const res = await fetch('/api/store/wallet-redeem', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({ amount: amountToDeduct, orderId })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (typeof data?.walletBalance === 'number' && activeReseller && setResellers) {
-            setResellers(prev => prev.map(r =>
-              r.email.toLowerCase() === activeReseller.email.toLowerCase()
-                ? { ...r, walletBalance: data.walletBalance }
-                : r
-            ));
-          }
-          return { ok: false, error: data?.error || 'Could not deduct wallet balance.' };
-        }
-        if (typeof data?.walletBalance === 'number') {
-          serverBalance = data.walletBalance;
-        }
-        alreadyDeductedOnServer = Boolean(data?.alreadyDeducted);
-      } catch (err) {
-        console.warn('[WALLET] Server redemption sync warning:', err);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
       }
+      const res = await fetch('/api/store/wallet-redeem', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ amount: amountToDeduct, orderId })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (typeof data?.walletBalance === 'number' && activeReseller && setResellers) {
+          setResellers(prev => prev.map(r =>
+            r.email.toLowerCase() === activeReseller.email.toLowerCase()
+              ? { ...r, walletBalance: data.walletBalance }
+              : r
+          ));
+        }
+        return { ok: false, error: data?.error || 'Could not deduct wallet balance.' };
+      }
+      if (typeof data?.walletBalance === 'number') {
+        serverBalance = data.walletBalance;
+      }
+      alreadyDeductedOnServer = Boolean(data?.alreadyDeducted);
+    } catch (err) {
+      console.warn('[WALLET] Server redemption sync warning:', err);
+      return { ok: false, error: 'Wallet verification failed due to a network error. Order was not placed.' };
     }
 
     if (activeReseller && setResellers) {
@@ -6879,6 +6882,13 @@ export default function CustomerWebsite({
           setTimeout(() => setCopiedRazorpayKeyId(null), 2000);
         }}
         onClose={() => {
+          if (!razorpaySuccessOrder && !isVerifyingRazorpay && razorpayStep === 'checkout' && cart.length > 0) {
+            recordCancelledOrder(
+              currentRazorpayOrderId || '',
+              '',
+              'Checkout modal was closed before payment was completed.'
+            );
+          }
           setIsRazorpayOpen(false);
           setRazorpayStep('checkout');
         }}

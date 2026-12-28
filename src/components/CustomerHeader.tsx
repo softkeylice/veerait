@@ -34,6 +34,8 @@ interface CustomerHeaderProps {
   cashbackBalance?: number;
   isActiveReseller?: boolean;
   onOpenAddMoney?: () => void;
+  onOpenMyOrders?: () => void;
+  onRefreshAccount?: () => void;
 }
 
 export default function CustomerHeader({
@@ -60,7 +62,9 @@ export default function CustomerHeader({
   walletBalance = 0,
   cashbackBalance = 0,
   isActiveReseller = false,
-  onOpenAddMoney
+  onOpenAddMoney,
+  onOpenMyOrders,
+  onRefreshAccount
 }: CustomerHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
@@ -367,7 +371,13 @@ export default function CustomerHeader({
                       if (user.role === 'admin') {
                         setCurrentScreen('admin');
                       } else {
-                        setIsProfileDropdownOpen((prev) => !prev);
+                        setIsProfileDropdownOpen((prev) => {
+                          const next = !prev;
+                          if (next && onRefreshAccount) {
+                            onRefreshAccount();
+                          }
+                          return next;
+                        });
                       }
                     }}
                     className={`flex items-center gap-2 bg-white hover:bg-slate-50 px-3.5 py-2.5 rounded-xl border transition-all cursor-pointer shadow-xs ${
@@ -457,7 +467,11 @@ export default function CustomerHeader({
                           type="button"
                           onClick={() => {
                             setIsProfileDropdownOpen(false);
-                            setCurrentScreen('tracking');
+                            if (onOpenMyOrders) {
+                              onOpenMyOrders();
+                            } else {
+                              setCurrentScreen('dashboard');
+                            }
                           }}
                           className="w-full px-4 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-950 flex items-center gap-2.5 transition-colors cursor-pointer"
                           role="menuitem"
@@ -588,7 +602,13 @@ export default function CustomerHeader({
 
               {/* Box 4: My Orders */}
               <div 
-                onClick={() => setCurrentScreen('tracking')}
+                onClick={() => {
+                  if (onOpenMyOrders) {
+                    onOpenMyOrders();
+                  } else {
+                    setCurrentScreen('dashboard');
+                  }
+                }}
                 className="bg-slate-50/70 border border-slate-100/90 hover:border-blue-200 hover:bg-blue-50/40 rounded-xl p-2.5 sm:p-3 flex items-center gap-3 cursor-pointer transition-all group"
               >
                 <div className="w-9 h-9 rounded-full bg-blue-100/80 text-blue-600 flex items-center justify-center shrink-0 group-hover:bg-blue-200/80 transition-colors">

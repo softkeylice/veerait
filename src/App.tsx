@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { Product, Order, Coupon, PromoBanner, LicenseKey, AppNotification, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction, DealerSettings } from './types';
 import { INITIAL_PRODUCTS, INITIAL_COUPONS, INITIAL_BANNERS, INITIAL_LICENSE_KEYS, INITIAL_CATEGORIES, CATALOG_VERSION } from './data/initialData';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
@@ -238,7 +238,17 @@ export default function App() {
   const [cart, setCart] = useState<{ product: Product; quantity: number }[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isWalletTopupOpen, setIsWalletTopupOpen] = useState(false);
+  const [dashboardTabRequest, setDashboardTabRequest] = useState<{
+    tab: 'overview' | 'profile' | 'orders' | 'licenses' | 'hardware' | 'downloads' | 'payments' | 'whatsapp' | 'b2b';
+    nonce: number;
+  } | null>(null);
   const serverReadyRef = React.useRef(false);
+  const sessionExpiredNotifiedRef = React.useRef<string>('');
+
+  const openMyOrdersHistory = useCallback(() => {
+    setDashboardTabRequest({ tab: 'orders', nonce: Date.now() });
+    setCurrentScreen('dashboard');
+  }, []);
 
   // Automatically clear shopping bag and close cart whenever user signs out or session is null
   useEffect(() => {
@@ -1507,8 +1517,7 @@ export default function App() {
   }, []);
 
   // Server-First Private Hydration (role-scoped orders, license keys, B2B wallets & resellers)
-  useEffect(() => {
-    let cancelled = false;
+  const refreshPrivateData = useCallback(async () => {
     if (!user) {
       serverReadyRef.current = false;
       return;
@@ -1517,51 +1526,65 @@ export default function App() {
       user.role === 'admin'
         ? localStorage.getItem('admin_session_token') || localStorage.getItem('session_token') || ''
         : localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || '';
-    if (!token) {
-      serverReadyRef.current = false;
-      return;
-    }
 
-    async function loadServerPrivate() {
-      try {
-        const res = await fetch('/api/store/private', {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (cancelled) return;
-        const isMysqlLive = data.storageMode === 'hostinger_mysql';
-        const hasAuthoritativeState = isMysqlLive || Boolean(data.updatedAt);
-        if (Array.isArray(data.orders) && (data.orders.length > 0 || hasAuthoritativeState)) {
-          setOrdersState(data.orders);
-        }
-        if (Array.isArray(data.resellers) && (data.resellers.length > 0 || hasAuthoritativeState)) {
-          setResellersState(data.resellers);
-        }
-        if (Array.isArray(data.walletTransactions) && (data.walletTransactions.length > 0 || hasAuthoritativeState)) {
-          setWalletTransactionsState(data.walletTransactions);
-        }
-        if (user?.role === 'admin') {
-          if (Array.isArray(data.coupons) && (data.coupons.length > 0 || hasAuthoritativeState)) {
-            setCouponsState(data.coupons);
-          }
-          if (Array.isArray(data.licenseKeys) && (data.licenseKeys.length > 0 || hasAuthoritativeState)) {
-            setLicenseKeysState(data.licenseKeys);
-          }
-          if (Array.isArray(data.licenseHistory) && (data.licenseHistory.length > 0 || hasAuthoritativeState)) {
-            setLicenseHistoryState(data.licenseHistory);
-          }
-          serverReadyRef.current = true;
-        }
-      } catch (err) {
-        console.warn('[SERVER DB] Private hydration skipped:', err);
+    try {
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
       }
+      const res = await fetch('/api/store/private', {
+        credentials: 'include',
+        headers
+      });
+      if (res.status === 401) {
+        const key = `${user.id || user.email || 'user'}`;
+        if (sessionExpiredNotifiedRef.current !== key) {
+          sessionExpiredNotifiedRef.current = key;
+          const notif: AppNotification = {
+            id: Date.now().toString() + Math.random().toString(36).substring(2, 6),
+            type: 'warning',
+            title: 'Session Expired',
+            message: 'Record dekhne ke liye kripya dobara login karein.',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          };
+          setNotifications(prev => [notif, ...prev].slice(0, 5));
+        }
+        return;
+      }
+      if (!res.ok) return;
+      sessionExpiredNotifiedRef.current = '';
+      const data = await res.json();
+      const isMysqlLive = data.storageMode === 'hostinger_mysql';
+      const hasAuthoritativeState = isMysqlLive || Boolean(data.updatedAt);
+      if (Array.isArray(data.orders) && (data.orders.length > 0 || hasAuthoritativeState)) {
+        setOrdersState(data.orders);
+      }
+      if (Array.isArray(data.resellers) && (data.resellers.length > 0 || hasAuthoritativeState)) {
+        setResellersState(data.resellers);
+      }
+      if (Array.isArray(data.walletTransactions) && (data.walletTransactions.length > 0 || hasAuthoritativeState)) {
+        setWalletTransactionsState(data.walletTransactions);
+      }
+      if (user?.role === 'admin') {
+        if (Array.isArray(data.coupons) && (data.coupons.length > 0 || hasAuthoritativeState)) {
+          setCouponsState(data.coupons);
+        }
+        if (Array.isArray(data.licenseKeys) && (data.licenseKeys.length > 0 || hasAuthoritativeState)) {
+          setLicenseKeysState(data.licenseKeys);
+        }
+        if (Array.isArray(data.licenseHistory) && (data.licenseHistory.length > 0 || hasAuthoritativeState)) {
+          setLicenseHistoryState(data.licenseHistory);
+        }
+        serverReadyRef.current = true;
+      }
+    } catch (err) {
+      console.warn('[SERVER DB] Private hydration skipped:', err);
     }
-    loadServerPrivate();
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id, user?.email, user?.role]);
+  }, [user?.id, user?.email, user?.phone, user?.role]);
+
+  useEffect(() => {
+    void refreshPrivateData();
+  }, [refreshPrivateData]);
 
   // Auto-sync Admin edits directly to backend server database (debounced)
   useEffect(() => {
@@ -1688,12 +1711,21 @@ export default function App() {
   // Checkout process with strict payment, wallet & genuine license key validation
   const handleOrderPlaced = (newOrder: Order) => {
     const syncOrderToServer = (orderToSync: Order) => {
+      const token =
+        localStorage.getItem('customer_session_token') ||
+        localStorage.getItem('session_token') ||
+        localStorage.getItem('admin_session_token') ||
+        '';
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
       fetch('/api/store/order-sync', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || ''}`
-        },
+        credentials: 'include',
+        headers,
         body: JSON.stringify({ order: orderToSync })
       })
         .then(res => (res.ok ? res.json() : null))
@@ -1717,16 +1749,28 @@ export default function App() {
               'error'
             );
           }
-          if (typeof data?.walletBalance === 'number') {
-            const emailLower = orderToSync.customerEmail.toLowerCase().trim();
-            setResellers(prev =>
-              prev.map(r =>
-                r.email.toLowerCase().trim() === emailLower
-                  ? { ...r, walletBalance: data.walletBalance }
-                  : r
-              )
+          if (data?.walletRefunded && Number(data.walletRefunded) > 0) {
+            addNotification(
+              'Wallet Auto-Refunded',
+              `₹${Number(data.walletRefunded).toFixed(2)} automatically refunded to your wallet for cancelled order #${orderToSync.id}.`,
+              'info'
             );
           }
+          if (typeof data?.walletBalance === 'number') {
+            const emailLower = (orderToSync.customerEmail || '').toLowerCase().trim();
+            const phone10 = (orderToSync.customerPhone || '').replace(/\D/g, '').slice(-10);
+            setResellers(prev =>
+              prev.map(r => {
+                const rEmail = (r.email || '').toLowerCase().trim();
+                const rPhone10 = (r.phone || '').replace(/\D/g, '').slice(-10);
+                const matched =
+                  (emailLower && rEmail === emailLower) ||
+                  (phone10 && phone10.length === 10 && rPhone10 === phone10);
+                return matched ? { ...r, walletBalance: data.walletBalance } : r;
+              })
+            );
+          }
+          void refreshPrivateData();
         })
         .catch(err => console.warn('[SERVER DB] Order persistence skipped:', err));
     };
@@ -1988,8 +2032,22 @@ export default function App() {
     }
   };
 
+  const userEmailLower = (user?.email || '').toLowerCase().trim();
+  const userIdStr = (user?.id || '').trim();
+  const userPhone10 = (user?.phone || '').replace(/\D/g, '').slice(-10);
+
   const activeUserReseller = user
-    ? resellers.find(r => r.email.toLowerCase() === (user.email || '').toLowerCase() && r.status === 'active') || null
+    ? resellers.find(r => {
+        if (r.status === 'suspended') return false;
+        const rEmail = (r.email || '').toLowerCase().trim();
+        const rId = (r.userId || '').trim();
+        const rPhone10 = (r.phone || '').replace(/\D/g, '').slice(-10);
+        return (
+          (userEmailLower && rEmail === userEmailLower) ||
+          (userIdStr && rId === userIdStr) ||
+          (userPhone10 && userPhone10.length === 10 && rPhone10 === userPhone10)
+        );
+      }) || null
     : null;
   const headerWalletBalance = activeUserReseller ? activeUserReseller.walletBalance : 0;
   const headerCashbackBalance = user
@@ -1999,10 +2057,31 @@ export default function App() {
             tx.type === 'cashback' &&
             tx.status === 'completed' &&
             ((activeUserReseller && tx.resellerId === activeUserReseller.userId) ||
-              tx.resellerId.toLowerCase().trim() === (user.email || '').toLowerCase().trim())
+              (userIdStr && tx.resellerId === userIdStr) ||
+              (userEmailLower && tx.resellerId.toLowerCase().trim() === userEmailLower))
         )
         .reduce((sum, tx) => sum + tx.amount, 0)
     : 0;
+
+  const handleLogoutAll = () => {
+    setUser(null);
+    setCart([]);
+    setIsCartOpen(false);
+    localStorage.removeItem('supabase_cart');
+    localStorage.removeItem('supabase_orders');
+    localStorage.removeItem('supabase_license_keys');
+    localStorage.removeItem('supabase_license_history');
+    localStorage.removeItem('supabase_b2b_resellers');
+    localStorage.removeItem('supabase_b2b_transactions');
+    localStorage.removeItem('customer_user');
+    localStorage.removeItem('session_token');
+    localStorage.removeItem('customer_session_token');
+    localStorage.removeItem('admin_session_token');
+    serverReadyRef.current = false;
+    sessionExpiredNotifiedRef.current = '';
+    setCurrentScreen('store');
+    addNotification('Logged Out', 'You have been signed out successfully.', 'info');
+  };
 
   return (
     <div className="bg-slate-50 text-slate-800 min-h-screen font-sans antialiased selection:bg-blue-600 selection:text-white flex flex-col justify-between" id="app-wrapper">
@@ -2038,6 +2117,10 @@ export default function App() {
           } else {
             setIsWalletTopupOpen(true);
           }
+        }}
+        onOpenMyOrders={openMyOrdersHistory}
+        onRefreshAccount={() => {
+          void refreshPrivateData();
         }}
       />
 
@@ -2157,30 +2240,14 @@ export default function App() {
                   addNotification={addNotification}
                   setCurrentScreen={setCurrentScreen}
                   setUser={setUser}
-                  handleLogout={() => {
-                    setUser(null);
-                    setCart([]);
-                    setIsCartOpen(false);
-                    localStorage.removeItem('supabase_cart');
-                    localStorage.removeItem('supabase_orders');
-                    localStorage.removeItem('supabase_license_keys');
-                    localStorage.removeItem('supabase_license_history');
-                    localStorage.removeItem('supabase_b2b_resellers');
-                    localStorage.removeItem('supabase_b2b_transactions');
-                    localStorage.removeItem('customer_user');
-                    localStorage.removeItem('session_token');
-                    localStorage.removeItem('customer_session_token');
-                    localStorage.removeItem('admin_session_token');
-                    serverReadyRef.current = false;
-                    setCurrentScreen('store');
-                    addNotification('Logged Out', 'You have been signed out successfully.', 'info');
-                  }}
+                  handleLogout={handleLogoutAll}
                   resellers={resellers}
                   setResellers={setResellers}
                   walletTransactions={walletTransactions}
                   setWalletTransactions={setWalletTransactions}
                   onOpenAddMoney={() => setIsWalletTopupOpen(true)}
                   dealerSettings={dealerSettings}
+                  requestedTab={dashboardTabRequest}
                 />
               </Suspense>
             </React.Fragment>
@@ -2231,6 +2298,7 @@ export default function App() {
                 setWalletTransactions={setWalletTransactions}
                 dealerSettings={dealerSettings}
                 onDealerSettingsUpdated={handleDealerSettingsUpdated}
+                onLogout={handleLogoutAll}
               />
             </Suspense>
           ) : (
