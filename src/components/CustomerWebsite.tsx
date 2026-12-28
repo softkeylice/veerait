@@ -925,8 +925,13 @@ export default function CustomerWebsite({
       let resolvedStatus = effectiveStatus;
       let cancelReason: string | undefined = precompiledOrder.cancelReason;
 
-      // Never deduct prepaid wallet balance if items are missing or genuine software keys were not assigned
-      if (resolvedStatus === 'paid') {
+      // Never deduct prepaid wallet balance on non-wallet gateway orders if items are missing or genuine software keys were not assigned.
+      // For 100% wallet orders (walletAlreadyDeducted === true), the server /api/store/order-sync holds the real license key pool and allocates atomically.
+      const isServerAllocatedWalletOrder =
+        Boolean(walletAlreadyDeducted) ||
+        String(precompiledOrder.paymentId || paymentId || '').startsWith('pay_wallet_');
+
+      if (resolvedStatus === 'paid' && !isServerAllocatedWalletOrder) {
         const orderItems = Array.isArray(precompiledOrder.items) ? precompiledOrder.items : [];
         const hasMissingKeys =
           orderItems.length === 0 ||
@@ -1151,8 +1156,56 @@ export default function CustomerWebsite({
             ? appliedReferral.referralCode
             : (activeReseller ? activeReseller.referralCode : undefined)
         };
-        addNotification('Wallet Payment Success', `₹${activeWalletDeduction.toFixed(2)} deducted from your wallet balance. Order completed!`, 'success');
-        createSuccessfulOrder(walletOrder.paymentId, 'Store Wallet Balance', 'paid', walletOrder, true);
+
+        // Allocate genuine license keys & confirm order directly on the server BEFORE announcing success
+        const syncToken =
+          localStorage.getItem('customer_session_token') ||
+          localStorage.getItem('session_token') ||
+          '';
+        const syncHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (syncToken) syncHeaders.Authorization = `Bearer ${syncToken}`;
+
+        const syncRes = await fetch('/api/store/order-sync', {
+          method: 'POST',
+          credentials: 'include',
+          headers: syncHeaders,
+          body: JSON.stringify({ order: walletOrder })
+        });
+        const syncData = await syncRes.json().catch(() => ({}));
+
+        if (!syncRes.ok || syncData?.cancelled) {
+          const reason = syncData?.error || 'License key could not be allocated. Wallet balance auto-refunded.';
+          if (typeof syncData?.walletBalance === 'number' && activeReseller && setResellers) {
+            setResellers(prev => prev.map(r =>
+              r.email.toLowerCase() === activeReseller.email.toLowerCase()
+                ? { ...r, walletBalance: syncData.walletBalance }
+                : r
+            ));
+          }
+          addNotification('Order Cancelled', reason, 'error');
+          setCurrentScreen('dashboard');
+          return;
+        }
+
+        const finalizedWalletOrder: Order = syncData?.order || walletOrder;
+        if (typeof syncData?.walletBalance === 'number' && activeReseller && setResellers) {
+          setResellers(prev => prev.map(r =>
+            r.email.toLowerCase() === activeReseller.email.toLowerCase()
+              ? { ...r, walletBalance: syncData.walletBalance }
+              : r
+          ));
+        }
+
+        onOrderPlaced(finalizedWalletOrder);
+        setCart([]);
+        setAppliedCoupon(null);
+        setCouponCodeInput('');
+        addNotification(
+          'Order Completed',
+          `₹${activeWalletDeduction.toFixed(2)} paid from wallet. Order #${finalizedWalletOrder.id} confirmed with genuine license key!`,
+          'success'
+        );
+        setCurrentScreen('dashboard');
         return;
       }
 
