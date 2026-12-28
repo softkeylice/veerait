@@ -14,7 +14,7 @@ const isPlaceholderKey = (key: unknown): boolean => {
 
 export function orderHasAllGenuineKeys(order: Order): boolean {
   const items = Array.isArray(order.items) ? order.items : [];
-  if (items.length === 0) return true;
+  if (items.length === 0) return false;
 
   for (const it of items) {
     const category = String(it.product?.category || 'software').toLowerCase();

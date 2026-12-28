@@ -660,31 +660,91 @@ export async function readStoreDbFromMysql(): Promise<MysqlStoreDbState> {
       endDate: r.end_date || undefined,
       active: Boolean(r.active)
     })),
-    orders: orderRows.map((r) => ({
-      id: r.id,
-      customerEmail: r.customer_email,
-      customerName: r.customer_name,
-      customerPhone: r.customer_phone || "",
-      customerGst: r.customer_gst || undefined,
-      customerState: r.customer_state || undefined,
-      items: safeJsonParse<any[]>(r.items_json, []),
-      subtotal: Number(r.subtotal),
-      discount: Number(r.discount),
-      total: Number(r.total),
-      couponCode: r.coupon_code || undefined,
-      paymentId: r.payment_id || "",
-      paymentStatus: r.payment_status,
-      shippingStatus: r.shipping_status,
-      trackingId: r.tracking_id || undefined,
-      courierName: r.courier_name || undefined,
-      shippingAddress: r.shipping_address || undefined,
-      shippingCity: r.shipping_city || undefined,
-      shippingPin: r.shipping_pin || undefined,
-      optInWhatsApp: Boolean(r.opt_in_whatsapp),
-      b2bReferralCode: r.b2b_referral_code || undefined,
-      b2bCommissionEarned: Number(r.b2b_commission_earned || 0),
-      createdAt: toIsoString(r.created_at)
-    })),
+    orders: (() => {
+      const walletDebitByOrder = new Map<string, number>();
+      const walletRefundByOrder = new Map<string, number>();
+      for (const tx of txRows) {
+        const oid = String(tx.order_id || "").trim();
+        if (!oid || tx.status !== "completed") continue;
+        const amt = Number(tx.amount || 0);
+        if (tx.type === "withdrawal") {
+          walletDebitByOrder.set(oid, (walletDebitByOrder.get(oid) || 0) + amt);
+        } else if (
+          tx.type === "topup" &&
+          String(tx.description || "").toLowerCase().includes("refund")
+        ) {
+          walletRefundByOrder.set(oid, (walletRefundByOrder.get(oid) || 0) + amt);
+        }
+      }
+      const isPlaceholderKey = (k: any) => {
+        const s = String(k ?? "").trim().toUpperCase();
+        return !s || s.startsWith("GENUINE-FALLBACK");
+      };
+
+      return orderRows.map((r) => {
+        const items = safeJsonParse<any[]>(r.items_json, []);
+        const rawStatus = r.payment_status;
+        const debit = walletDebitByOrder.get(r.id) || 0;
+        const refunded = walletRefundByOrder.get(r.id) || 0;
+        const netWalletUsed = Math.max(0, Math.round((debit - refunded) * 100) / 100);
+
+        let effectiveStatus = rawStatus;
+        let cancelReason: string | undefined;
+
+        if (rawStatus === "paid") {
+          if (!Array.isArray(items) || items.length === 0) {
+            effectiveStatus = "failed";
+            cancelReason = "Software product / license key was not recorded for this order. Marked as Cancel.";
+          } else {
+            const missingKeyItem = items.find((it: any) => {
+              const cat = String(it?.product?.category || "software").toLowerCase();
+              if (cat !== "software") return false;
+              const qty = Math.max(1, Number(it?.quantity || 1));
+              const validKeys = Array.isArray(it?.assignedKeys)
+                ? it.assignedKeys.filter((k: any) => !isPlaceholderKey(k))
+                : [];
+              return validKeys.length < qty;
+            });
+            if (missingKeyItem) {
+              effectiveStatus = "failed";
+              cancelReason = `License key not assigned for "${missingKeyItem?.product?.name || "Software"}". Order marked as Cancel.`;
+            }
+          }
+        } else if (rawStatus === "failed") {
+          cancelReason = refunded > 0
+            ? `Order cancelled. ₹${refunded.toFixed(2)} refunded to wallet.`
+            : "Payment was not completed or order was cancelled.";
+        }
+
+        return {
+          id: r.id,
+          customerEmail: r.customer_email,
+          customerName: r.customer_name,
+          customerPhone: r.customer_phone || "",
+          customerGst: r.customer_gst || undefined,
+          customerState: r.customer_state || undefined,
+          items,
+          subtotal: Number(r.subtotal),
+          discount: Number(r.discount),
+          walletAmountUsed: netWalletUsed > 0 ? netWalletUsed : undefined,
+          total: Number(r.total),
+          couponCode: r.coupon_code || undefined,
+          paymentId: r.payment_id || "",
+          paymentStatus: effectiveStatus,
+          cancelReason,
+          shippingStatus: r.shipping_status,
+          trackingId: r.tracking_id || undefined,
+          courierName: r.courier_name || undefined,
+          shippingAddress: r.shipping_address || undefined,
+          shippingCity: r.shipping_city || undefined,
+          shippingPin: r.shipping_pin || undefined,
+          optInWhatsApp: Boolean(r.opt_in_whatsapp),
+          b2bReferralCode: r.b2b_referral_code || undefined,
+          b2bCommissionEarned: Number(r.b2b_commission_earned || 0),
+          createdAt: toIsoString(r.created_at)
+        };
+      });
+    })(),
     licenseKeys: keyRows.map((r) => ({
       id: r.id,
       productId: r.product_id,
@@ -966,6 +1026,83 @@ export async function upsertOrderInMysql(order: any, assignedKeyIds?: string[]) 
       }
     }
     await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function countAvailableLicenseKeysInMysql(productId: string): Promise<number | null> {
+  const pool = getMysqlPool();
+  if (!pool) return null;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM `license_keys` WHERE `product_id` = ? AND LOWER(`status`) = 'available'",
+    [productId]
+  );
+  return Number(rows[0]?.cnt || 0);
+}
+
+export async function allocateLicenseKeysInMysql(
+  orderId: string,
+  customerEmail: string,
+  cart: any[]
+): Promise<{ ok: boolean; assignedItems: any[]; assignedKeyIds: string[]; missingProduct?: string }> {
+  const pool = getMysqlPool();
+  if (!pool) {
+    return { ok: false, assignedItems: [], assignedKeyIds: [], missingProduct: "Database unavailable" };
+  }
+  const safeCart = Array.isArray(cart) ? cart : [];
+  if (safeCart.length === 0) {
+    return { ok: false, assignedItems: [], assignedKeyIds: [], missingProduct: "Order items missing" };
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const assignedItems: any[] = [];
+    const assignedKeyIds: string[] = [];
+
+    for (const item of safeCart) {
+      const product = item?.product || {};
+      const qty = Math.max(1, Number(item?.quantity || 1));
+      const category = String(product.category || "software").toLowerCase();
+      const assignedKeys: string[] = [];
+
+      if (category === "software") {
+        const [rows] = await conn.query<RowDataPacket[]>(
+          "SELECT `id`, `license_key` FROM `license_keys` WHERE `product_id` = ? AND LOWER(`status`) = 'available' LIMIT ? FOR UPDATE",
+          [product.id, qty]
+        );
+        if (rows.length < qty) {
+          await conn.rollback();
+          return {
+            ok: false,
+            assignedItems: [],
+            assignedKeyIds: [],
+            missingProduct: product.name || product.id || "Software"
+          };
+        }
+        for (const r of rows) {
+          await conn.execute(
+            "UPDATE `license_keys` SET `status`='sold', `assigned_order_id`=?, `assigned_to_email`=?, `assigned_at`=NOW() WHERE `id`=?",
+            [orderId, customerEmail, r.id]
+          );
+          assignedKeys.push(String(r.license_key));
+          assignedKeyIds.push(String(r.id));
+        }
+      }
+
+      assignedItems.push({
+        product,
+        quantity: qty,
+        assignedKeys
+      });
+    }
+
+    await conn.commit();
+    return { ok: true, assignedItems, assignedKeyIds };
   } catch (err) {
     await conn.rollback();
     throw err;

@@ -423,11 +423,16 @@ export default function MyOrdersView({
                   <tr className="align-top">
                     <td className="py-5 px-5">
                       <p className="text-sm font-bold text-slate-900 leading-snug">
-                        Digital Software License Purchase
+                        {paid ? 'Digital Software License Purchase' : 'Order Item / License Key Missing'}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5 font-mono">
                         Order #{selectedOrder.id}
                       </p>
+                      {!paid && (
+                        <p className="text-[11px] text-red-600 font-medium mt-1">
+                          License key allot nahi hui hai isliye order Cancel category me darj hai.
+                        </p>
+                      )}
                     </td>
                     <td className="py-5 px-4 text-right text-sm font-bold text-slate-800 font-mono whitespace-nowrap">
                       {formatRs(subtotalVal || selectedOrder.total)}

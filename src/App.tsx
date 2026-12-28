@@ -1794,6 +1794,20 @@ export default function App() {
       return;
     }
 
+    // Empty-item orders can never have genuine software keys or verified fulfillment
+    if (!Array.isArray(newOrder.items) || newOrder.items.length === 0) {
+      const cancelledOrder: Order = {
+        ...newOrder,
+        paymentStatus: 'failed',
+        walletAmountUsed: 0,
+        cancelReason: 'Software product / license key was not recorded for this order. Order marked as Cancel.'
+      };
+      upsertLocalOrder(cancelledOrder);
+      syncOrderToServer(cancelledOrder);
+      addNotification('Order Cancelled', cancelledOrder.cancelReason || 'Order items missing.', 'error');
+      return;
+    }
+
     const hasPreassignedKeys = newOrder.items.some(item => item.assignedKeys && item.assignedKeys.length > 0);
     if (hasPreassignedKeys) {
       const allSoftwareHaveKeys = newOrder.items.every(item => {

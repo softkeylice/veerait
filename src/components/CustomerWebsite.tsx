@@ -1285,9 +1285,10 @@ export default function CustomerWebsite({
       addNotification('Verifying with Razorpay', `Processing payment verification via ${methodUsed}...`, 'info');
       const verifyRes = await fetch('/api/payment/razorpay/verify', {
         method: 'POST',
+        credentials: 'include',
         headers: { 
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('session_token') || ''}`
+          'Authorization': `Bearer ${localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || ''}`
         },
         body: JSON.stringify({
           razorpay_order_id: orderIdToVerify,
@@ -1354,9 +1355,10 @@ export default function CustomerWebsite({
           try {
             const verifyRes = await fetch('/api/payment/razorpay/verify', {
               method: 'POST',
+              credentials: 'include',
               headers: { 
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${localStorage.getItem('session_token') || ''}`
+                'Authorization': `Bearer ${localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || ''}`
               },
               body: JSON.stringify({
                 razorpay_order_id: paymentResponse.razorpay_order_id || orderId,

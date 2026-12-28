@@ -42,7 +42,9 @@ import {
   getNextSequentialIdFromMysql,
   getNextSequentialOrderNumberFromMysql,
   syncPaymentsTableInMysql,
-  syncWebhookLogsTableInMysql
+  syncWebhookLogsTableInMysql,
+  countAvailableLicenseKeysInMysql,
+  allocateLicenseKeysInMysql
 } from "./server/mysql";
 import { handleInboundWhatsAppChatbotMessage } from "./server/whatsappChatbot";
 import {
@@ -302,6 +304,70 @@ async function executeFulfillOrderOnBackend(orderId: string, paymentId: string, 
     customerEmail: paymentRecord.customerEmail,
     total: paymentRecord.amount,
   });
+
+  // 0. Hostinger MySQL Primary Fulfillment (atomic key lock & real order persistence)
+  if (isMysqlConfigured() && !isSimulatedOrDummy) {
+    try {
+      const mysqlDb = await readStoreDbFromMysql();
+      const existingMysqlOrder = mysqlDb.orders.find((o: any) => o.id === orderId);
+      if (existingMysqlOrder) {
+        fulfilledOrdersCache.set(orderId, existingMysqlOrder);
+        return existingMysqlOrder;
+      }
+
+      const safeCart = Array.isArray(paymentRecord.cart) ? paymentRecord.cart : [];
+      const alloc = await allocateLicenseKeysInMysql(
+        orderId,
+        paymentRecord.customerEmail,
+        safeCart
+      );
+
+      const hasHardware = safeCart.some((item: any) => item?.product?.category === "hardware");
+      const compiledOrder = {
+        id: orderId,
+        customerEmail: paymentRecord.customerEmail,
+        customerName: paymentRecord.customerName,
+        customerPhone: paymentRecord.customerPhone,
+        customerGst: "",
+        customerState: "",
+        items: alloc.ok
+          ? alloc.assignedItems
+          : safeCart.map((item: any) => ({
+              product: item?.product || {},
+              quantity: Math.max(1, Number(item?.quantity || 1)),
+              assignedKeys: []
+            })),
+        subtotal: paymentRecord.subtotal || paymentRecord.amount,
+        discount: paymentRecord.discount || 0,
+        total: paymentRecord.amount,
+        couponCode: paymentRecord.couponCode,
+        paymentId,
+        paymentStatus: alloc.ok ? ("paid" as const) : ("failed" as const),
+        cancelReason: alloc.ok
+          ? undefined
+          : safeCart.length === 0
+          ? "Software product / license key was not recorded for this order. Order marked as Cancel."
+          : `License key not available in stock for "${alloc.missingProduct || "Software"}". Order marked as Cancel.`,
+        shippingStatus: hasHardware ? ("pending" as const) : ("not_applicable" as const),
+        trackingId: hasHardware ? "TRK" + Math.floor(10000000 + Math.random() * 90000000) : undefined,
+        courierName: hasHardware ? "BlueDart Express" : undefined,
+        b2bReferralCode: paymentRecord.b2bReferralCode,
+        createdAt: now
+      };
+
+      await upsertOrderInMysql(compiledOrder, alloc.ok ? alloc.assignedKeyIds : undefined);
+
+      // Dispatch paid notifications ONLY when order genuinely has allocated keys
+      if (alloc.ok) {
+        await dispatchOrderNotifications(compiledOrder);
+      }
+      fulfilledOrdersCache.set(orderId, compiledOrder);
+      (paymentRecord as any).compiledOrder = compiledOrder;
+      return compiledOrder;
+    } catch (mysqlErr) {
+      console.error("[MYSQL FULFILLMENT ERROR]", mysqlErr);
+    }
+  }
 
   if (isSupabaseConfigured && supabaseServer && !isSimulatedOrDummy) {
     try {
@@ -1358,11 +1424,27 @@ function timingSafeCompare(a: string, b: string): boolean {
 }
 
 // --- ENTERPRISE SESSION & JWT AUTH ENGINE ---
-const JWT_SECRET = process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16
-  ? process.env.JWT_SECRET.trim()
-  : crypto.randomBytes(32).toString("hex");
+function loadOrCreatePersistentJwtSecret(): string {
+  const envSecret = process.env.JWT_SECRET ? process.env.JWT_SECRET.trim() : "";
+  if (envSecret.length >= 16) return envSecret;
 
-function signJwt(payload: any, expiryMs: number = 2 * 60 * 60 * 1000): string {
+  const secretFile = path.join(process.cwd(), ".jwt_secret");
+  try {
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, "utf-8").trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(secretFile, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString("hex");
+  }
+}
+
+const JWT_SECRET = loadOrCreatePersistentJwtSecret();
+
+function signJwt(payload: any, expiryMs: number = 30 * 24 * 60 * 60 * 1000): string {
   const header = { alg: "HS256", typ: "JWT" };
   const exp = Date.now() + expiryMs;
   const fullPayload = { ...payload, exp };
@@ -1583,6 +1665,7 @@ app.use((req, res, next) => {
   if (
     lowerPath.includes("..") ||
     lowerPath.startsWith("/.env") ||
+    lowerPath.startsWith("/.jwt_secret") ||
     lowerPath.startsWith("/.git") ||
     lowerPath.includes("_db.json") ||
     lowerPath.includes("/store_backups") ||
@@ -1781,7 +1864,7 @@ app.use(async (req, res, next) => {
           });
 
           res.setHeader("Set-Cookie", [
-            `admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
+            `admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`
           ]);
 
           return res.json({
@@ -1849,7 +1932,7 @@ app.use(async (req, res, next) => {
     });
 
     res.setHeader("Set-Cookie", [
-      `admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
+      `admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`
     ]);
 
     return res.json({
@@ -2117,7 +2200,7 @@ app.use(async (req, res, next) => {
           });
 
           res.setHeader("Set-Cookie", [
-            `admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
+            `admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`
           ]);
 
           return res.json({
@@ -2167,7 +2250,7 @@ app.use(async (req, res, next) => {
     });
 
     res.setHeader("Set-Cookie", [
-      `admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
+      `admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`
     ]);
 
     return res.json({
@@ -2267,9 +2350,9 @@ app.use(async (req, res, next) => {
             });
             const csrfToken = crypto.randomBytes(32).toString("hex");
             res.setHeader("Set-Cookie", [
-              `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-              `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-              `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=7200`
+              `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+              `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+              `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=2592000`
             ]);
             return res.json({
               success: true,
@@ -2305,8 +2388,8 @@ app.use(async (req, res, next) => {
         });
 
         res.setHeader("Set-Cookie", [
-          `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-          `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
+          `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+          `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`
         ]);
 
         return res.json({
@@ -2346,12 +2429,13 @@ app.use(async (req, res, next) => {
       id: user.id,
       username: user.username,
       email: user.email,
+      phone: user.phone || "",
       role
     });
 
     res.setHeader("Set-Cookie", [
-      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-      `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
+      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+      `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`
     ]);
 
     return res.json({
@@ -2686,8 +2770,8 @@ app.use(async (req, res, next) => {
           });
 
           res.setHeader("Set-Cookie", [
-            `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-            `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
+            `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+            `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`
           ]);
 
           const localUsers = readUsers();
@@ -2750,8 +2834,8 @@ app.use(async (req, res, next) => {
     });
 
     res.setHeader("Set-Cookie", [
-      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-      `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`
+      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+      `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`
     ]);
 
     return res.json({
@@ -2864,13 +2948,13 @@ app.use(async (req, res, next) => {
         const csrfToken = crypto.randomBytes(32).toString("hex");
 
         const cookies = [
-          `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-          `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=7200`
+          `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+          `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=2592000`
         ];
         if (role === "admin") {
-          cookies.push(`admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`);
+          cookies.push(`admin_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
         } else {
-          cookies.push(`customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`);
+          cookies.push(`customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
         }
         res.setHeader("Set-Cookie", cookies);
 
@@ -2987,9 +3071,9 @@ app.use(async (req, res, next) => {
     const csrfToken = crypto.randomBytes(32).toString("hex");
 
     const cookies = [
-      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-      `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-      `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=7200`
+      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+      `customer_session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+      `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=2592000`
     ];
     res.setHeader("Set-Cookie", cookies);
 
@@ -3094,8 +3178,8 @@ app.use(async (req, res, next) => {
             });
             const csrfToken = crypto.randomBytes(32).toString("hex");
             res.setHeader("Set-Cookie", [
-              `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-              `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=7200`
+              `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+              `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=2592000`
             ]);
             return res.json({
               success: true,
@@ -3143,8 +3227,8 @@ app.use(async (req, res, next) => {
         const csrfToken = crypto.randomBytes(32).toString("hex");
 
         res.setHeader("Set-Cookie", [
-          `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-          `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=7200`
+          `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+          `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=2592000`
         ]);
 
         return res.json({
@@ -3191,8 +3275,8 @@ app.use(async (req, res, next) => {
     const csrfToken = crypto.randomBytes(32).toString("hex");
 
     res.setHeader("Set-Cookie", [
-      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-      `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=7200`
+      `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+      `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=2592000`
     ]);
 
     return res.json({
@@ -3488,8 +3572,8 @@ app.use(async (req, res, next) => {
             const csrfToken = crypto.randomBytes(32).toString("hex");
 
             res.setHeader("Set-Cookie", [
-              `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-              `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=7200`
+              `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+              `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=2592000`
             ]);
 
             return res.json({
@@ -3549,8 +3633,8 @@ app.use(async (req, res, next) => {
       const csrfToken = crypto.randomBytes(32).toString("hex");
 
       res.setHeader("Set-Cookie", [
-        `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7200`,
-        `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=7200`
+        `session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`,
+        `_csrf=${csrfToken}; Path=/; Secure; SameSite=Strict; Max-Age=2592000`
       ]);
 
       return res.json({
@@ -3944,12 +4028,27 @@ app.use(async (req, res, next) => {
       return res.status(403).json({ error: "Access denied. Checkout email must match logged in user." });
     }
 
-    // Validate stock for software products
+    // Validate stock for software products (Hostinger MySQL primary, Supabase fallback)
     if (cart && Array.isArray(cart)) {
-      const softwareItems = cart.filter((item: any) => item.product && item.product.category === 'software');
+      const softwareItems = cart.filter((item: any) => item.product && (item.product.category || 'software') === 'software');
       for (const item of softwareItems) {
         const product = item.product;
-        const quantity = item.quantity;
+        const quantity = Math.max(1, Number(item.quantity || 1));
+
+        if (isMysqlConfigured()) {
+          try {
+            const availableCount = await countAvailableLicenseKeysInMysql(product.id);
+            if (availableCount !== null && availableCount < quantity) {
+              console.warn(`[MYSQL STOCK CHECK] Not enough keys for ${product.name}. Requested: ${quantity}, Available: ${availableCount}`);
+              return res.status(400).json({
+                error: `No Stock: Genuine activation keys are not available for "${product.name}". (Available: ${availableCount}, Requested: ${quantity})`
+              });
+            }
+            continue;
+          } catch (mysqlErr) {
+            console.error("[MYSQL STOCK CHECK ERROR]", mysqlErr);
+          }
+        }
 
         if (isSupabaseConfigured && supabaseServer) {
           try {
@@ -7610,10 +7709,48 @@ app.use(async (req, res, next) => {
 
   // Private hydration: role-scoped so customers never see other users' orders or unassigned keys
   app.get("/api/store/private", authenticateJwt, async (req: any, res: any) => {
-    const { db, storageMode } = await loadUnifiedStoreDb();
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+
+    let { db, storageMode } = await loadUnifiedStoreDb();
     const userEmail = String(req.user?.email || "").toLowerCase().trim();
     const userId = String(req.user?.id || req.user?.userId || "");
     const isAdmin = req.user?.role === "admin";
+
+    // Auto-reconcile any cancelled/keyless order that still has an unrefunded wallet debit (idempotent)
+    let didReconcileRefund = false;
+    for (const o of db.orders) {
+      if (o.paymentStatus === "failed") {
+        const hasDebit = db.walletTransactions.some(
+          (t: any) =>
+            t.type === "withdrawal" &&
+            t.status === "completed" &&
+            (t.id === `tx-wallet-${o.id}` || t.orderId === o.id)
+        );
+        const hasRefund = db.walletTransactions.some(
+          (t: any) =>
+            t.id === `tx-refund-${o.id}` ||
+            (t.orderId === o.id && String(t.description || "").toLowerCase().includes("refund"))
+        );
+        if (hasDebit && !hasRefund) {
+          const refRes = await applyServerWalletRefund(
+            o.customerEmail || userEmail,
+            "",
+            o.id,
+            o.cancelReason || "Cancelled/keyless order auto-refund"
+          );
+          if (refRes?.refunded) {
+            didReconcileRefund = true;
+          }
+        }
+      }
+    }
+    if (didReconcileRefund) {
+      const refreshed = await loadUnifiedStoreDb();
+      db = refreshed.db;
+      storageMode = refreshed.storageMode;
+    }
 
     if (isAdmin) {
       return res.json({
@@ -7629,7 +7766,23 @@ app.use(async (req, res, next) => {
       });
     }
 
-    const userPhone10 = String(req.user?.phone || "").replace(/\D/g, "").slice(-10);
+    let userPhone10 = String(req.user?.phone || "").replace(/\D/g, "").slice(-10);
+    if (!userPhone10 && userEmail) {
+      try {
+        const matchedUsers = isMysqlConfigured()
+          ? await readUsersFromMysql()
+          : readUsers();
+        const foundUser = matchedUsers.find(
+          (u: any) =>
+            String(u.email || "").toLowerCase().trim() === userEmail ||
+            (userId && String(u.id || "") === userId)
+        );
+        if (foundUser?.phone) {
+          userPhone10 = String(foundUser.phone).replace(/\D/g, "").slice(-10);
+        }
+      } catch {}
+    }
+
     const matchesPhone = (raw: any) => {
       const p10 = String(raw || "").replace(/\D/g, "").slice(-10);
       return Boolean(userPhone10.length === 10 && p10.length === 10 && p10 === userPhone10);
@@ -7705,7 +7858,7 @@ app.use(async (req, res, next) => {
       const isAdmin = req.user?.role === "admin";
       const isAuthOwner = Boolean(req.user?.email && String(req.user.email).toLowerCase().trim() === orderEmail);
 
-      const db = readStoreDb();
+      const { db } = await loadUnifiedStoreDb();
       const existsIdx = db.orders.findIndex((o: any) => o.id === order.id);
 
       // Existing orders may only be modified by an admin or their authenticated owner
@@ -7729,24 +7882,31 @@ app.use(async (req, res, next) => {
       }
 
       // Strict validation BEFORE persisting as paid:
-      // 1. Check genuine license keys FIRST so wallet money is NEVER deducted for keyless/unfulfillable orders
+      // 1. Check non-empty items AND genuine license keys FIRST so wallet money is NEVER deducted for keyless/unfulfillable orders
       let walletResult: any = null;
       let refundResult: any = null;
       let orderCancelled = order.paymentStatus !== "paid";
 
-      if (order.paymentStatus === "paid" && Array.isArray(order.items)) {
-        const missingKeyItem = order.items.find((it: any) => {
-          if ((it?.product?.category || "software") !== "software") return false;
-          const qty = Math.max(1, Number(it?.quantity || 1));
-          const validKeys = Array.isArray(it?.assignedKeys)
-            ? it.assignedKeys.filter((k: any) => k && String(k).trim() !== "" && !String(k).toUpperCase().startsWith("GENUINE-FALLBACK"))
-            : [];
-          return validKeys.length < qty;
-        });
-        if (missingKeyItem) {
+      if (order.paymentStatus === "paid") {
+        if (!Array.isArray(order.items) || order.items.length === 0) {
           order.paymentStatus = "failed";
-          order.cancelReason = `License key not assigned for "${missingKeyItem?.product?.name || "Software"}". Order marked as Cancel.`;
+          order.walletAmountUsed = 0;
+          order.cancelReason = "Software product / license key was not recorded for this order. Order marked as Cancel.";
           orderCancelled = true;
+        } else {
+          const missingKeyItem = order.items.find((it: any) => {
+            if ((it?.product?.category || "software") !== "software") return false;
+            const qty = Math.max(1, Number(it?.quantity || 1));
+            const validKeys = Array.isArray(it?.assignedKeys)
+              ? it.assignedKeys.filter((k: any) => k && String(k).trim() !== "" && !String(k).toUpperCase().startsWith("GENUINE-FALLBACK"))
+              : [];
+            return validKeys.length < qty;
+          });
+          if (missingKeyItem) {
+            order.paymentStatus = "failed";
+            order.cancelReason = `License key not assigned for "${missingKeyItem?.product?.name || "Software"}". Order marked as Cancel.`;
+            orderCancelled = true;
+          }
         }
       }
 
