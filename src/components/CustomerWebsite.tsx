@@ -6,9 +6,9 @@
 import React, { useState } from 'react';
 import { ClientQRCode } from './ClientQRCode';
 type GatewayPaymentOption = 'upi' | 'card' | 'netbanking' | 'wallet' | 'emi';
-import { Search, ShoppingBag, Eye, Tag, AlertTriangle, AlertCircle, CreditCard, ChevronRight, ChevronLeft, CheckCircle2, Truck, RefreshCw, Star, Info, ShieldAlert, X, Gift, Zap, Award, Building2, QrCode, Upload, Layers, Lock, ShieldCheck, FileText, Wallet, Briefcase, Home, Key, MessageSquare, User, Share2, Headphones, Phone, Globe, HelpCircle, Send, MapPin, PackageCheck, Clock, Mail, Copy, ExternalLink } from 'lucide-react';
+import { Search, ShoppingBag, Eye, Tag, AlertTriangle, AlertCircle, CreditCard, ChevronRight, ChevronLeft, CheckCircle2, Truck, RefreshCw, Star, Info, ShieldAlert, X, Gift, Zap, Award, Building2, QrCode, Upload, Layers, Lock, ShieldCheck, FileText, Wallet, Coins, Briefcase, Home, Key, MessageSquare, User, Share2, Headphones, Phone, Globe, HelpCircle, Send, MapPin, PackageCheck, Clock, Mail, Copy, ExternalLink } from 'lucide-react';
 import { Product, Coupon, PromoBanner, Order, LicenseKey, B2BReseller, WalletTransaction, DealerSettings } from '../types';
-import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
+import { DEFAULT_DEALER_SETTINGS, computeCashbackBalance, countSoftwareKeysInItems } from '../utils/dealerSettings';
 import CategoryGrid from './CategoryGrid';
 import SoftwarePromoCarousel from './SoftwarePromoCarousel';
 import { resolvePosterImage } from '../data/softwarePosterAssets';
@@ -569,12 +569,19 @@ export default function CustomerWebsite({
 
   // Pricing calculations
   const subtotal = cart.reduce((acc, item) => acc + (item.product.price * item.quantity), 0);
-  
-  let discount = bulkAndWholesaleDiscount;
+
+  // Exact Dealer Rule:
+  // When an active Dealer orders, their Dealer/Wholesale Discount is SAVED into Cash Back Wallet (not subtracted from checkout invoice).
+  const dealerCashbackToEarn = activeReseller
+    ? Math.max(0, Math.round(bulkAndWholesaleDiscount * 100) / 100)
+    : 0;
+  const instantBulkDiscount = activeReseller ? 0 : bulkAndWholesaleDiscount;
+
+  let discount = instantBulkDiscount;
 
   if (appliedCoupon) {
     if (appliedCoupon.discountType === 'percentage') {
-      discount += (subtotal - bulkAndWholesaleDiscount) * (appliedCoupon.value / 100);
+      discount += (subtotal - instantBulkDiscount) * (appliedCoupon.value / 100);
     } else {
       discount += appliedCoupon.value;
     }
@@ -597,21 +604,38 @@ export default function CustomerWebsite({
   }
 
   if (subtotal - discount < 0) discount = subtotal;
-  const total = subtotal - discount;
+  const total = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
 
-  // Wallet balance deduction state & calculations
+  // Cash Back Wallet (₹50 per software key redemption rule) & Prepaid Wallet state
+  const [useCashbackBalance, setUseCashbackBalance] = useState<boolean>(true);
   const [useWalletBalance, setUseWalletBalance] = useState<boolean>(true);
 
-  // Determine available wallet balance for active reseller or logged-in customer
+  const cashbackRedeemPerKey = Math.max(0, Number(dealerSettings.cashbackRedeemPerKey ?? 50));
+  const cartSoftwareKeys = countSoftwareKeysInItems(cart);
+  const maxCashbackForCart = Math.round(cartSoftwareKeys * cashbackRedeemPerKey * 100) / 100;
+  const availableCashback = user
+    ? computeCashbackBalance(walletTransactions, [
+        activeReseller?.userId,
+        user.id,
+        (user.email || '').toLowerCase().trim()
+      ])
+    : 0;
+  const cashbackDeduction =
+    useCashbackBalance && availableCashback > 0 && maxCashbackForCart > 0
+      ? Math.round(Math.min(availableCashback, maxCashbackForCart, total) * 100) / 100
+      : 0;
+
+  // Determine available prepaid wallet balance for active reseller or logged-in customer
   const availableWallet = activeReseller 
     ? activeReseller.walletBalance 
     : (user?.walletBalance !== undefined ? user.walletBalance : 0);
 
+  const remainingAfterCashback = Math.max(0, Math.round((total - cashbackDeduction) * 100) / 100);
   const walletDeduction = (useWalletBalance && availableWallet > 0) 
-    ? Math.min(availableWallet, total) 
+    ? Math.round(Math.min(availableWallet, remainingAfterCashback) * 100) / 100
     : 0;
 
-  const netPayable = Math.max(0, total - walletDeduction);
+  const netPayable = Math.max(0, Math.round((remainingAfterCashback - walletDeduction) * 100) / 100);
 
   // Auto-initiate dynamic UPI order when UPI QR payment modal opens
   React.useEffect(() => {
@@ -690,6 +714,48 @@ export default function CustomerWebsite({
       if (intervalId) clearInterval(intervalId);
     };
   }, [isAlternativeOpen, selectedPaymentMethod, currentUpiOrderId, netPayable, customerPhone, customerEmail, customerName, cart, upiVerifiedData, detectedUpiPayment]);
+
+  const deductCashbackBalance = async (
+    amountToDeduct: number,
+    orderId: string,
+    cartItems?: { product: Product; quantity: number }[]
+  ): Promise<{ ok: boolean; error?: string; deducted?: number }> => {
+    if (amountToDeduct <= 0) return { ok: true, deducted: 0 };
+    const token =
+      localStorage.getItem('customer_session_token') ||
+      localStorage.getItem('session_token') ||
+      localStorage.getItem('admin_session_token') ||
+      '';
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch('/api/store/cashback-redeem', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          amount: amountToDeduct,
+          orderId,
+          cart: Array.isArray(cartItems)
+            ? cartItems.map(item => ({ product: item.product, quantity: item.quantity }))
+            : undefined
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        return { ok: false, error: data?.error || 'Could not redeem Cash Back Wallet balance.' };
+      }
+      if (data.transaction && setWalletTransactions) {
+        setWalletTransactions(prev => {
+          if (prev.some(t => t.id === data.transaction.id)) return prev;
+          return [data.transaction, ...prev];
+        });
+      }
+      return { ok: true, deducted: Number(data.deducted || amountToDeduct) };
+    } catch {
+      return { ok: false, error: 'Cash Back verification failed due to a network error. Order was not placed.' };
+    }
+  };
 
   const deductWalletBalance = async (
     amountToDeduct: number,
@@ -1007,7 +1073,13 @@ export default function CustomerWebsite({
         ...precompiledOrder,
         paymentStatus: resolvedStatus,
         cancelReason,
-        walletAmountUsed: finalWalletUsed > 0 ? finalWalletUsed : undefined
+        walletAmountUsed: finalWalletUsed > 0 ? finalWalletUsed : undefined,
+        cashbackAmountUsed: Number(precompiledOrder.cashbackAmountUsed ?? cashbackDeduction) > 0
+          ? Number(precompiledOrder.cashbackAmountUsed ?? cashbackDeduction)
+          : undefined,
+        cashbackEarned: Number(precompiledOrder.cashbackEarned ?? dealerCashbackToEarn) > 0
+          ? Number(precompiledOrder.cashbackEarned ?? dealerCashbackToEarn)
+          : undefined
       };
       onOrderPlaced(enrichedOrder);
       if (resolvedStatus === 'paid') {
@@ -1061,8 +1133,10 @@ export default function CustomerWebsite({
         quantity: item.quantity,
       })),
       subtotal,
-      discount: discount + walletDeduction,
+      discount: discount + walletDeduction + cashbackDeduction,
       walletAmountUsed: walletDeduction > 0 ? walletDeduction : undefined,
+      cashbackAmountUsed: cashbackDeduction > 0 ? cashbackDeduction : undefined,
+      cashbackEarned: dealerCashbackToEarn > 0 ? dealerCashbackToEarn : undefined,
       total: netPayable,
       couponCode: appliedCoupon?.code,
       paymentId: paymentId || 'pay_manual_' + Math.floor(10000000 + Math.random() * 90000000),
@@ -1148,8 +1222,25 @@ export default function CustomerWebsite({
 
     // Compute exact payable amounts for activeCart
     const activeSubtotal = activeCart.reduce((s, it) => s + Number(it.product?.price || 0) * Math.max(1, Number(it.quantity || 1)), 0);
-    const activeNetPayable = cartOverride ? Math.max(0, activeSubtotal - (useWalletBalance ? Math.min(availableWallet, activeSubtotal) : 0)) : netPayable;
-    const activeWalletDeduction = cartOverride ? (useWalletBalance ? Math.min(availableWallet, activeSubtotal) : 0) : walletDeduction;
+    const activeSoftwareKeys = countSoftwareKeysInItems(activeCart);
+    const activeMaxCb = Math.round(activeSoftwareKeys * cashbackRedeemPerKey * 100) / 100;
+    const activeCashbackDeduction = cartOverride
+      ? (useCashbackBalance && availableCashback > 0 && activeMaxCb > 0
+          ? Math.round(Math.min(availableCashback, activeMaxCb, activeSubtotal) * 100) / 100
+          : 0)
+      : cashbackDeduction;
+    const activeRemainingAfterCb = Math.max(0, Math.round((activeSubtotal - activeCashbackDeduction) * 100) / 100);
+    const activeNetPayable = cartOverride
+      ? Math.max(0, Math.round((activeRemainingAfterCb - (useWalletBalance ? Math.min(availableWallet, activeRemainingAfterCb) : 0)) * 100) / 100)
+      : netPayable;
+    const activeWalletDeduction = cartOverride
+      ? (useWalletBalance ? Math.round(Math.min(availableWallet, activeRemainingAfterCb) * 100) / 100 : 0)
+      : walletDeduction;
+    const activeDealerCashbackToEarn = cartOverride
+      ? (activeReseller && dealerSettings.dealerDiscountPct > 0
+          ? Math.round(activeSubtotal * (dealerSettings.dealerDiscountPct / 100) * 100) / 100
+          : 0)
+      : dealerCashbackToEarn;
 
     try {
       // If order is fully covered by Wallet balance (Net Payable is 0)
@@ -1186,6 +1277,13 @@ export default function CustomerWebsite({
           walletOrderId = String(Math.floor(Date.now() / 1000));
         }
         const isSoftwareOnly = !activeCart.some(item => item.product.category === 'hardware');
+        if (activeCashbackDeduction > 0) {
+          const cbDeductResult = await deductCashbackBalance(activeCashbackDeduction, walletOrderId, activeCart);
+          if (!cbDeductResult.ok) {
+            addNotification('Cash Back Error', cbDeductResult.error || 'Could not redeem Cash Back balance.', 'error');
+            return;
+          }
+        }
         if (activeWalletDeduction > 0) {
           const deductResult = await deductWalletBalance(activeWalletDeduction, walletOrderId, activeCart);
           if (!deductResult.ok) {
@@ -1201,8 +1299,12 @@ export default function CustomerWebsite({
           customerPhone: activePhone,
           items: activeCart.map(item => ({ product: item.product, quantity: item.quantity })),
           subtotal: activeSubtotal,
-          discount: cartOverride ? activeWalletDeduction : discount + activeWalletDeduction,
+          discount: cartOverride
+            ? activeWalletDeduction + activeCashbackDeduction
+            : discount + activeWalletDeduction + activeCashbackDeduction,
           walletAmountUsed: activeWalletDeduction > 0 ? activeWalletDeduction : undefined,
+          cashbackAmountUsed: activeCashbackDeduction > 0 ? activeCashbackDeduction : undefined,
+          cashbackEarned: activeDealerCashbackToEarn > 0 ? activeDealerCashbackToEarn : undefined,
           total: 0,
           couponCode: appliedCoupon?.code,
           paymentId: 'pay_wallet_' + Date.now(),
@@ -1294,7 +1396,12 @@ export default function CustomerWebsite({
           shippingCity,
           shippingPin,
           couponCode: appliedCoupon?.code || undefined,
-          discount: cartOverride ? activeWalletDeduction : discount + activeWalletDeduction,
+          discount: cartOverride
+            ? activeWalletDeduction + activeCashbackDeduction
+            : discount + activeWalletDeduction + activeCashbackDeduction,
+          walletAmountUsed: activeWalletDeduction > 0 ? activeWalletDeduction : undefined,
+          cashbackAmountUsed: activeCashbackDeduction > 0 ? activeCashbackDeduction : undefined,
+          cashbackEarned: activeDealerCashbackToEarn > 0 ? activeDealerCashbackToEarn : undefined,
           subtotal: activeSubtotal,
           total: activeNetPayable,
           b2bReferralCode: isReferralApplied && appliedReferral
@@ -6551,12 +6658,15 @@ export default function CustomerWebsite({
                       <span>Subtotal</span>
                       <span className="font-semibold text-slate-800">₹{subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
-                    {activeReseller && bulkAndWholesaleDiscount > 0 && (
-                      <div className="flex justify-between text-emerald-600 font-semibold">
-                        <span className="flex items-center gap-1">
-                          <Award className="w-3.5 h-3.5" /> B2B Reseller Discount ({dealerSettings.dealerDiscountPct}%)
+                    {activeReseller && dealerCashbackToEarn > 0 && (
+                      <div className="bg-amber-50/90 border border-amber-200 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-amber-900 font-bold text-[11px]">
+                        <span className="flex items-center gap-1.5">
+                          <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>Dealer Discount → Cash Back ({dealerSettings.dealerDiscountPct}%)</span>
                         </span>
-                        <span>-₹{bulkAndWholesaleDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        <span className="font-mono text-emerald-700 whitespace-nowrap">
+                          +₹{dealerCashbackToEarn.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
                       </div>
                     )}
                     {!activeReseller && bulkAndWholesaleDiscount > 0 && (
@@ -6570,13 +6680,33 @@ export default function CustomerWebsite({
                     {appliedCoupon && (
                       <div className="flex justify-between text-blue-600 font-medium">
                         <span>Coupon Discount ({appliedCoupon.code})</span>
-                        <span>-₹{((appliedCoupon.discountType === 'percentage' ? (subtotal - bulkAndWholesaleDiscount) * (appliedCoupon.value / 100) : appliedCoupon.value)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        <span>-₹{((appliedCoupon.discountType === 'percentage' ? (subtotal - instantBulkDiscount) * (appliedCoupon.value / 100) : appliedCoupon.value)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                     )}
                     {referralDiscountAmount > 0 && (
                       <div className="flex justify-between text-indigo-600 font-medium">
                         <span>Partner Referral Discount (5%)</span>
                         <span>-₹{referralDiscountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      </div>
+                    )}
+
+                    {availableCashback > 0 && maxCashbackForCart > 0 && (
+                      <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-2.5 my-1.5">
+                        <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={useCashbackBalance}
+                            onChange={(e) => setUseCashbackBalance(e.target.checked)}
+                            className="w-4 h-4 text-amber-600 border-slate-300 rounded focus:ring-amber-500 cursor-pointer"
+                          />
+                          <span className="flex items-center gap-1 text-amber-950 font-bold">
+                            <Coins className="w-3.5 h-3.5 text-amber-600" />
+                            Use Cash Back ({cartSoftwareKeys} key{cartSoftwareKeys > 1 ? 's' : ''} × ₹{cashbackRedeemPerKey})
+                          </span>
+                          <span className="text-amber-700 font-mono ml-auto text-[10px] font-bold whitespace-nowrap">
+                            Avail: ₹{availableCashback.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </label>
                       </div>
                     )}
 
@@ -6591,10 +6721,10 @@ export default function CustomerWebsite({
                           />
                           <span className="flex items-center gap-1 text-emerald-950 font-bold">
                             <Wallet className="w-3.5 h-3.5 text-emerald-600" />
-                            Use Wallet Balance
+                            Use Prepaid Balance
                           </span>
-                          <span className="text-emerald-700 font-mono ml-auto text-[11px] font-bold">
-                            (Available: ₹{availableWallet.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                          <span className="text-emerald-700 font-mono ml-auto text-[10px] font-bold whitespace-nowrap">
+                            Avail: ₹{availableWallet.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                         </label>
                       </div>
@@ -6607,17 +6737,26 @@ export default function CustomerWebsite({
                       </div>
                     )}
 
+                    {useCashbackBalance && cashbackDeduction > 0 && (
+                      <div className="flex justify-between text-amber-700 font-extrabold text-xs">
+                        <span className="flex items-center gap-1">
+                          <Coins className="w-3.5 h-3.5 text-amber-600" /> Cash Back Used ({cartSoftwareKeys} key{cartSoftwareKeys > 1 ? 's' : ''} × ₹{cashbackRedeemPerKey})
+                        </span>
+                        <span>-₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      </div>
+                    )}
+
                     {useWalletBalance && walletDeduction > 0 && (
                       <div className="flex justify-between text-emerald-600 font-extrabold text-xs">
                         <span className="flex items-center gap-1">
-                          <Wallet className="w-3.5 h-3.5 text-emerald-600" /> Wallet Balance Used
+                          <Wallet className="w-3.5 h-3.5 text-emerald-600" /> Prepaid Balance Used
                         </span>
                         <span>-₹{walletDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                     )}
 
                     <div className="flex justify-between text-sm text-slate-900 font-bold border-t border-slate-200 pt-3">
-                      <span>{walletDeduction > 0 ? 'Net Payable Amount' : 'Total Invoice (GST Inclusive)'}</span>
+                      <span>{(walletDeduction > 0 || cashbackDeduction > 0) ? 'Net Payable Amount' : 'Total Invoice (GST Inclusive)'}</span>
                       <span className="text-blue-600 font-mono">₹{netPayable.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
                   </div>

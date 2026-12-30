@@ -1,12 +1,14 @@
 import React, { useMemo } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Coins, ArrowRight } from 'lucide-react';
 import { B2BReseller, WalletTransaction } from '../types';
+import { isCashbackTransaction } from '../utils/dealerSettings';
 
 interface PrepaidCardStatementProps {
   user: { email: string; name: string; phone?: string; id?: string; role?: string } | null;
   activeReseller: B2BReseller | null;
   walletTransactions: WalletTransaction[];
   onOpenAddMoney: () => void;
+  onOpenCashbackStatement?: () => void;
   onOpenLogin?: () => void;
 }
 
@@ -64,6 +66,7 @@ export default function PrepaidCardStatement({
   activeReseller,
   walletTransactions,
   onOpenAddMoney,
+  onOpenCashbackStatement,
   onOpenLogin
 }: PrepaidCardStatementProps) {
   const currentBalance = Math.max(0, Math.round(Number(activeReseller?.walletBalance || 0) * 100) / 100);
@@ -75,6 +78,7 @@ export default function PrepaidCardStatement({
     const emailLower = (user.email || '').toLowerCase().trim();
 
     const matched = (walletTransactions || []).filter((tx) => {
+      if (isCashbackTransaction(tx)) return false;
       const txOwner = String(tx.resellerId || '').toLowerCase().trim();
       const matchesId = Boolean(userId && tx.resellerId === userId);
       const matchesEmail = Boolean(emailLower && (txOwner === emailLower || String(tx.description || '').toLowerCase().includes(emailLower)));
@@ -177,9 +181,22 @@ export default function PrepaidCardStatement({
 
         {/* Prepaid Card Statement Section */}
         <div className="space-y-3.5">
-          <h2 className="text-lg sm:text-[20px] font-extrabold text-slate-900 tracking-tight">
-            Prepaid Card Statement
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg sm:text-[20px] font-extrabold text-slate-900 tracking-tight">
+              Prepaid Card Statement
+            </h2>
+            {onOpenCashbackStatement && (
+              <button
+                type="button"
+                onClick={onOpenCashbackStatement}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-xs font-bold text-slate-700 hover:text-amber-700 transition-colors cursor-pointer"
+              >
+                <Coins className="w-3.5 h-3.5 text-amber-500" />
+                <span>Cash Back Wallet Statement</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-4">
             {/* Soft Green WhatsApp Status Banner (Matches Screenshot) */}

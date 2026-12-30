@@ -10,8 +10,8 @@ import { BRAND_CATEGORIES } from './CategoryGrid';
 import VeeraitLogo from './VeeraitLogo';
 
 interface CustomerHeaderProps {
-  currentScreen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund';
-  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund') => void;
+  currentScreen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'cashback-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund';
+  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'cashback-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'return' | 'refund') => void;
   cart: { product: Product; quantity: number }[];
   setCart?: (cart: { product: Product; quantity: number }[]) => void;
   isCartOpen?: boolean;
@@ -420,9 +420,15 @@ export default function CustomerHeader({
 
                       {/* Wallet Balances & Add Money */}
                       <div className="px-4 py-3 space-y-2.5 border-b border-slate-100">
-                        <div className="flex items-center justify-between gap-2 text-xs">
+                        <div
+                          onClick={() => {
+                            setIsProfileDropdownOpen(false);
+                            setCurrentScreen('cashback-wallet');
+                          }}
+                          className="flex items-center justify-between gap-2 text-xs cursor-pointer hover:bg-amber-50/70 -mx-1.5 px-1.5 py-1 rounded-lg transition-colors"
+                        >
                           <span className="flex items-center gap-2 text-slate-700 font-semibold">
-                            <Coins className="w-4 h-4 text-slate-500 shrink-0" />
+                            <Coins className="w-4 h-4 text-amber-500 shrink-0" />
                             Cashback Balance
                           </span>
                           <span className="font-extrabold text-[#6da11a] font-sans whitespace-nowrap">
@@ -561,9 +567,12 @@ export default function CustomerHeader({
                 </div>
               </div>
 
-              {/* Box 2: Cash Back Wallet */}
-              <div className="bg-slate-50/70 border border-slate-100/90 rounded-xl p-2.5 sm:p-3 flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-amber-100/80 text-amber-500 flex items-center justify-center shrink-0">
+              {/* Box 2: Cash Back Wallet (click card to open Cash Back Wallet Statement) */}
+              <div
+                onClick={() => setCurrentScreen('cashback-wallet')}
+                className="bg-slate-50/70 border border-slate-100/90 hover:border-amber-200 hover:bg-amber-50/40 rounded-xl p-2.5 sm:p-3 flex items-center gap-3 cursor-pointer transition-all group"
+              >
+                <div className="w-9 h-9 rounded-full bg-amber-100/80 text-amber-500 flex items-center justify-center shrink-0 group-hover:bg-amber-200/80 transition-colors">
                   <Coins className="w-5 h-5 text-amber-500" />
                 </div>
                 <div className="min-w-0 flex-1">

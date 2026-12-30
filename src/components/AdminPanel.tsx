@@ -9955,10 +9955,10 @@ export default function AdminPanel({
 
                   <div className="p-6 space-y-5 text-xs font-sans">
                     {/* Top Row: Dealer % , Prepaid % + Toggle, Min Topup, Signup Cashback */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                       <div className="space-y-1.5">
                         <label className="block font-extrabold text-slate-700 text-[11px]">
-                          Auto Dealer Discount (%)
+                          Dealer Discount → Cash Back (%)
                         </label>
                         <input
                           type="number"
@@ -9969,7 +9969,7 @@ export default function AdminPanel({
                           onChange={(e) => setDealerDraft(prev => ({ ...prev, dealerDiscountPct: Number(e.target.value) }))}
                           className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
                         />
-                        <p className="text-[10px] text-slate-500">Verified B2B dealers ko minimum wholesale off</p>
+                        <p className="text-[10px] text-slate-500">Order par Cash Back Wallet me save hoga</p>
                       </div>
 
                       <div className="space-y-1.5">
@@ -10031,6 +10031,22 @@ export default function AdminPanel({
                           className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50/40 font-mono font-bold text-emerald-800 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none"
                         />
                         <p className="text-[10px] text-slate-500">Naye B2B dealer signup par welcome cashback</p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block font-extrabold text-slate-700 text-[11px]">
+                          Cash Back Redeem / Key (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={10000}
+                          step={10}
+                          value={dealerDraft.cashbackRedeemPerKey ?? 50}
+                          onChange={(e) => setDealerDraft(prev => ({ ...prev, cashbackRedeemPerKey: Math.max(0, Number(e.target.value) || 0) }))}
+                          className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-amber-50/40 font-mono font-bold text-amber-800 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 outline-none"
+                        />
+                        <p className="text-[10px] text-slate-500">Per key Cash Back Wallet se use limit</p>
                       </div>
                     </div>
 
@@ -10106,8 +10122,9 @@ export default function AdminPanel({
 
                     {/* Live Preview Summary */}
                     <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl px-4 py-2.5 text-[11px] text-emerald-900">
-                      <strong>Live Policy:</strong> Dealer <strong>{dealerDraft.dealerDiscountPct}% off</strong> • Prepaid order{' '}
-                      <strong>{dealerDraft.prepaidDiscountEnabled ? `${dealerDraft.prepaidDiscountPct}% extra off` : 'OFF'}</strong> • Cashback:{' '}
+                      <strong>Live Policy:</strong> Dealer <strong>{dealerDraft.dealerDiscountPct}% → Cash Back</strong> • Redeem{' '}
+                      <strong>₹{dealerDraft.cashbackRedeemPerKey ?? 50}/key</strong> • Prepaid order{' '}
+                      <strong>{dealerDraft.prepaidDiscountEnabled ? `${dealerDraft.prepaidDiscountPct}% extra off` : 'OFF'}</strong> • Slabs:{' '}
                       <strong>{formatCashbackSummary(dealerDraft)}</strong> • Min deposit{' '}
                       <strong>₹{dealerDraft.minWalletTopup.toLocaleString('en-IN')}</strong> • Signup bonus{' '}
                       <strong>₹{(dealerDraft.signupCashbackAmount ?? 0).toLocaleString('en-IN')}</strong>

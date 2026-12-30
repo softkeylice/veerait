@@ -6,6 +6,7 @@ export const DEFAULT_DEALER_SETTINGS: DealerSettings = {
   prepaidDiscountEnabled: true,
   minWalletTopup: 1,
   signupCashbackAmount: 0,
+  cashbackRedeemPerKey: 50,
   cashbackSlabs: [
     { minAmount: 5000, pct: 2 },
     { minAmount: 10000, pct: 3 },
@@ -18,6 +19,7 @@ export function sanitizeDealerSettings(input: any): DealerSettings {
   const rawPrepaidPct = Number(input?.prepaidDiscountPct);
   const rawMinTopup = Number(input?.minWalletTopup);
   const rawSignupBonus = Number(input?.signupCashbackAmount);
+  const rawRedeemPerKey = Number(input?.cashbackRedeemPerKey);
 
   const dealerDiscountPct = Number.isFinite(rawDealerPct)
     ? Math.max(0, Math.min(80, Math.round(rawDealerPct * 100) / 100))
@@ -40,6 +42,10 @@ export function sanitizeDealerSettings(input: any): DealerSettings {
     ? Math.max(0, Math.min(50000, Math.round(rawSignupBonus * 100) / 100))
     : DEFAULT_DEALER_SETTINGS.signupCashbackAmount;
 
+  const cashbackRedeemPerKey = Number.isFinite(rawRedeemPerKey)
+    ? Math.max(0, Math.min(10000, Math.round(rawRedeemPerKey * 100) / 100))
+    : DEFAULT_DEALER_SETTINGS.cashbackRedeemPerKey;
+
   let cashbackSlabs: CashbackSlab[] = DEFAULT_DEALER_SETTINGS.cashbackSlabs.map(s => ({ ...s }));
   if (Array.isArray(input?.cashbackSlabs)) {
     const cleanedMap = new Map<number, number>();
@@ -61,6 +67,7 @@ export function sanitizeDealerSettings(input: any): DealerSettings {
     prepaidDiscountEnabled,
     minWalletTopup,
     signupCashbackAmount,
+    cashbackRedeemPerKey,
     cashbackSlabs,
     updatedAt: typeof input?.updatedAt === 'string' ? input.updatedAt : undefined
   };
@@ -138,4 +145,64 @@ export function formatCashbackSummary(settings: DealerSettings = DEFAULT_DEALER_
     .sort((a, b) => a.minAmount - b.minAmount);
   if (sorted.length === 0) return 'No extra cashback slabs active';
   return sorted.map(s => `₹${s.minAmount.toLocaleString('en-IN')}+ → +${s.pct}%`).join(', ');
+}
+
+/** Identify transactions belonging to the Cash Back Wallet (credits, ₹50/key redemptions, and reversals). */
+export function isCashbackTransaction(tx: any): boolean {
+  if (!tx) return false;
+  const id = String(tx.id || '').trim();
+  return (
+    tx.type === 'cashback' ||
+    id.startsWith('tx-cb-')
+  );
+}
+
+/** True when a cashback transaction is a debit (redeemed on an order at ₹50/key). */
+export function isCashbackDebitTx(tx: any): boolean {
+  if (!tx) return false;
+  const id = String(tx.id || '').trim();
+  return id.startsWith('tx-cb-use-') || (tx.type === 'withdrawal' && id.startsWith('tx-cb-'));
+}
+
+/** True when a cashback transaction is a reversal/refund for a cancelled order. */
+export function isCashbackRefundTx(tx: any): boolean {
+  if (!tx) return false;
+  const id = String(tx.id || '').trim();
+  return id.startsWith('tx-cb-refund-');
+}
+
+/** Authoritative Cash Back Wallet balance computed strictly from completed cashback transactions. */
+export function computeCashbackBalance(
+  transactions: any[],
+  ownerIds: Array<string | undefined | null>
+): number {
+  const cleanIds = ownerIds
+    .map(v => String(v || '').toLowerCase().trim())
+    .filter(Boolean);
+  if (cleanIds.length === 0 || !Array.isArray(transactions)) return 0;
+
+  let total = 0;
+  for (const tx of transactions) {
+    if (!tx || tx.status !== 'completed') continue;
+    if (!isCashbackTransaction(tx)) continue;
+    const owner = String(tx.resellerId || '').toLowerCase().trim();
+    if (!owner || !cleanIds.includes(owner)) continue;
+    const amt = Number(tx.amount || 0);
+    if (!Number.isFinite(amt) || amt <= 0) continue;
+    total += isCashbackDebitTx(tx) ? -amt : amt;
+  }
+  return Math.max(0, Math.round(total * 100) / 100);
+}
+
+/** Total software key quantity in a cart or order items array (excludes physical hardware). */
+export function countSoftwareKeysInItems(items: any[]): number {
+  if (!Array.isArray(items)) return 0;
+  let count = 0;
+  for (const it of items) {
+    const cat = String(it?.product?.category || 'software').toLowerCase();
+    if (cat === 'hardware') continue;
+    const qty = Math.max(0, Math.floor(Number(it?.quantity || 0)));
+    count += qty;
+  }
+  return count;
 }

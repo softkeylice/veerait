@@ -124,15 +124,19 @@ export default function PrepaidWalletModal({
       });
     }
 
+    const addedAmt = Number(data.addedAmount || amount);
+    const cbBonus = Number(data.cashbackBonus || 0);
     setSuccessInfo({
-      addedAmount: Number(data.addedAmount || amount),
-      cashbackBonus: Number(data.cashbackBonus || 0),
-      newBalance: Number(data.walletBalance ?? currentBalance + amount)
+      addedAmount: addedAmt,
+      cashbackBonus: cbBonus,
+      newBalance: Number(data.walletBalance ?? currentBalance + addedAmt)
     });
     setStep('success');
     addNotification(
       'Balance Updated',
-      `₹${formatRs(Number(data.totalCredit || amount))} added to your prepaid wallet balance!`,
+      cbBonus > 0
+        ? `₹${formatRs(addedAmt)} added to Prepaid Wallet & ₹${formatRs(cbBonus)} bonus added to Cash Back Wallet!`
+        : `₹${formatRs(addedAmt)} added to your prepaid wallet balance!`,
       'success'
     );
   };
@@ -473,7 +477,7 @@ export default function PrepaidWalletModal({
                   </h4>
                   {successInfo.cashbackBonus > 0 && (
                     <p className="text-xs font-semibold text-emerald-700">
-                      + Rs. {formatRs(successInfo.cashbackBonus)} Cashback Bonus Credited
+                      + Rs. {formatRs(successInfo.cashbackBonus)} Bonus Added to Cash Back Wallet
                     </p>
                   )}
                   <p className="text-sm text-slate-600 pt-1">

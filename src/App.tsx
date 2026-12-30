@@ -8,7 +8,7 @@ import { Product, Order, Coupon, PromoBanner, LicenseKey, AppNotification, Licen
 import { INITIAL_PRODUCTS, INITIAL_COUPONS, INITIAL_BANNERS, INITIAL_LICENSE_KEYS, INITIAL_CATEGORIES, CATALOG_VERSION } from './data/initialData';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { isDummyOrTestOrder } from './utils/salesFilter';
-import { DEFAULT_DEALER_SETTINGS, sanitizeDealerSettings } from './utils/dealerSettings';
+import { DEFAULT_DEALER_SETTINGS, computeCashbackBalance, sanitizeDealerSettings } from './utils/dealerSettings';
 
 import CustomerHeader from './components/CustomerHeader';
 import CustomerWebsite from './components/CustomerWebsite';
@@ -24,6 +24,7 @@ const B2bSignup = lazy(() => import('./components/B2bSignup'));
 const B2BDashboard = lazy(() => import('./components/B2BDashboard'));
 const PrepaidWalletModal = lazy(() => import('./components/PrepaidWalletModal'));
 const PrepaidCardStatement = lazy(() => import('./components/PrepaidCardStatement'));
+const CashbackWalletStatement = lazy(() => import('./components/CashbackWalletStatement'));
 
 function ToastItem({ notif, onClose }: { notif: AppNotification; onClose: () => void; key?: string }) {
   useEffect(() => {
@@ -68,7 +69,7 @@ function parseStateFromUrl(productList: Product[] = []) {
     const rawHash = window.location.hash.toLowerCase().replace(/^#+/, '');
     const params = new URLSearchParams(window.location.search);
     
-    let screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund' = 'store';
+    let screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'cashback-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund' = 'store';
     let category: 'all' | 'software' = 'all';
     let subcategory: string | null = null;
     let selectedProduct: Product | null = null;
@@ -173,6 +174,15 @@ function parseStateFromUrl(productList: Product[] = []) {
       pageParam === 'prepaid-wallet-transactions' ||
       pageParam === 'prepaid-wallet';
 
+    // Cash Back Wallet Statement detection (/wallet matching pcdealsindia.com/wallet)
+    const isCashbackWallet =
+      rawPath === 'wallet' ||
+      rawPath === 'cashback-wallet' ||
+      rawHash === 'wallet' ||
+      rawHash === 'cashback-wallet' ||
+      pageParam === 'wallet' ||
+      pageParam === 'cashback-wallet';
+
     // Dashboard detection
     const isDashboard = rawPath === 'dashboard' || rawHash === 'dashboard' || pageParam === 'dashboard' || params.has('dashboard');
 
@@ -182,6 +192,7 @@ function parseStateFromUrl(productList: Product[] = []) {
     else if (isShipping) screen = 'shipping';
     else if (isAbout) screen = 'about';
     else if (isContact) screen = 'contact';
+    else if (isCashbackWallet) screen = 'cashback-wallet';
     else if (isPrepaidWallet) screen = 'prepaid-wallet';
     else if (isB2BDashboard) screen = 'b2b-dashboard';
     else if (isB2B) screen = 'b2b-signup';
@@ -223,7 +234,7 @@ function parseStateFromUrl(productList: Product[] = []) {
 export default function App() {
   const initialParsed = parseStateFromUrl(INITIAL_PRODUCTS);
 
-  const [currentScreen, setCurrentScreen] = useState<'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund'>(() => {
+  const [currentScreen, setCurrentScreen] = useState<'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'cashback-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund'>(() => {
     return initialParsed.screen;
   });
   const [user, setUserState] = useState<{ email: string; name: string; phone?: string; id?: string; address?: string; role?: string; gstNo?: string; company?: string; alternateMobile?: string; city?: string; state?: string; pin?: string } | null>(() => {
@@ -509,6 +520,7 @@ export default function App() {
       else if (currentScreen === 'privacy') pageVal = 'privacy_policy';
       else if (currentScreen === 'shipping') pageVal = 'shipping_policy';
       else if (currentScreen === 'prepaid-wallet') pageVal = 'prepaid-wallet-transactions';
+      else if (currentScreen === 'cashback-wallet') pageVal = 'wallet';
       searchParams.set('page', pageVal);
       newHash = `#${pageVal}`;
     } else {
@@ -1785,6 +1797,20 @@ export default function App() {
               })
             );
           }
+          if (data?.cashbackEarned && Number(data.cashbackEarned) > 0) {
+            addNotification(
+              'CashBack Saved!',
+              `₹${Number(data.cashbackEarned).toFixed(2)} dealer discount saved to your Cash Back Wallet!`,
+              'success'
+            );
+          }
+          if (data?.cashbackRefunded && Number(data.cashbackRefunded) > 0) {
+            addNotification(
+              'CashBack Auto-Refunded',
+              `₹${Number(data.cashbackRefunded).toFixed(2)} returned to your Cash Back Wallet for cancelled order #${orderToSync.id}.`,
+              'info'
+            );
+          }
           void refreshPrivateData();
         })
         .catch(err => console.warn('[SERVER DB] Order persistence skipped:', err));
@@ -2085,16 +2111,11 @@ export default function App() {
     : null;
   const headerWalletBalance = activeUserReseller ? activeUserReseller.walletBalance : 0;
   const headerCashbackBalance = user
-    ? walletTransactions
-        .filter(
-          tx =>
-            tx.type === 'cashback' &&
-            tx.status === 'completed' &&
-            ((activeUserReseller && tx.resellerId === activeUserReseller.userId) ||
-              (userIdStr && tx.resellerId === userIdStr) ||
-              (userEmailLower && tx.resellerId.toLowerCase().trim() === userEmailLower))
-        )
-        .reduce((sum, tx) => sum + tx.amount, 0)
+    ? computeCashbackBalance(walletTransactions, [
+        activeUserReseller?.userId,
+        userIdStr,
+        userEmailLower
+      ])
     : 0;
 
   const handleLogoutAll = () => {
@@ -2182,7 +2203,8 @@ export default function App() {
               currentScreen === 'dashboard' ||
               currentScreen === 'b2b-signup' ||
               currentScreen === 'b2b-dashboard' ||
-              currentScreen === 'prepaid-wallet'
+              currentScreen === 'prepaid-wallet' ||
+              currentScreen === 'cashback-wallet'
                 ? 'store'
                 : currentScreen
             }
@@ -2190,7 +2212,8 @@ export default function App() {
               currentScreen === 'dashboard' ||
               currentScreen === 'b2b-signup' ||
               currentScreen === 'b2b-dashboard' ||
-              currentScreen === 'prepaid-wallet'
+              currentScreen === 'prepaid-wallet' ||
+              currentScreen === 'cashback-wallet'
             }
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
@@ -2261,6 +2284,21 @@ export default function App() {
                   setIsWalletTopupOpen(true);
                 }
               }}
+              onOpenCashbackStatement={() => setCurrentScreen('cashback-wallet')}
+              onOpenLogin={() => handleSetIsAuthOpen(true, false)}
+            />
+          </Suspense>
+        )}
+
+        {currentScreen === 'cashback-wallet' && (
+          <Suspense fallback={<div className="py-20 text-center text-sm text-slate-500">Loading Wallet Statement...</div>}>
+            <CashbackWalletStatement
+              user={user}
+              activeReseller={activeUserReseller}
+              walletTransactions={walletTransactions}
+              orders={orders}
+              dealerSettings={dealerSettings}
+              onOpenPrepaidStatement={() => setCurrentScreen('prepaid-wallet')}
               onOpenLogin={() => handleSetIsAuthOpen(true, false)}
             />
           </Suspense>

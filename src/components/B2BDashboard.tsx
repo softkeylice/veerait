@@ -6,7 +6,7 @@ import {
   Tag, Clock
 } from 'lucide-react';
 import { Product, Order, B2BReseller, WalletTransaction, DealerSettings } from '../types';
-import { DEFAULT_DEALER_SETTINGS, formatCashbackSummary, getMaxCashbackPercent } from '../utils/dealerSettings';
+import { DEFAULT_DEALER_SETTINGS, computeCashbackBalance, formatCashbackSummary, getMaxCashbackPercent } from '../utils/dealerSettings';
 import { BRAND_CATEGORIES } from './CategoryGrid';
 import MyOrdersView from './MyOrdersView';
 import * as XLSX from 'xlsx';
@@ -26,7 +26,7 @@ interface B2BDashboardProps {
   resellers: B2BReseller[];
   walletTransactions: WalletTransaction[];
   addNotification: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
-  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund') => void;
+  setCurrentScreen: (screen: 'store' | 'dashboard' | 'admin' | 'tracking' | 'b2b-signup' | 'b2b-dashboard' | 'prepaid-wallet' | 'cashback-wallet' | 'about' | 'contact' | 'privacy' | 'shipping' | 'terms' | 'refund') => void;
   onAddToCart: (product: Product, qty: number) => void;
   onOpenAddMoney: () => void;
   onOpenLogin: () => void;
@@ -158,10 +158,13 @@ export default function B2BDashboard({
 
   const totalCashback = useMemo(
     () =>
-      myTransactions
-        .filter(tx => tx.type === 'cashback' && tx.status === 'completed')
-        .reduce((sum, tx) => sum + tx.amount, 0),
-    [myTransactions]
+      computeCashbackBalance(walletTransactions, [
+        activeReseller?.userId,
+        anyReseller?.userId,
+        user?.id,
+        (user?.email || '').toLowerCase().trim()
+      ]),
+    [walletTransactions, activeReseller, anyReseller, user]
   );
 
   const totalSpend = useMemo(
@@ -381,15 +384,28 @@ export default function B2BDashboard({
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-2">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setCurrentScreen('cashback-wallet')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setCurrentScreen('cashback-wallet');
+                  }
+                }}
+                className="bg-white border border-slate-200 hover:border-amber-300 hover:bg-amber-50/20 rounded-2xl p-5 shadow-2xs space-y-2 cursor-pointer transition-all"
+              >
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Cashback Earned</span>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Cash Back Wallet</span>
                   <Coins className="w-4 h-4 text-amber-500" />
                 </div>
                 <p className="text-2xl font-black text-slate-900 font-mono">
                   ₹{totalCashback.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </p>
-                <p className="text-[11px] text-slate-500">{cashbackSummaryText}</p>
+                <p className="text-[11px] font-semibold text-amber-700 flex items-center gap-1">
+                  ₹{dealerSettings.cashbackRedeemPerKey ?? 50}/key usable • View Statement <ArrowRight className="w-3 h-3" />
+                </p>
               </div>
 
               <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-2">
