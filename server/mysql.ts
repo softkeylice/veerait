@@ -978,6 +978,71 @@ export async function syncProductCashbackAndDiscountsInMysql(products: any[]): P
   }
 }
 
+export async function bulkUpdateProductsSheetInMysql(updates: Array<{
+  id: string;
+  name: string;
+  brandCategory: string | null;
+  description: string;
+  price: number;
+  originalPrice: number;
+  cashbackRedeemPerKey: number;
+  stock: number;
+  specs: Record<string, string>;
+  bulkTiers?: any[];
+}>): Promise<{ updatedRows: number; missingIds: string[] }> {
+  const pool = getMysqlPool();
+  if (!pool || !Array.isArray(updates) || updates.length === 0) {
+    return { updatedRows: 0, missingIds: [] };
+  }
+  await ensureMysqlTables();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    let updatedRows = 0;
+    const missingIds: string[] = [];
+    for (const u of updates) {
+      if (!u?.id) continue;
+      const [res]: any = await conn.execute(
+        `UPDATE \`products\`
+         SET \`name\` = ?,
+             \`brand_category\` = ?,
+             \`description\` = ?,
+             \`price\` = ?,
+             \`original_price\` = ?,
+             \`cashback_redeem_per_key\` = ?,
+             \`stock\` = ?,
+             \`specs_json\` = ?,
+             \`bulk_tiers_json\` = ?
+         WHERE \`id\` = ?`,
+        [
+          u.name,
+          u.brandCategory || null,
+          u.description || "",
+          Number(u.price || 0),
+          Number(u.originalPrice || 0),
+          Math.max(0, Number(u.cashbackRedeemPerKey || 0)),
+          Math.max(0, Math.floor(Number(u.stock || 0))),
+          JSON.stringify(u.specs || {}),
+          Array.isArray(u.bulkTiers) ? JSON.stringify(u.bulkTiers) : null,
+          String(u.id)
+        ]
+      );
+      if (res?.affectedRows > 0) {
+        updatedRows += 1;
+      } else {
+        missingIds.push(String(u.id));
+      }
+    }
+    await conn.commit();
+    return { updatedRows, missingIds };
+  } catch (err) {
+    try { await conn.rollback(); } catch {}
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 export async function upsertOrder(conn: PoolConnection, o: any) {
   await conn.execute(
     `INSERT INTO \`orders\` (

@@ -46,7 +46,8 @@ import {
   countAvailableLicenseKeysInMysql,
   allocateLicenseKeysInMysql,
   upsertLicenseKeysInMysql,
-  syncProductCashbackAndDiscountsInMysql
+  syncProductCashbackAndDiscountsInMysql,
+  bulkUpdateProductsSheetInMysql
 } from "./server/mysql";
 import { handleInboundWhatsAppChatbotMessage } from "./server/whatsappChatbot";
 import {
@@ -8039,6 +8040,187 @@ app.use(async (req, res, next) => {
     } catch (err: any) {
       console.error("[SYNC PCDEALS CB] Failed:", err);
       return res.status(500).json({ error: err?.message || "Failed to sync pcdealsindia cashback & discount list." });
+    }
+  });
+
+  // Admin: Bulk update products from the B2B Category-Wise Excel Sheet tab and persist live to Hostinger MySQL
+  app.post("/api/admin/products/bulk-update-sheet", authenticateJwt, requireAdmin, csrfProtection, async (req: any, res: any) => {
+    try {
+      const rawUpdates = req.body?.updates;
+      if (!Array.isArray(rawUpdates) || rawUpdates.length === 0) {
+        return res.status(400).json({ error: "No product updates provided." });
+      }
+      if (rawUpdates.length > 500) {
+        return res.status(400).json({ error: "Maximum 500 product rows can be saved at once." });
+      }
+
+      const localDb = readStoreDb();
+      const localById = new Map<string, any>();
+      for (const p of localDb.products || []) {
+        if (p?.id) localById.set(String(p.id), p);
+      }
+
+      const mysqlDb = isMysqlConfigured() ? await readStoreDbFromMysql().catch(() => null) : null;
+      const mysqlById = new Map<string, any>();
+      if (mysqlDb) {
+        for (const p of mysqlDb.products || []) {
+          if (p?.id) mysqlById.set(String(p.id), p);
+        }
+      }
+
+      const sanitizedUpdates: Array<{
+        id: string;
+        name: string;
+        brandCategory: string | null;
+        description: string;
+        price: number;
+        originalPrice: number;
+        cashbackRedeemPerKey: number;
+        stock: number;
+        specs: Record<string, string>;
+        bulkTiers?: any[];
+      }> = [];
+
+      for (const raw of rawUpdates) {
+        const id = String(raw?.id || "").trim();
+        if (!id) continue;
+        const existing = mysqlById.get(id) || localById.get(id);
+        if (!existing) continue;
+
+        const name = String(raw?.name ?? existing.name ?? "").trim();
+        if (!name) {
+          return res.status(400).json({ error: `Product name cannot be empty (ID: ${id}).` });
+        }
+        const brandCategory = String(raw?.brandCategory ?? existing.brandCategory ?? "").trim() || null;
+        const description = String(raw?.description ?? existing.description ?? "");
+        const priceNum = Number(raw?.price);
+        const mrpNum = Number(raw?.originalPrice);
+        const cbNum = Number(raw?.cashbackRedeemPerKey);
+        const stockNum = Number(raw?.stock);
+
+        if (!Number.isFinite(priceNum) || priceNum < 0) {
+          return res.status(400).json({ error: `Invalid offer price for "${name}".` });
+        }
+        if (!Number.isFinite(mrpNum) || mrpNum < 0) {
+          return res.status(400).json({ error: `Invalid MRP price for "${name}".` });
+        }
+        if (!Number.isFinite(cbNum) || cbNum < 0 || cbNum > 100000) {
+          return res.status(400).json({ error: `Invalid Cash Back amount for "${name}".` });
+        }
+        if (!Number.isFinite(stockNum) || stockNum < 0) {
+          return res.status(400).json({ error: `Invalid stock quantity for "${name}".` });
+        }
+
+        const nextSpecs: Record<string, string> = { ...(existing.specs || {}) };
+        if (brandCategory) nextSpecs["Category"] = brandCategory;
+        if (raw?.validity !== undefined) {
+          const valStr = String(raw.validity || "").trim();
+          if (valStr) nextSpecs["Validity"] = valStr;
+          else delete nextSpecs["Validity"];
+        }
+        if (raw?.usersDevices !== undefined) {
+          const uStr = String(raw.usersDevices || "").trim();
+          if (uStr) nextSpecs["Users / Devices"] = uStr;
+          else delete nextSpecs["Users / Devices"];
+        }
+
+        const nextBulkTiers = Array.isArray(raw?.bulkTiers)
+          ? raw.bulkTiers
+              .map((t: any) => {
+                const qty = Math.floor(Number(t?.quantity));
+                const discPct = Math.round(Number(t?.discountPercentage || 0) * 100) / 100;
+                if (!Number.isFinite(qty) || qty < 1) return null;
+                const cleanTier: any = {
+                  quantity: qty,
+                  discountPercentage: Math.max(0, Math.min(99, Number.isFinite(discPct) ? discPct : 0))
+                };
+                if (t?.price !== undefined && t?.price !== null && t?.price !== "") {
+                  const tp = Math.round(Number(t.price));
+                  if (Number.isFinite(tp) && tp >= 0) cleanTier.price = tp;
+                }
+                return cleanTier;
+              })
+              .filter(Boolean)
+          : existing.bulkTiers;
+
+        sanitizedUpdates.push({
+          id,
+          name,
+          brandCategory,
+          description,
+          price: Math.round(priceNum * 100) / 100,
+          originalPrice: Math.round(mrpNum * 100) / 100,
+          cashbackRedeemPerKey: Math.round(cbNum * 100) / 100,
+          stock: Math.floor(stockNum),
+          specs: nextSpecs,
+          bulkTiers: nextBulkTiers
+        });
+      }
+
+      if (sanitizedUpdates.length === 0) {
+        return res.status(400).json({ error: "No matching products found to update." });
+      }
+
+      const updateMap = new Map(sanitizedUpdates.map((u) => [u.id, u]));
+      const nextLocalProducts = (localDb.products || []).map((p: any) => {
+        const u = updateMap.get(String(p.id));
+        if (!u) return p;
+        return {
+          ...p,
+          name: u.name,
+          brandCategory: u.brandCategory || undefined,
+          description: u.description,
+          price: u.price,
+          originalPrice: u.originalPrice,
+          cashbackRedeemPerKey: u.cashbackRedeemPerKey,
+          stock: u.stock,
+          specs: u.specs,
+          bulkTiers: u.bulkTiers
+        };
+      });
+      writeStoreDb({ ...localDb, products: nextLocalProducts });
+
+      let savedToMysql = false;
+      let mysqlUpdatedRows = 0;
+      let responseProducts = nextLocalProducts;
+      if (isMysqlConfigured()) {
+        const sqlRes = await bulkUpdateProductsSheetInMysql(sanitizedUpdates);
+        mysqlUpdatedRows = sqlRes.updatedRows;
+        savedToMysql = true;
+        const refreshed = await loadUnifiedStoreDb();
+        responseProducts = refreshed.db.products;
+      } else {
+        const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
+        responseProducts = applyPcdealsCashbackAndDiscounts(
+          nextLocalProducts,
+          CATALOG_PRODUCTS,
+          fallbackCb,
+          { forceCashback: false, fillMissingDiscounts: false }
+        ).products;
+      }
+
+      // Refresh static Excel snapshot on disk if writable
+      try {
+        const settings = await loadDealerSettingsUnified();
+        const buf = await buildCashbackExcelBuffer(responseProducts, settings);
+        const dlDir = path.join(process.cwd(), "public", "downloads");
+        if (!fs.existsSync(dlDir)) fs.mkdirSync(dlDir, { recursive: true });
+        fs.writeFileSync(path.join(dlDir, "veerait_software_cashback_list.xlsx"), buf);
+      } catch (xlErr) {
+        console.warn("[BULK SHEET SAVE] Static Excel refresh warning:", xlErr);
+      }
+
+      return res.json({
+        ok: true,
+        updatedCount: sanitizedUpdates.length,
+        mysqlUpdatedRows,
+        savedToMysql,
+        storageMode: savedToMysql ? "hostinger_mysql" : "server_db",
+        products: responseProducts
+      });
+    } catch (err: any) {
+      console.error("[BULK SHEET SAVE] Failed:", err);
+      return res.status(500).json({ error: err?.message || "Failed to save product sheet changes." });
     }
   });
 
