@@ -12,7 +12,8 @@ import {
   DEFAULT_DEALER_SETTINGS,
   computeCashbackBalance,
   getProductCashbackPerKey,
-  computeCartStrictCashbackRedemption
+  computeCartStrictCashbackRedemption,
+  computePrepaidDiscountEligibility
 } from '../utils/dealerSettings';
 import CategoryGrid from './CategoryGrid';
 import SoftwarePromoCarousel from './SoftwarePromoCarousel';
@@ -623,9 +624,14 @@ export default function CustomerWebsite({
     }
 
     // Extra Prepaid / Cash Order Discount (Admin-configurable, matching pcdealsindia.com model)
-    const itemsPrepaidDiscount = prepaidDiscountRate > 0
-      ? Math.max(0, Math.round((itemsSubtotal - itemsDiscount) * (prepaidDiscountRate / 100) * 100) / 100)
-      : 0;
+    // Strictly check if Prepaid Balance (Add Money) has at least the discount amount before applying!
+    const prepaidDiscountCheck = computePrepaidDiscountEligibility({
+      baseAmount: Math.max(0, itemsSubtotal - itemsDiscount),
+      prepaidDiscountPct: prepaidDiscountRate,
+      availablePrepaidBalance: availableWallet,
+      usePrepaidBalance: useWalletBalance
+    });
+    const itemsPrepaidDiscount = prepaidDiscountCheck.appliedAmount;
     if (itemsPrepaidDiscount > 0) {
       itemsDiscount += itemsPrepaidDiscount;
     }
@@ -662,6 +668,9 @@ export default function CustomerWebsite({
       couponDiscountAmount: itemsCouponDiscount,
       referralDiscountAmount: itemsReferralDiscount,
       prepaidDiscountAmount: itemsPrepaidDiscount,
+      prepaidDiscountEligible: prepaidDiscountCheck.eligible,
+      prepaidDiscountCandidate: prepaidDiscountCheck.candidateAmount,
+      prepaidDiscountReason: prepaidDiscountCheck.reason,
       discount: itemsDiscount,
       total: itemsTotal,
       softwareKeys: itemsSoftwareKeys,
@@ -684,6 +693,9 @@ export default function CustomerWebsite({
   const instantBulkDiscount = cartPricing.instantBulkDiscount;
   const referralDiscountAmount = cartPricing.referralDiscountAmount;
   const prepaidDiscountAmount = cartPricing.prepaidDiscountAmount;
+  const prepaidDiscountEligible = cartPricing.prepaidDiscountEligible;
+  const prepaidDiscountCandidate = cartPricing.prepaidDiscountCandidate;
+  const prepaidDiscountReason = cartPricing.prepaidDiscountReason;
   const discount = cartPricing.discount;
   const total = cartPricing.total;
   const cartSoftwareKeys = cartPricing.softwareKeys;
@@ -1465,6 +1477,12 @@ export default function CustomerWebsite({
           walletAmountUsed: activeWalletDeduction > 0 ? activeWalletDeduction : undefined,
           cashbackAmountUsed: activeCashbackDeduction > 0 ? activeCashbackDeduction : undefined,
           cashbackEarned: activeDealerCashbackToEarn > 0 ? activeDealerCashbackToEarn : undefined,
+          prepaidDiscountClaimed: activePricing.prepaidDiscountAmount > 0 ? activePricing.prepaidDiscountAmount : undefined,
+          prepaidDiscountBase: Math.max(
+            0,
+            activePricing.subtotal -
+              (activePricing.instantBulkDiscount + activePricing.couponDiscountAmount + activePricing.referralDiscountAmount)
+          ),
           subtotal: activeSubtotal,
           total: activeNetPayable,
           b2bReferralCode: isReferralApplied && appliedReferral
@@ -6853,11 +6871,22 @@ export default function CustomerWebsite({
                       </div>
                     )}
 
-                    {prepaidDiscountAmount > 0 && (
+                    {prepaidDiscountAmount > 0 ? (
                       <div className="flex justify-between text-blue-700 font-bold text-xs">
                         <span>Prepaid Order Discount ({prepaidDiscountRate}%)</span>
                         <span>-₹{prepaidDiscountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
+                    ) : (
+                      prepaidDiscountRate > 0 && prepaidDiscountCandidate > 0 && (
+                        <div className="flex justify-between items-center gap-2 text-[10.5px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded-lg px-2 py-1 font-semibold">
+                          <span>Prepaid Discount ({prepaidDiscountRate}% = ₹{prepaidDiscountCandidate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span>
+                          <span className="shrink-0 font-bold">
+                            {prepaidDiscountReason === 'unchecked'
+                              ? 'Enable Prepaid Balance'
+                              : `Need ≥ ₹${prepaidDiscountCandidate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} bal`}
+                          </span>
+                        </div>
+                      )
                     )}
 
                     {useCashbackBalance && cashbackDeduction > 0 && (
@@ -7151,11 +7180,22 @@ export default function CustomerWebsite({
                   )}
 
                   {/* Cash / Prepaid Discount Rate Badge */}
-                  {prepaidDiscountRate > 0 && (
-                    <div className="flex items-center justify-between gap-2 bg-blue-50/90 border border-blue-200 rounded-xl px-2.5 py-1.5 text-[11px] text-blue-900 font-bold">
-                      <span>Cash / Prepaid Order Discount ({prepaidDiscountRate}%)</span>
-                      <span className="font-mono text-blue-700 whitespace-nowrap">-₹{fmt(bp.prepaidDiscountAmount)}</span>
-                    </div>
+                  {prepaidDiscountRate > 0 && bp.prepaidDiscountCandidate > 0 && (
+                    bp.prepaidDiscountEligible ? (
+                      <div className="flex items-center justify-between gap-2 bg-blue-50/90 border border-blue-200 rounded-xl px-2.5 py-1.5 text-[11px] text-blue-900 font-bold">
+                        <span>Cash / Prepaid Order Discount ({prepaidDiscountRate}%)</span>
+                        <span className="font-mono text-blue-700 whitespace-nowrap">-₹{fmt(bp.prepaidDiscountAmount)}</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 bg-amber-50/90 border border-amber-200 rounded-xl px-2.5 py-1.5 text-[10.5px] text-amber-900 font-semibold">
+                        <span>Prepaid Discount ({prepaidDiscountRate}% = ₹{fmt(bp.prepaidDiscountCandidate)})</span>
+                        <span className="font-bold text-amber-800 whitespace-nowrap">
+                          {bp.prepaidDiscountReason === 'unchecked'
+                            ? 'Tick Prepaid Wallet'
+                            : `Min ₹${fmt(bp.prepaidDiscountCandidate)} bal req.`}
+                        </span>
+                      </div>
+                    )
                   )}
                 </div>
 

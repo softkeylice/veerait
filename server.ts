@@ -58,7 +58,8 @@ import {
   countSoftwareKeysInItems,
   computeCartStrictCashbackRedemption,
   getProductCashbackPerKey,
-  applyPcdealsCashbackAndDiscounts
+  applyPcdealsCashbackAndDiscounts,
+  computePrepaidDiscountEligibility
 } from "./src/utils/dealerSettings";
 import { CATALOG_CATEGORIES, CATALOG_PRODUCTS } from "./src/data/pcdealsCatalog";
 
@@ -4082,6 +4083,39 @@ app.use(async (req, res, next) => {
       });
       const cappedCbAmt = strictOrderCb.amount;
 
+      // Authoritative Prepaid Balance check for 2% Prepaid Order Discount & wallet deduction
+      const emailKey = String(customerEmail || req.user?.email || "").toLowerCase().trim();
+      const uidKey = String(req.user?.id || req.user?.userId || "").trim();
+      const storeForWallet = await loadUnifiedStoreDb();
+      const matchedReseller = storeForWallet.db.resellers.find(
+        (r: any) =>
+          (emailKey && String(r.email || "").toLowerCase().trim() === emailKey) ||
+          (uidKey && String(r.userId || "").trim() === uidKey)
+      );
+      const authoritativePrepaidBalance = Math.max(0, Math.round(Number(matchedReseller?.walletBalance || 0) * 100) / 100);
+      const requestedWalletAmt = Math.max(0, Math.round(Number(walletAmountUsed || 0) * 100) / 100);
+      const cappedWalletAmt = Math.min(requestedWalletAmt, authoritativePrepaidBalance);
+      const prepaidRatePct = dealerSettingsForOrder.prepaidDiscountEnabled
+        ? Number(dealerSettingsForOrder.prepaidDiscountPct || 0)
+        : 0;
+      const prepaidClaimedAmt = Number(req.body?.prepaidDiscountClaimed || 0);
+      if (prepaidClaimedAmt > 0) {
+        const rawBase = Number(req.body?.prepaidDiscountBase);
+        const maxSubtotal = Math.max(0, Number(subtotal || total || amount || 0));
+        const checkBase = Number.isFinite(rawBase) && rawBase > 0 ? Math.min(rawBase, maxSubtotal || rawBase) : maxSubtotal;
+        const prepaidCheck = computePrepaidDiscountEligibility({
+          baseAmount: checkBase,
+          prepaidDiscountPct: prepaidRatePct,
+          availablePrepaidBalance: authoritativePrepaidBalance,
+          usePrepaidBalance: requestedWalletAmt > 0 || authoritativePrepaidBalance > 0
+        });
+        if (!prepaidCheck.eligible) {
+          return res.status(400).json({
+            error: `Prepaid Order Discount (${prepaidRatePct}%) apply karne ke liye aapke Prepaid Balance me kam se kam ₹${prepaidCheck.requiredBalance.toFixed(2)} hona zaroori hai (Available: ₹${authoritativePrepaidBalance.toFixed(2)}).`
+          });
+        }
+      }
+
       const payments = await syncPaymentsFromSupabase();
       const newPayment: PaymentRecord = {
         orderId: isPlaceholder ? simOrderId : "",
@@ -4101,7 +4135,7 @@ app.use(async (req, res, next) => {
         discount: discount || 0,
         subtotal: subtotal || total || amount,
         b2bReferralCode: b2bReferralCode || undefined,
-        walletAmountUsed: Number(walletAmountUsed || 0) > 0 ? Math.round(Number(walletAmountUsed) * 100) / 100 : undefined,
+        walletAmountUsed: cappedWalletAmt > 0 ? cappedWalletAmt : undefined,
         cashbackAmountUsed: cappedCbAmt > 0 ? cappedCbAmt : undefined,
         cashbackEarned: Number(cashbackEarned || 0) > 0 ? Math.round(Number(cashbackEarned) * 100) / 100 : undefined,
         createdAt: new Date().toISOString(),

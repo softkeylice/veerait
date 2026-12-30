@@ -734,3 +734,88 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
 
   return { products: nextProducts, updatedCount, totalSoftware, rateSummary };
 }
+
+/**
+ * Check whether the Prepaid Order Discount (e.g. 2%) can be applied at checkout.
+ * Rule: User's Add Money / Prepaid Wallet balance must be >= the calculated 2% discount amount
+ * (and Prepaid Balance usage must be enabled). Otherwise, discount is NOT applied (₹0).
+ */
+export function computePrepaidDiscountEligibility(params: {
+  baseAmount: number;
+  prepaidDiscountPct: number;
+  availablePrepaidBalance: number;
+  usePrepaidBalance: boolean;
+}): {
+  ratePct: number;
+  candidateAmount: number;
+  requiredBalance: number;
+  availableBalance: number;
+  eligible: boolean;
+  reason: 'disabled' | 'unchecked' | 'insufficient_balance' | 'eligible';
+  appliedAmount: number;
+} {
+  const baseAmount = Math.max(0, Number(params.baseAmount || 0));
+  const ratePct = Math.max(0, Number(params.prepaidDiscountPct || 0));
+  const availableBalance = Math.max(0, Math.round(Number(params.availablePrepaidBalance || 0) * 100) / 100);
+
+  if (ratePct <= 0 || baseAmount <= 0) {
+    return {
+      ratePct,
+      candidateAmount: 0,
+      requiredBalance: 0,
+      availableBalance,
+      eligible: false,
+      reason: 'disabled',
+      appliedAmount: 0
+    };
+  }
+
+  const candidateAmount = Math.max(0, Math.round(baseAmount * (ratePct / 100) * 100) / 100);
+  if (candidateAmount <= 0) {
+    return {
+      ratePct,
+      candidateAmount: 0,
+      requiredBalance: 0,
+      availableBalance,
+      eligible: false,
+      reason: 'disabled',
+      appliedAmount: 0
+    };
+  }
+
+  if (!params.usePrepaidBalance) {
+    return {
+      ratePct,
+      candidateAmount,
+      requiredBalance: candidateAmount,
+      availableBalance,
+      eligible: false,
+      reason: 'unchecked',
+      appliedAmount: 0
+    };
+  }
+
+  const EPS = 1e-6;
+  if (availableBalance + EPS < candidateAmount) {
+    return {
+      ratePct,
+      candidateAmount,
+      requiredBalance: candidateAmount,
+      availableBalance,
+      eligible: false,
+      reason: 'insufficient_balance',
+      appliedAmount: 0
+    };
+  }
+
+  return {
+    ratePct,
+    candidateAmount,
+    requiredBalance: candidateAmount,
+    availableBalance,
+    eligible: true,
+    reason: 'eligible',
+    appliedAmount: candidateAmount
+  };
+}
+
