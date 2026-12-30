@@ -9,7 +9,8 @@ import { Product, Order, Coupon, PromoBanner, LicenseKey, CategoryType, LicenseH
 import {
   DEFAULT_DEALER_SETTINGS,
   sanitizeDealerSettings,
-  formatCashbackSummary
+  formatCashbackSummary,
+  getProductCashbackPerKey
 } from '../utils/dealerSettings';
 import {
   downloadSampleLicenseKeysExcel,
@@ -183,6 +184,7 @@ export default function AdminPanel({
   const [formBrandCategory, setFormBrandCategory] = useState<string>('Antivirus & Internet Security');
   const [formPrice, setFormPrice] = useState<number>(0);
   const [formOriginalPrice, setFormOriginalPrice] = useState<number>(0);
+  const [formCashbackPerKey, setFormCashbackPerKey] = useState<number>(50);
   const [formDesc, setFormDesc] = useState('');
   const [formLongDesc, setFormLongDesc] = useState('');
   const [formImage, setFormImage] = useState('');
@@ -1973,6 +1975,7 @@ export default function AdminPanel({
     setFormBrandCategory('Antivirus & Internet Security');
     setFormPrice(0);
     setFormOriginalPrice(0);
+    setFormCashbackPerKey(Number(dealerSettings?.cashbackRedeemPerKey ?? 50));
     setFormDesc('');
     setFormLongDesc('');
     setFormImage('/assets/software-logos/windows-11-pro-lifetime.svg');
@@ -2001,6 +2004,7 @@ export default function AdminPanel({
     setFormBrandCategory(prod.brandCategory || prod.specs?.brandCategory || 'Antivirus & Internet Security');
     setFormPrice(prod.price);
     setFormOriginalPrice(prod.originalPrice || 0);
+    setFormCashbackPerKey(getProductCashbackPerKey(prod, Number(dealerSettings?.cashbackRedeemPerKey ?? 50)));
     setFormDesc(prod.description);
     setFormLongDesc(prod.longDescription || prod.description);
     setFormImage(prod.image);
@@ -2119,6 +2123,7 @@ export default function AdminPanel({
       brandCategory: formBrandCategory,
       price: formPrice,
       originalPrice: cleanOriginalPrice,
+      cashbackRedeemPerKey: Math.max(0, Math.round((Number(formCashbackPerKey) || 0) * 100) / 100),
       image: formImage || '/assets/software-logos/windows-11-pro-lifetime.svg',
       images: finalImages,
       rating: editingProduct ? editingProduct.rating : 5.0,
@@ -4221,6 +4226,24 @@ export default function AdminPanel({
                               className="w-full px-3 py-2 bg-white border border-slate-250 rounded-xl text-xs text-slate-800 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 font-mono"
                             />
                           </div>
+                        </div>
+
+                        <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <label className="block text-xs font-bold text-amber-950">Cash Back Wallet Use / Key (₹)</label>
+                            <p className="text-[10.5px] text-amber-800">
+                              Is software key par buyer apna Cash Back wallet se exact itne ₹ per key use kar sakta hai (pcdealsindia.com model).
+                            </p>
+                          </div>
+                          <input
+                            type="number"
+                            step="1"
+                            min="0"
+                            max="10000"
+                            value={formCashbackPerKey}
+                            onChange={(e) => setFormCashbackPerKey(Math.max(0, parseFloat(e.target.value) || 0))}
+                            className="w-28 px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs font-bold text-amber-950 outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-500 font-mono shrink-0"
+                          />
                         </div>
 
                         <div className="grid grid-cols-2 gap-4 items-center">

@@ -261,3 +261,372 @@ export function computeStrictCashbackRedemption(params: {
   };
 }
 
+/**
+ * Product-wise Cash Back Wallet redemption amounts verified from pcdealsindia.com listings.
+ * Exact product ID overrides (or normalized name fallback for MySQL UUID records).
+ * Admin-configured `product.cashbackRedeemPerKey` always takes top priority.
+ */
+export const PCDEALS_PRODUCT_CASHBACK_MAP: Record<string, number> = {
+  // Super Saver Combos
+  'vc-super-saver-combo-win10-pro-key-office-prof-plus-2019': 300,
+  'vc-super-saver-combo-windows-11-pro-office-prof-plus-2019': 300,
+  'vc-super-saver-combo-win-10-pro-key-office-prof-plus-21-online-activation': 150,
+  'vc-super-saver-combo-window-11-pro-office-prof-plus-21-online-activation': 150,
+  'vc-super-saver-combo-win10-pro-key-office-prof-plus-21-phone-activation': 150,
+  'vc-super-saver-combo-windows-11-pro-office-prof-plus-21-phone-activation': 150,
+  'vc-super-saver-combo-quick-heal-pro-windows-10-pro-key': 50,
+  'vc-super-saver-combo-quick-heal-total-sec-win10-pro-key': 50,
+  'vc-super-saver-combo-k7-total-security-windows-10-pro': 50,
+  'vc-super-saver-combo-np-total-security-win10-pro-key': 50,
+
+  // Windows Standalone
+  'vc-windows-windows-10-pro-lifetime-validity': 50,
+  'vc-windows-windows-11-pro-lifetime-validity': 50,
+
+  // Windows Server
+  'vc-windows-server-windows-server-2025-data-center-lifetime': 400,
+  'vc-windows-server-windows-server-2022-data-center-lifetime-validity': 400,
+  'vc-windows-server-windows-server-2019-data-center-lifetime-key': 400,
+  'vc-windows-server-windows-server-2016-data-center-lifetime-key': 300,
+  'vc-windows-server-windows-server-2012-r2-data-center-lifetime': 300,
+  'vc-windows-server-50-users-cal-license': 300,
+
+  // MS Visio & Visual Studio
+  'vc-ms-visio-visio-professional-2019-lifetime-validity': 150,
+  'vc-ms-visio-visio-professional-2021-lifetime-validity': 200,
+  'vc-ms-visual-studio-visual-studio-2019-professional-lifetime-validity': 300,
+  'vc-ms-visual-studio-visual-studio-2022-professional-lifetime-validity': 300,
+
+  // Quick Heal Pro
+  'vc-quick-heal-quick-heal-pro-1-user-1-year': 20,
+  'vc-quick-heal-quick-heal-pro-2-users-1-year': 30,
+  'vc-quick-heal-quick-heal-pro-3-users-1-year': 30,
+  'vc-quick-heal-quick-heal-pro-5-users-1-year': 100,
+  'vc-quick-heal-quick-heal-pro-10-users-1-year': 50,
+  'vc-quick-heal-quick-heal-pro-1-user-3-years': 30,
+  'vc-quick-heal-quick-heal-pro-2-users-3-years': 50,
+  'vc-quick-heal-quick-heal-pro-10-users-3-years': 100,
+  'vc-quick-heal-quick-heal-pro-upgrade-renewal-1-pc-1-year': 20,
+  'vc-quick-heal-quick-heal-pro-upgrade-renewal-1-pc-3-years': 30,
+  'vc-quick-heal-quick-heal-pro-upgrade-renewal-10-pcs-1-year-single-key': 50,
+  'vc-quick-heal-quick-heal-mobile-security-1-user-1-year': 15,
+
+  // Quick Heal Total Security
+  'vc-quick-heal-quick-heal-total-security-1-user-1-year': 40,
+  'vc-quick-heal-quick-heal-total-security-2-users-1-year': 50,
+  'vc-quick-heal-quick-heal-total-security-3-users-1-year': 100,
+  'vc-quick-heal-quick-heal-total-security-5-users-1-year': 100,
+  'vc-quick-heal-quick-heal-total-security-10-users-1-year': 100,
+  'vc-quick-heal-quick-heal-total-security-1-user-3-years': 50,
+  'vc-quick-heal-quick-heal-total-security-2-users-3-years': 80,
+  'vc-quick-heal-quick-heal-total-security-3-users-3-years': 100,
+  'vc-quick-heal-quick-heal-total-security-5-users-3-years': 200,
+  'vc-quick-heal-quick-heal-total-security-10-users-3-years': 200,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-1-pc-1-year': 40,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-1-pc-3-years': 50,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-2-pcs-1-year-single-key': 50,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-2-pcs-3-years-single-ke': 80,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-5-pcs-1-year-single-key': 100,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-5-pcs-3-years-single-ke': 150,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-10-pcs-1-year-single-ke': 100,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-10-pcs-3-years-single-k': 150,
+
+  // Quick Heal Internet Security
+  'vc-quick-heal-quick-heal-internet-security-1-user-1-year': 25,
+  'vc-quick-heal-quick-heal-internet-security-2-users-1-year': 40,
+  'vc-quick-heal-quick-heal-internet-security-3-users-1-year': 50,
+  'vc-quick-heal-quick-heal-internet-security-5-users-1-year': 75,
+  'vc-quick-heal-quick-heal-internet-security-10-users-1-year': 100,
+  'vc-quick-heal-quick-heal-internet-security-1-user-3-years': 40,
+  'vc-quick-heal-quick-heal-internet-security-2-users-3-years': 50,
+  'vc-quick-heal-quick-heal-internet-security-3-users-3-years': 100,
+  'vc-quick-heal-quick-heal-internet-security-5-users-3-years': 100,
+  'vc-quick-heal-quick-heal-internet-security-10-users-3-years': 100,
+  'vc-quick-heal-quick-heal-internet-upgrade-renewal-1-pc-1-year': 25,
+  'vc-quick-heal-quick-heal-internet-upgrade-renewal-1-pc-3-years': 40,
+
+  // Quick Heal Server & Anti Fraud
+  'vc-quick-heal-quick-heal-server-edition-1-user-1-year': 50,
+  'vc-quick-heal-quick-heal-server-edition-1-user-3-years': 100,
+  'vc-quick-heal-quick-heal-server-upgrade-renewal-1-pc-1-year': 40,
+  'vc-quick-heal-quick-heal-server-upgrade-renewal-1-pc-3-years': 100,
+  'vc-anti-fraud-quick-heal-anti-fraud-mobile-1-device-1-year': 10,
+
+  // Net Protector (NPAV)
+  'vc-net-protector-net-protector-z-security-1-user-1-year': 50,
+  'vc-net-protector-np-pro-1-user-1-year': 10,
+  'vc-net-protector-np-total-security-1-user-1-year': 20,
+  'vc-net-protector-np-total-security-1-user-3-years': 40,
+
+  // K7 Keys
+  'vc-k7-keys-k7-premium-1-user-1-year': 15,
+  'vc-k7-keys-k7-internet-security-1-user-1-year': 20,
+  'vc-k7-keys-k7-total-security-1-user-1-year': 20,
+  'vc-k7-keys-k7-total-security-1-user-3-years': 40,
+  'vc-k7-keys-k7-total-security-3-users-3-years': 50,
+  'vc-k7-keys-k7-total-security-10-users-3-years': 100,
+
+  // Guardian
+  'vc-guardian-guardian-net-secure-1-user-1-year': 10,
+  'vc-guardian-guardian-internet-security-1-user-1-year': 10,
+  'vc-guardian-guardian-total-security-1-user-1-year': 15,
+
+  // Kaspersky
+  'vc-kaspersky-kaspersky-antivirus-1-user-1-year': 10,
+  'vc-kaspersky-kaspersky-standard-1-device-1-year': 10,
+  'vc-kaspersky-kaspersky-internet-security-1-user-1-year': 15,
+  'vc-kaspersky-kaspersky-plus-1-device-1-year': 10,
+  'vc-kaspersky-kaspersky-total-security-1-user-1-year': 20,
+  'vc-kaspersky-kaspersky-premium-1-device-1-year': 25,
+  'vc-kaspersky-kaspersky-internet-security-1-user-3-years': 40,
+  'vc-kaspersky-kaspersky-plus-1-user-3-years': 40,
+  'vc-kaspersky-kaspersky-total-security-1-user-3-years': 40,
+  'vc-kaspersky-kaspersky-premium-1-device-3-years': 40,
+
+  // ESET
+  'vc-eset-eset-nod32-1-user-1-year': 15,
+  'vc-eset-eset-internet-security-1-user-1-year': 25,
+
+  // McAfee
+  'vc-mcafee-mcafee-internet-security-1-user-1-year': 20,
+  'vc-mcafee-mcafee-total-protection-1-user-1-year': 25
+};
+
+/** Resolve exact Cash Back wallet amount redeemable per single key for a given product. */
+export function getProductCashbackPerKey(product: any, fallbackRate: number = 50): number {
+  if (!product) return 0;
+  const cat = String(product.category || 'software').toLowerCase();
+  if (cat === 'hardware') return 0;
+
+  // 1. Explicit Admin-saved per-product override takes top priority
+  if (product.cashbackRedeemPerKey !== undefined && product.cashbackRedeemPerKey !== null && product.cashbackRedeemPerKey !== '') {
+    const explicit = Number(product.cashbackRedeemPerKey);
+    if (Number.isFinite(explicit) && explicit >= 0) {
+      return Math.round(explicit * 100) / 100;
+    }
+  }
+
+  // 2. Exact catalog product ID match
+  const pid = String(product.id || '').trim();
+  if (pid && PCDEALS_PRODUCT_CASHBACK_MAP[pid] !== undefined) {
+    return PCDEALS_PRODUCT_CASHBACK_MAP[pid];
+  }
+
+  // 3. Name-based match against verified pcdealsindia.com tiers (handles MySQL UUID products)
+  const name = String(product.name || '').toLowerCase();
+  if (!name) return Math.max(0, Number(fallbackRate || 0));
+
+  const is3Yr = /3\s*y(ea)?rs?/.test(name);
+  const is10U = /\b10\s*(users?|pcs?|devices?)\b/.test(name);
+  const is5U = /\b5\s*(users?|pcs?|devices?)\b/.test(name);
+  const is3U = /\b3\s*(users?|pcs?|devices?)\b/.test(name);
+  const is2U = /\b2\s*(users?|pcs?|devices?)\b/.test(name);
+  const isRenewal = /upgrade|renewal/.test(name);
+
+  // Combos
+  if ((name.includes('win') || name.includes('window')) && name.includes('office')) {
+    if (name.includes('2019')) return 300;
+    if (name.includes('2021') || name.includes('21')) return 150;
+    return 150;
+  }
+  if ((name.includes('win') || name.includes('window')) && (name.includes('quick heal') || name.includes('k7') || name.includes('np '))) {
+    return 50;
+  }
+
+  // Microsoft Server / Dev / Productivity
+  if (name.includes('windows server')) {
+    if (name.includes('data center') || name.includes('datacenter')) {
+      return (name.includes('2016') || name.includes('2012')) ? 300 : 400;
+    }
+    if (name.includes('cal')) return 300;
+    return 300;
+  }
+  if (name.includes('project')) return 300;
+  if (name.includes('visual studio')) return 300;
+  if (name.includes('visio')) return name.includes('2021') ? 200 : 150;
+  if (name.includes('office')) {
+    if (name.includes('2024') || name.includes('home & business')) return 200;
+    if (name.includes('2019')) return 150;
+    if (name.includes('2021') || name.includes('365')) return 100;
+    return 100;
+  }
+  if (name.includes('windows 10') || name.includes('windows 11') || name.includes('win 10') || name.includes('win 11')) {
+    return 50;
+  }
+
+  // Quick Heal
+  if (name.includes('quick heal')) {
+    if (name.includes('anti fraud')) return 10;
+    if (name.includes('mobile')) return 15;
+    if (name.includes('server')) return is3Yr ? 100 : (isRenewal ? 40 : 50);
+    if (name.includes('total')) {
+      if (is10U) return is3Yr ? (isRenewal ? 150 : 200) : 100;
+      if (is5U) return is3Yr ? (isRenewal ? 150 : 200) : 100;
+      if (is3U) return 100;
+      if (is2U) return is3Yr ? 80 : 50;
+      return is3Yr ? 50 : 40;
+    }
+    if (name.includes('internet')) {
+      if (is10U) return 100;
+      if (is5U) return is3Yr ? 100 : 75;
+      if (is3U) return is3Yr ? 100 : 50;
+      if (is2U) return is3Yr ? 50 : 40;
+      return is3Yr ? 40 : 25;
+    }
+    if (name.includes('pro')) {
+      if (is10U) return is3Yr ? 100 : 50;
+      if (is5U) return 100;
+      if (is3U) return 30;
+      if (is2U) return is3Yr ? 50 : 30;
+      return is3Yr ? 30 : 20;
+    }
+  }
+
+  // Net Protector
+  if (name.includes('net protector') || name.includes('npav') || /\bnp\s+(pro|total|z)/.test(name)) {
+    if (name.includes('z-security') || name.includes('z security')) return 50;
+    if (name.includes('total')) return is3Yr ? 40 : 20;
+    if (name.includes('pro')) return 10;
+  }
+
+  // K7
+  if (name.includes('k7')) {
+    if (name.includes('total')) {
+      if (is10U) return 100;
+      if (is3U && is3Yr) return 50;
+      return is3Yr ? 40 : 20;
+    }
+    if (name.includes('internet')) return 20;
+    if (name.includes('premium')) return 15;
+  }
+
+  // Guardian
+  if (name.includes('guardian')) {
+    if (name.includes('total')) return 15;
+    return 10;
+  }
+
+  // Kaspersky
+  if (name.includes('kaspersky')) {
+    if (is3Yr) return 40;
+    if (name.includes('premium')) return 25;
+    if (name.includes('total')) return 20;
+    if (name.includes('internet')) return 15;
+    return 10;
+  }
+
+  // ESET
+  if (name.includes('eset')) {
+    if (name.includes('internet')) return 25;
+    return 15;
+  }
+
+  // McAfee
+  if (name.includes('mcafee')) {
+    if (name.includes('total')) return 25;
+    return 20;
+  }
+
+  // Fallback for sample/custom software keys
+  return Math.max(0, Number(fallbackRate || 0));
+}
+
+export interface CashbackItemAllocation {
+  productId: string;
+  productName: string;
+  quantity: number;
+  perKeyRate: number;
+  usableKeys: number;
+  usedAmount: number;
+  maxAmount: number;
+}
+
+/**
+ * Product-wise strict exact-key Cash Back redemption calculator.
+ * Each software key can ONLY redeem its exact per-product Cash Back rate (no partial/odd amounts).
+ * Allocates highest-rate keys first so the dealer gets maximum valid whole-key savings.
+ */
+export function computeCartStrictCashbackRedemption(params: {
+  items: any[];
+  availableCashback: number;
+  orderTotal: number;
+  defaultPerKeyRate?: number;
+}): {
+  itemsBreakdown: CashbackItemAllocation[];
+  totalKeys: number;
+  maxByItems: number;
+  usableKeys: number;
+  amount: number;
+  remainingAfter: number;
+  uniformRate: number | null;
+} {
+  const defaultRate = Math.max(0, Number(params.defaultPerKeyRate ?? 50));
+  const availableCashback = Math.max(0, Math.round(Number(params.availableCashback || 0) * 100) / 100);
+  const orderTotal = Math.max(0, Math.round(Number(params.orderTotal || 0) * 100) / 100);
+  const rawItems = Array.isArray(params.items) ? params.items : [];
+
+  const entries: CashbackItemAllocation[] = [];
+  let totalKeys = 0;
+  let maxByItems = 0;
+  const distinctRates = new Set<number>();
+
+  for (const it of rawItems) {
+    const prod = it?.product || {};
+    if (String(prod.category || 'software').toLowerCase() === 'hardware') continue;
+    const qty = Math.max(0, Math.floor(Number(it?.quantity || 0)));
+    if (qty <= 0) continue;
+    const rate = getProductCashbackPerKey(prod, defaultRate);
+    if (rate <= 0) continue;
+    totalKeys += qty;
+    const maxAmount = Math.round(qty * rate * 100) / 100;
+    maxByItems = Math.round((maxByItems + maxAmount) * 100) / 100;
+    distinctRates.add(rate);
+    entries.push({
+      productId: String(prod.id || ''),
+      productName: String(prod.name || 'Software'),
+      quantity: qty,
+      perKeyRate: rate,
+      usableKeys: 0,
+      usedAmount: 0,
+      maxAmount
+    });
+  }
+
+  // Allocate exact whole keys greedily (highest rate first for optimal fit)
+  let remainingBudget = Math.min(availableCashback, orderTotal);
+  const EPS = 1e-6;
+  const orderedIndices = entries
+    .map((entry, idx) => ({ idx, rate: entry.perKeyRate }))
+    .sort((a, b) => b.rate - a.rate);
+
+  let usableKeys = 0;
+  let totalUsed = 0;
+  for (const { idx, rate } of orderedIndices) {
+    const entry = entries[idx];
+    const affordable = Math.floor((remainingBudget + EPS) / rate);
+    const take = Math.max(0, Math.min(entry.quantity, affordable));
+    if (take > 0) {
+      const usedAmt = Math.round(take * rate * 100) / 100;
+      entry.usableKeys = take;
+      entry.usedAmount = usedAmt;
+      usableKeys += take;
+      totalUsed = Math.round((totalUsed + usedAmt) * 100) / 100;
+      remainingBudget = Math.max(0, Math.round((remainingBudget - usedAmt) * 100) / 100);
+    }
+  }
+
+  const remainingAfter = Math.max(0, Math.round((availableCashback - totalUsed) * 100) / 100);
+  const uniformRate = distinctRates.size === 1 ? Array.from(distinctRates)[0] : null;
+
+  return {
+    itemsBreakdown: entries,
+    totalKeys,
+    maxByItems,
+    usableKeys,
+    amount: totalUsed,
+    remainingAfter,
+    uniformRate
+  };
+}
+
+

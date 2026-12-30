@@ -34,6 +34,8 @@ export interface Product {
   bulkTiers?: { quantity: number; discountPercentage: number; price?: number }[];
   brandCategory?: string;
   b2bOnly?: boolean;
+  /** Exact Cash Back Wallet amount usable per single software key (matches pcdealsindia.com product-wise model). */
+  cashbackRedeemPerKey?: number;
 }
 
 export interface LicenseKey {

@@ -11,8 +11,8 @@ import { Product, Coupon, PromoBanner, Order, LicenseKey, B2BReseller, WalletTra
 import {
   DEFAULT_DEALER_SETTINGS,
   computeCashbackBalance,
-  countSoftwareKeysInItems,
-  computeStrictCashbackRedemption
+  getProductCashbackPerKey,
+  computeCartStrictCashbackRedemption
 } from '../utils/dealerSettings';
 import CategoryGrid from './CategoryGrid';
 import SoftwarePromoCarousel from './SoftwarePromoCarousel';
@@ -633,17 +633,19 @@ export default function CustomerWebsite({
     if (itemsSubtotal - itemsDiscount < 0) itemsDiscount = itemsSubtotal;
     const itemsTotal = Math.max(0, Math.round((itemsSubtotal - itemsDiscount) * 100) / 100);
 
-    const itemsSoftwareKeys = countSoftwareKeysInItems(items);
-    const strictCb = computeStrictCashbackRedemption({
+    const strictCb = computeCartStrictCashbackRedemption({
+      items,
       availableCashback,
-      softwareKeys: itemsSoftwareKeys,
       orderTotal: itemsTotal,
-      perKeyRate: cashbackRedeemPerKey
+      defaultPerKeyRate: cashbackRedeemPerKey
     });
-    const itemsMaxCashback = strictCb.maxByKeys;
+    const itemsSoftwareKeys = strictCb.totalKeys;
+    const itemsMaxCashback = strictCb.maxByItems;
     const itemsUsableCashbackKeys = strictCb.usableKeys;
     const itemsUsableCashbackAmount = strictCb.amount;
     const itemsCashbackDeduction = useCashbackBalance ? strictCb.amount : 0;
+    const itemsCashbackUniformRate = strictCb.uniformRate;
+    const itemsCashbackBreakdown = strictCb.itemsBreakdown;
 
     const itemsRemainingAfterCashback = Math.max(0, Math.round((itemsTotal - itemsCashbackDeduction) * 100) / 100);
     const itemsWalletDeduction = (useWalletBalance && availableWallet > 0)
@@ -667,6 +669,8 @@ export default function CustomerWebsite({
       usableCashbackKeys: itemsUsableCashbackKeys,
       usableCashbackAmount: itemsUsableCashbackAmount,
       cashbackDeduction: itemsCashbackDeduction,
+      cashbackUniformRate: itemsCashbackUniformRate,
+      cashbackBreakdown: itemsCashbackBreakdown,
       remainingAfterCashback: itemsRemainingAfterCashback,
       walletDeduction: itemsWalletDeduction,
       netPayable: itemsNetPayable
@@ -686,6 +690,8 @@ export default function CustomerWebsite({
   const maxCashbackForCart = cartPricing.maxCashback;
   const cartUsableCashbackKeys = cartPricing.usableCashbackKeys;
   const cartUsableCashbackAmount = cartPricing.usableCashbackAmount;
+  const cartCashbackUniformRate = cartPricing.cashbackUniformRate;
+  const cartCashbackBreakdown = cartPricing.cashbackBreakdown;
   const cashbackDeduction = cartPricing.cashbackDeduction;
   const remainingAfterCashback = cartPricing.remainingAfterCashback;
   const walletDeduction = cartPricing.walletDeduction;
@@ -2933,6 +2939,15 @@ export default function CustomerWebsite({
                         {tiers.length} Unit Tiers
                       </span>
                     )}
+                    {(() => {
+                      const cbPerKey = getProductCashbackPerKey(product, cashbackRedeemPerKey);
+                      return cbPerKey > 0 ? (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded bg-amber-50 border border-amber-200 text-amber-800 text-[9px] font-extrabold whitespace-nowrap">
+                          <Coins className="w-2.5 h-2.5 text-amber-600" />
+                          Use CB: ₹{cbPerKey.toLocaleString('en-IN')}
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
                 </>
               );
@@ -5267,6 +5282,18 @@ export default function CustomerWebsite({
                                 {activePricing.savings > 0 ? ` (Save ₹${activePricing.savings.toLocaleString('en-IN')})` : ''}
                               </p>
                             )}
+                            {(() => {
+                              const cbPerKey = getProductCashbackPerKey(selectedProduct, cashbackRedeemPerKey);
+                              return cbPerKey > 0 ? (
+                                <div className="inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-extrabold">
+                                  <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                  <span>
+                                    Use Cashback Wallet: ₹{cbPerKey.toLocaleString('en-IN')} / key
+                                    {detailQty > 1 ? ` (${detailQty} keys = ₹${(cbPerKey * detailQty).toLocaleString('en-IN')})` : ''}
+                                  </span>
+                                </div>
+                              ) : null;
+                            })()}
                           </div>
                         );
                       })() : (
@@ -6763,16 +6790,28 @@ export default function CustomerWebsite({
                             />
                             <span className="flex items-center gap-1 text-amber-950 font-bold">
                               <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                              Use Cash Back ({cartUsableCashbackKeys} × ₹{cashbackRedeemPerKey} = ₹{cartUsableCashbackAmount.toLocaleString('en-IN')})
+                              {cartCashbackUniformRate !== null
+                                ? `Use Cash Back (${cartUsableCashbackKeys} × ₹${cartCashbackUniformRate} = ₹${cartUsableCashbackAmount.toLocaleString('en-IN')})`
+                                : `Use Cash Back (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''} = ₹${cartUsableCashbackAmount.toLocaleString('en-IN')})`}
                             </span>
                             <span className="text-amber-700 font-mono ml-auto text-[10px] font-bold whitespace-nowrap">
                               Avail: ₹{availableCashback.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </span>
                           </label>
                           {useCashbackBalance && cashbackDeduction > 0 && (
-                            <div className="flex items-center justify-between text-[10px] font-semibold text-amber-800 pl-6">
-                              <span>Using: -₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({cartUsableCashbackKeys}/{cartSoftwareKeys} key{cartSoftwareKeys > 1 ? 's' : ''})</span>
-                              <span className="font-mono">Remaining: ₹{Math.max(0, availableCashback - cashbackDeduction).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            <div className="space-y-0.5 pl-6">
+                              <div className="flex items-center justify-between text-[10px] font-semibold text-amber-800">
+                                <span>Using: -₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({cartUsableCashbackKeys}/{cartSoftwareKeys} key{cartSoftwareKeys > 1 ? 's' : ''})</span>
+                                <span className="font-mono">Remaining: ₹{Math.max(0, availableCashback - cashbackDeduction).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              </div>
+                              {cartCashbackUniformRate === null && (
+                                <div className="text-[9.5px] text-amber-700 font-medium leading-snug">
+                                  {cartCashbackBreakdown
+                                    .filter(b => b.usableKeys > 0)
+                                    .map(b => `${b.productName}: ${b.usableKeys}×₹${b.perKeyRate}`)
+                                    .join(' • ')}
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -6785,7 +6824,9 @@ export default function CustomerWebsite({
                           <span className="text-right font-mono text-[10px] text-slate-600">
                             ₹{availableCashback.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             <span className="block text-[9.5px] text-amber-700 font-bold">
-                              Min ₹{cashbackRedeemPerKey}/key multiple required
+                              {cartCashbackUniformRate !== null
+                                ? `Min ₹${cartCashbackUniformRate}/key required`
+                                : 'Insufficient for whole-key CB'}
                             </span>
                           </span>
                         </div>
@@ -6822,7 +6863,10 @@ export default function CustomerWebsite({
                     {useCashbackBalance && cashbackDeduction > 0 && (
                       <div className="flex justify-between text-amber-700 font-extrabold text-xs">
                         <span className="flex items-center gap-1">
-                          <Coins className="w-3.5 h-3.5 text-amber-600" /> Cash Back Used ({cartUsableCashbackKeys} key{cartUsableCashbackKeys > 1 ? 's' : ''} × ₹{cashbackRedeemPerKey})
+                          <Coins className="w-3.5 h-3.5 text-amber-600" />
+                          {cartCashbackUniformRate !== null
+                            ? `Cash Back Used (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''} × ₹${cartCashbackUniformRate})`
+                            : `Cash Back Used (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''})`}
                         </span>
                         <span>-₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
@@ -7033,7 +7077,7 @@ export default function CustomerWebsite({
                     </div>
                   )}
 
-                  {/* Cash Back / Cash Discount Redemption (Strict ₹50 per key multiples ONLY) */}
+                  {/* Cash Back / Cash Discount Redemption (Product-wise exact-key multiples matching pcdealsindia.com) */}
                   {availableCashback > 0 && bp.usableCashbackKeys > 0 ? (
                     <div className="bg-amber-50/90 border border-amber-200 rounded-xl p-2.5 space-y-1">
                       <label className="flex items-center gap-2 cursor-pointer text-[11px] font-bold text-slate-800">
@@ -7045,7 +7089,7 @@ export default function CustomerWebsite({
                         />
                         <span className="flex items-center gap-1 text-amber-950 font-bold leading-tight">
                           <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                          <span>Use Cash Back ({bp.usableCashbackKeys} × ₹{cashbackRedeemPerKey} = ₹{bp.usableCashbackAmount.toLocaleString('en-IN')})</span>
+                          <span>Use Cash Back ({bp.usableCashbackKeys} × ₹{bp.cashbackUniformRate ?? cashbackRedeemPerKey} = ₹{bp.usableCashbackAmount.toLocaleString('en-IN')})</span>
                         </span>
                         <span className="text-amber-700 font-mono ml-auto text-[10.5px] font-bold whitespace-nowrap">
                           Avail: ₹{fmt(availableCashback)}
@@ -7069,8 +7113,8 @@ export default function CustomerWebsite({
                         {bp.maxCashback > 0 && (
                           <span className="block text-[9.5px] text-amber-700 font-bold">
                             {availableCashback > 0
-                              ? `Min ₹${cashbackRedeemPerKey}/key multiple required`
-                              : `Max: ${bp.softwareKeys} key${bp.softwareKeys > 1 ? 's' : ''} × ₹${cashbackRedeemPerKey} = ₹${bp.maxCashback.toLocaleString('en-IN')}`}
+                              ? `Min ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey}/key required`
+                              : `Max: ${bp.softwareKeys} key${bp.softwareKeys > 1 ? 's' : ''} × ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey} = ₹${bp.maxCashback.toLocaleString('en-IN')}`}
                           </span>
                         )}
                       </span>
@@ -7194,7 +7238,7 @@ export default function CustomerWebsite({
                     <div className="flex justify-between items-center text-amber-700 font-extrabold">
                       <span className="flex items-center gap-1">
                         <Coins className="w-3.5 h-3.5 text-amber-600" />
-                        Cash Back Used ({bp.usableCashbackKeys} key{bp.usableCashbackKeys > 1 ? 's' : ''} × ₹{cashbackRedeemPerKey})
+                        Cash Back Used ({bp.usableCashbackKeys} key{bp.usableCashbackKeys > 1 ? 's' : ''} × ₹{bp.cashbackUniformRate ?? cashbackRedeemPerKey})
                       </span>
                       <span className="font-mono">- Rs. {fmt(bp.cashbackDeduction)}</span>
                     </div>
