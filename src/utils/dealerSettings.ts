@@ -389,7 +389,11 @@ export const PCDEALS_PRODUCT_CASHBACK_MAP: Record<string, number> = {
 
   // McAfee
   'vc-mcafee-mcafee-internet-security-1-user-1-year': 20,
-  'vc-mcafee-mcafee-total-protection-1-user-1-year': 25
+  'vc-mcafee-mcafee-total-protection-1-user-1-year': 25,
+
+  // Sample ₹1 test items (no cashback redemption on test transactions)
+  'vc-sample-software-1': 0,
+  'vc-sample-software-2': 0
 };
 
 /** Resolve exact Cash Back wallet amount redeemable per single key for a given product. */
@@ -629,4 +633,104 @@ export function computeCartStrictCashbackRedemption(params: {
   };
 }
 
+/**
+ * Apply verified pcdealsindia.com product-wise Cash Back amounts and missing MRP/bulk discount
+ * metadata across a list of store products without overwriting Admin's custom selling prices.
+ */
+export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
+  products: T[],
+  catalogProducts: any[] = [],
+  fallbackRate: number = 50,
+  options: { forceCashback?: boolean; fillMissingDiscounts?: boolean } = {}
+): {
+  products: T[];
+  updatedCount: number;
+  totalSoftware: number;
+  rateSummary: Array<{ rate: number; count: number }>;
+} {
+  const forceCashback = options.forceCashback !== false;
+  const fillMissingDiscounts = options.fillMissingDiscounts !== false;
 
+  const catalogById = new Map<string, any>();
+  const catalogByName = new Map<string, any>();
+  for (const cp of catalogProducts) {
+    if (cp?.id) catalogById.set(String(cp.id).trim(), cp);
+    if (cp?.name) catalogByName.set(String(cp.name).toLowerCase().trim(), cp);
+  }
+
+  let updatedCount = 0;
+  let totalSoftware = 0;
+  const rateCounts = new Map<number, number>();
+
+  const nextProducts = (Array.isArray(products) ? products : []).map((prod) => {
+    const isHardware = String(prod?.category || 'software').toLowerCase() === 'hardware';
+    if (isHardware) return prod;
+
+    totalSoftware += 1;
+    const pid = String(prod?.id || '').trim();
+    const pname = String(prod?.name || '').toLowerCase().trim();
+    const catRef = catalogById.get(pid) || catalogByName.get(pname) || null;
+    const isSample = /^vc-sample-software-/i.test(pid) || /^sample software\b/i.test(pname);
+
+    let changed = false;
+    const updated: any = { ...prod };
+
+    const hasExplicitCb =
+      prod.cashbackRedeemPerKey !== undefined &&
+      prod.cashbackRedeemPerKey !== null &&
+      prod.cashbackRedeemPerKey !== '' &&
+      Number.isFinite(Number(prod.cashbackRedeemPerKey)) &&
+      Number(prod.cashbackRedeemPerKey) >= 0;
+
+    let targetCb: number;
+    if (isSample) {
+      targetCb = 0;
+    } else if (!forceCashback && hasExplicitCb) {
+      targetCb = Math.round(Number(prod.cashbackRedeemPerKey) * 100) / 100;
+    } else {
+      // Compute strictly from pcdealsindia.com map / catalog / name matcher
+      const refProd = { ...prod, cashbackRedeemPerKey: catRef?.cashbackRedeemPerKey };
+      targetCb = getProductCashbackPerKey(refProd, fallbackRate);
+      // Never set a cashback redemption higher than a tiny positive selling price
+      const curPrice = Number(prod.price || 0);
+      if (curPrice > 0 && targetCb > curPrice) {
+        targetCb = 0;
+      }
+    }
+
+    if (!hasExplicitCb || Number(prod.cashbackRedeemPerKey) !== targetCb) {
+      updated.cashbackRedeemPerKey = targetCb;
+      changed = true;
+    }
+
+    if (fillMissingDiscounts && catRef && !isSample) {
+      const curPrice = Number(updated.price || 0);
+      const curMrp = Number(updated.originalPrice || 0);
+      const refMrp = Number(catRef.originalPrice || 0);
+      if (curPrice > 0 && curMrp <= curPrice) {
+        if (refMrp > curPrice) {
+          updated.originalPrice = refMrp;
+        } else {
+          // Match pcdealsindia.com standard ~30-31% MRP discount display when MRP was unset
+          updated.originalPrice = Math.round((curPrice / 0.69) / 10) * 10 - 1;
+        }
+        changed = true;
+      }
+      const hasBulk = Array.isArray(updated.bulkTiers) && updated.bulkTiers.length > 0;
+      if (!hasBulk && Array.isArray(catRef.bulkTiers) && catRef.bulkTiers.length > 0) {
+        updated.bulkTiers = catRef.bulkTiers.map((t: any) => ({ ...t }));
+        changed = true;
+      }
+    }
+
+    rateCounts.set(targetCb, (rateCounts.get(targetCb) || 0) + 1);
+    if (changed) updatedCount += 1;
+    return updated as T;
+  });
+
+  const rateSummary = Array.from(rateCounts.entries())
+    .map(([rate, count]) => ({ rate, count }))
+    .sort((a, b) => a.rate - b.rate);
+
+  return { products: nextProducts, updatedCount, totalSoftware, rateSummary };
+}

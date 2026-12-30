@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { Coins, ArrowRight, Wallet } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Coins, ArrowRight, Wallet, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { B2BReseller, DealerSettings, Order, WalletTransaction } from '../types';
 import {
   DEFAULT_DEALER_SETTINGS,
@@ -186,17 +186,20 @@ export default function CashbackWalletStatement({
             </p>
           </div>
 
-          {onOpenPrepaidStatement && (
-            <button
-              type="button"
-              onClick={onOpenPrepaidStatement}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-xs font-bold text-slate-700 hover:text-emerald-700 transition-colors cursor-pointer self-start sm:self-auto"
-            >
-              <Wallet className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Prepaid Card Statement</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <CashbackExcelDownloadButton />
+            {onOpenPrepaidStatement && (
+              <button
+                type="button"
+                onClick={onOpenPrepaidStatement}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-xs font-bold text-slate-700 hover:text-emerald-700 transition-colors cursor-pointer"
+              >
+                <Wallet className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Prepaid Card Statement</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {!user ? (
@@ -332,3 +335,52 @@ export default function CashbackWalletStatement({
     </div>
   );
 }
+
+function CashbackExcelDownloadButton() {
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const res = await fetch('/api/store/cashback-excel', { credentials: 'include' });
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'veerait_software_cashback_list.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 1000);
+    } catch {
+      const a = document.createElement('a');
+      a.href = '/api/store/cashback-excel';
+      a.download = 'veerait_software_cashback_list.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => document.body.removeChild(a), 500);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      disabled={downloading}
+      onClick={handleDownload}
+      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+    >
+      {downloading ? (
+        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+      ) : (
+        <FileSpreadsheet className="w-3.5 h-3.5" />
+      )}
+      <span>{downloading ? 'Downloading...' : 'Cash Back List (.xlsx)'}</span>
+    </button>
+  );
+}
+

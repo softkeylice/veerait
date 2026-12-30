@@ -5113,7 +5113,7 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1
       }
     ],
-    "cashbackRedeemPerKey": 50
+    "cashbackRedeemPerKey": 0
   },
   {
     "id": "vc-sample-software-2",
@@ -5149,6 +5149,6 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1
       }
     ],
-    "cashbackRedeemPerKey": 50
+    "cashbackRedeemPerKey": 0
   }
 ];

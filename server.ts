@@ -45,7 +45,8 @@ import {
   syncWebhookLogsTableInMysql,
   countAvailableLicenseKeysInMysql,
   allocateLicenseKeysInMysql,
-  upsertLicenseKeysInMysql
+  upsertLicenseKeysInMysql,
+  syncProductCashbackAndDiscountsInMysql
 } from "./server/mysql";
 import { handleInboundWhatsAppChatbotMessage } from "./server/whatsappChatbot";
 import {
@@ -54,7 +55,9 @@ import {
   getCashbackPercentForSettings,
   computeCashbackBalance,
   countSoftwareKeysInItems,
-  computeCartStrictCashbackRedemption
+  computeCartStrictCashbackRedemption,
+  getProductCashbackPerKey,
+  applyPcdealsCashbackAndDiscounts
 } from "./src/utils/dealerSettings";
 import { CATALOG_CATEGORIES, CATALOG_PRODUCTS } from "./src/data/pcdealsCatalog";
 
@@ -7561,19 +7564,138 @@ app.use(async (req, res, next) => {
 
   // Unified store DB reader: uses Hostinger MySQL when MYSQL_* env vars are configured
   async function loadUnifiedStoreDb(): Promise<{ db: StoreDbState; storageMode: "hostinger_mysql" | "server_db" }> {
+    const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
     if (isMysqlConfigured()) {
       try {
         const db = await readStoreDbFromMysql();
-        return { db, storageMode: "hostinger_mysql" };
+        const enriched = applyPcdealsCashbackAndDiscounts(
+          db.products || [],
+          CATALOG_PRODUCTS,
+          fallbackCb,
+          { forceCashback: false, fillMissingDiscounts: false }
+        );
+        return { db: { ...db, products: enriched.products }, storageMode: "hostinger_mysql" };
       } catch (err) {
         console.error("[HOSTINGER MYSQL] Read failed, falling back to store_db.json:", err);
       }
     }
-    return { db: readStoreDb(), storageMode: "server_db" };
+    const localDb = readStoreDb();
+    const enrichedLocal = applyPcdealsCashbackAndDiscounts(
+      localDb.products || [],
+      CATALOG_PRODUCTS,
+      fallbackCb,
+      { forceCashback: false, fillMissingDiscounts: false }
+    );
+    return { db: { ...localDb, products: enrichedLocal.products }, storageMode: "server_db" };
   }
 
-  // Auto-seed all 15 categories & 116 software products on server startup
-  // (non-destructive: only adds missing items so Admin edits are preserved)
+  // Helper: build the Cash Back & Discount Excel (.xlsx) Buffer dynamically from live products
+  async function buildCashbackExcelBuffer(products: any[], dealerSettings: any): Promise<Buffer> {
+    const XLSX = await import("xlsx");
+    const dealerPct = Number(dealerSettings?.dealerDiscountPct ?? 20);
+    const prepaidPct = dealerSettings?.prepaidDiscountEnabled ? Number(dealerSettings?.prepaidDiscountPct ?? 2) : 0;
+    const fallbackCb = Number(dealerSettings?.cashbackRedeemPerKey ?? 50);
+
+    const rows = (Array.isArray(products) ? products : [])
+      .filter((p) => String(p?.category || "software").toLowerCase() !== "hardware")
+      .map((p, idx) => {
+        const mrp = Number(p.originalPrice || 0);
+        const offer = Number(p.price || 0);
+        const mrpDiscAmt = mrp > offer && offer > 0 ? Math.round((mrp - offer) * 100) / 100 : 0;
+        const mrpDiscPct = mrp > offer && mrp > 0 ? Math.round(((mrp - offer) / mrp) * 1000) / 10 : 0;
+        const cbPerKey = getProductCashbackPerKey(p, fallbackCb);
+        const netAfterCb = offer > 0 ? Math.max(0, Math.round((offer - cbPerKey) * 100) / 100) : 0;
+        const dealerCbEarn = offer > 0 ? Math.round(offer * (dealerPct / 100) * 100) / 100 : 0;
+        const prepaidDisc = offer > 0 && prepaidPct > 0 ? Math.round(offer * (prepaidPct / 100) * 100) / 100 : 0;
+        const tiers =
+          Array.isArray(p.bulkTiers) && p.bulkTiers.length > 0
+            ? [...p.bulkTiers]
+                .sort((a: any, b: any) => Number(a.quantity || 0) - Number(b.quantity || 0))
+                .map((t: any) => {
+                  const tp =
+                    t.price !== undefined
+                      ? t.price
+                      : Math.round(offer * (1 - (Number(t.discountPercentage) || 0) / 100));
+                  return `${t.quantity}U: Rs.${tp}`;
+                })
+                .join(" | ")
+            : offer > 0
+            ? `1U: Rs.${offer}`
+            : "Price Pending";
+
+        return {
+          "S.No.": idx + 1,
+          "Category": p.brandCategory || p.specs?.Category || "Software",
+          "Product Name": p.name,
+          "Validity": p.specs?.Validity || "",
+          "Users / Devices": p.specs?.["Users / Devices"] || "",
+          "MRP Price (Rs)": mrp,
+          "Offer Price (Rs)": offer,
+          "Discount (Rs)": mrpDiscAmt,
+          "Discount (%)": mrpDiscPct,
+          "Bulk Offer Tiers": tiers,
+          "Cash Back Use / Key (Rs)": cbPerKey,
+          "Net Price After CB (Rs)": netAfterCb,
+          [`Dealer CB Earned (${dealerPct}%) (Rs)`]: dealerCbEarn,
+          [`Prepaid Discount (${prepaidPct}%) (Rs)`]: prepaidDisc
+        };
+      });
+
+    const catMap = new Map<
+      string,
+      { count: number; minP: number; maxP: number; minCb: number; maxCb: number; discSum: number }
+    >();
+    for (const r of rows) {
+      const cat = String(r["Category"]);
+      const cur = catMap.get(cat) || {
+        count: 0,
+        minP: Infinity,
+        maxP: 0,
+        minCb: Infinity,
+        maxCb: 0,
+        discSum: 0
+      };
+      cur.count += 1;
+      if (r["Offer Price (Rs)"] > 0) {
+        cur.minP = Math.min(cur.minP, r["Offer Price (Rs)"]);
+        cur.maxP = Math.max(cur.maxP, r["Offer Price (Rs)"]);
+      }
+      cur.minCb = Math.min(cur.minCb, r["Cash Back Use / Key (Rs)"]);
+      cur.maxCb = Math.max(cur.maxCb, r["Cash Back Use / Key (Rs)"]);
+      cur.discSum += r["Discount (%)"];
+      catMap.set(cat, cur);
+    }
+    const summaryRows = Array.from(catMap.entries()).map(([cat, s], i) => ({
+      "S.No.": i + 1,
+      "Category": cat,
+      "Total Software Keys": s.count,
+      "Min Offer Price (Rs)": s.minP === Infinity ? 0 : s.minP,
+      "Max Offer Price (Rs)": s.maxP,
+      "Min Cash Back / Key (Rs)": s.minCb === Infinity ? 0 : s.minCb,
+      "Max Cash Back / Key (Rs)": s.maxCb,
+      "Avg Discount (%)": Math.round((s.discSum / s.count) * 10) / 10
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const ws1 = XLSX.utils.json_to_sheet(rows);
+    ws1["!cols"] = [
+      { wch: 6 }, { wch: 18 }, { wch: 48 }, { wch: 12 }, { wch: 18 },
+      { wch: 15 }, { wch: 16 }, { wch: 14 }, { wch: 12 }, { wch: 42 },
+      { wch: 22 }, { wch: 22 }, { wch: 24 }, { wch: 22 }
+    ];
+    XLSX.utils.book_append_sheet(wb, ws1, "Software Cash Back List");
+
+    const ws2 = XLSX.utils.json_to_sheet(summaryRows);
+    ws2["!cols"] = [
+      { wch: 6 }, { wch: 22 }, { wch: 18 }, { wch: 20 }, { wch: 20 }, { wch: 22 }, { wch: 22 }, { wch: 16 }
+    ];
+    XLSX.utils.book_append_sheet(wb, ws2, "Category Summary");
+
+    return Buffer.from(XLSX.write(wb, { bookType: "xlsx", type: "buffer" }));
+  }
+
+  // Auto-seed all 15 categories & 118 software products on server startup
+  // (non-destructive: only adds missing items and backfills unset cashbackRedeemPerKey)
   async function autoSeedCatalogOnStartup() {
     try {
       const db = readStoreDb();
@@ -7581,14 +7703,22 @@ app.use(async (req, res, next) => {
       const prodIds = new Set(db.products.map((p: any) => String(p.id)));
       const missingCats = CATALOG_CATEGORIES.filter((c) => !catIds.has(String(c.id)));
       const missingProds = CATALOG_PRODUCTS.filter((p) => !prodIds.has(String(p.id)));
-      if (missingCats.length > 0 || missingProds.length > 0) {
+      const combinedProds = [...db.products, ...missingProds];
+      const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
+      const backfilled = applyPcdealsCashbackAndDiscounts(
+        combinedProds,
+        CATALOG_PRODUCTS,
+        fallbackCb,
+        { forceCashback: false, fillMissingDiscounts: true }
+      );
+      if (missingCats.length > 0 || missingProds.length > 0 || backfilled.updatedCount > 0) {
         writeStoreDb({
           ...db,
           categories: [...db.categories, ...missingCats],
-          products: [...db.products, ...missingProds]
+          products: backfilled.products
         });
         console.log(
-          `[AUTO-SEED] Saved ${missingCats.length} categories & ${missingProds.length} software products to store_db.json.`
+          `[AUTO-SEED] Saved ${missingCats.length} categories, ${missingProds.length} products, and backfilled pcdealsindia cashback/discount metadata on ${backfilled.updatedCount} software products in store_db.json.`
         );
       }
     } catch (err) {
@@ -7602,6 +7732,30 @@ app.use(async (req, res, next) => {
         console.log(
           `[AUTO-SEED MYSQL] Ready: ensured 11 tables (seq_id from 1) & inserted ${res.insertedCategories} categories & ${res.insertedProducts} software products into Hostinger MySQL.`
         );
+        // Backfill cashback_redeem_per_key for existing MySQL rows that still have NULL
+        try {
+          const mysqlDb = await readStoreDbFromMysql();
+          const needsBackfill = mysqlDb.products.filter(
+            (p: any) =>
+              String(p?.category || "software").toLowerCase() !== "hardware" &&
+              (p.cashbackRedeemPerKey === undefined || p.cashbackRedeemPerKey === null)
+          );
+          if (needsBackfill.length > 0) {
+            const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
+            const enriched = applyPcdealsCashbackAndDiscounts(
+              needsBackfill,
+              CATALOG_PRODUCTS,
+              fallbackCb,
+              { forceCashback: true, fillMissingDiscounts: true }
+            );
+            const updatedRows = await syncProductCashbackAndDiscountsInMysql(enriched.products);
+            console.log(
+              `[AUTO-SEED MYSQL] Backfilled pcdealsindia cashback_redeem_per_key on ${updatedRows} existing MySQL software products.`
+            );
+          }
+        } catch (cbErr) {
+          console.warn("[AUTO-SEED MYSQL] Cashback backfill warning:", cbErr);
+        }
 
         // Hydrate all settings, payments, webhooks & users from Hostinger MySQL into local mirror
         const [notifFromMysql, paySettingsFromMysql, paymentsFromMysql, webhooksFromMysql, usersFromMysql] = await Promise.all([
@@ -7810,6 +7964,81 @@ app.use(async (req, res, next) => {
     } catch (err: any) {
       console.error("[MYSQL SYNC-ALL] Failed:", err);
       return res.status(500).json({ error: err?.message || "Failed to sync data to Hostinger MySQL." });
+    }
+  });
+
+  // Admin: Apply verified pcdealsindia.com product-wise Cash Back & Discount list across all software products
+  app.post("/api/admin/products/sync-pcdeals-cashback", authenticateJwt, requireAdmin, csrfProtection, async (req: any, res: any) => {
+    try {
+      const applyPolicy = req.body?.applyPolicy !== false;
+      const fillMissingDiscounts = req.body?.fillMissingDiscounts !== false;
+      const currentSettings = await loadDealerSettingsUnified();
+      const nextSettings = applyPolicy
+        ? writeDealerSettingsLocal({
+            ...currentSettings,
+            dealerDiscountPct: 20,
+            prepaidDiscountEnabled: true,
+            prepaidDiscountPct: 2,
+            cashbackRedeemPerKey: 50
+          })
+        : currentSettings;
+
+      const fallbackCb = Number(nextSettings.cashbackRedeemPerKey ?? 50);
+
+      // Update local store_db.json
+      const localDb = readStoreDb();
+      const localResult = applyPcdealsCashbackAndDiscounts(
+        localDb.products || [],
+        CATALOG_PRODUCTS,
+        fallbackCb,
+        { forceCashback: true, fillMissingDiscounts }
+      );
+      writeStoreDb({ ...localDb, products: localResult.products });
+
+      // Update Hostinger MySQL if configured
+      let syncedToMysql = false;
+      let mysqlUpdatedRows = 0;
+      let responseProducts = localResult.products;
+      if (isMysqlConfigured()) {
+        await ensureMysqlTables();
+        const mysqlDb = await readStoreDbFromMysql();
+        const mysqlResult = applyPcdealsCashbackAndDiscounts(
+          mysqlDb.products || [],
+          CATALOG_PRODUCTS,
+          fallbackCb,
+          { forceCashback: true, fillMissingDiscounts }
+        );
+        mysqlUpdatedRows = await syncProductCashbackAndDiscountsInMysql(mysqlResult.products);
+        if (applyPolicy) {
+          await saveAppSettingToMysql("dealer_program_settings", nextSettings);
+        }
+        syncedToMysql = true;
+        responseProducts = mysqlResult.products;
+      }
+
+      // Refresh static Excel snapshot on disk if writable
+      try {
+        const buf = await buildCashbackExcelBuffer(responseProducts, nextSettings);
+        const dlDir = path.join(process.cwd(), "public", "downloads");
+        if (!fs.existsSync(dlDir)) fs.mkdirSync(dlDir, { recursive: true });
+        fs.writeFileSync(path.join(dlDir, "veerait_software_cashback_list.xlsx"), buf);
+      } catch (xlErr) {
+        console.warn("[SYNC PCDEALS CB] Could not overwrite static Excel snapshot:", xlErr);
+      }
+
+      return res.json({
+        ok: true,
+        updatedCount: syncedToMysql ? mysqlUpdatedRows : localResult.updatedCount,
+        localUpdatedCount: localResult.updatedCount,
+        totalSoftware: localResult.totalSoftware,
+        syncedToMysql,
+        rateSummary: localResult.rateSummary,
+        dealerSettings: nextSettings,
+        products: responseProducts
+      });
+    } catch (err: any) {
+      console.error("[SYNC PCDEALS CB] Failed:", err);
+      return res.status(500).json({ error: err?.message || "Failed to sync pcdealsindia cashback & discount list." });
     }
   });
 
@@ -9690,6 +9919,42 @@ app.use(async (req, res, next) => {
   };
   app.get("/api/b2b/hindi-guide-pdf", serveB2BHindiPdf);
   app.get("/Veera_Computers_B2B_System_Hindi.pdf", serveB2BHindiPdf);
+
+  // Serve Cash Back Software List Excel (.xlsx) generated live from store products (with static fallback)
+  const serveCashbackExcel = async (_req: express.Request, res: express.Response) => {
+    try {
+      const [{ db }, settings] = await Promise.all([
+        loadUnifiedStoreDb(),
+        loadDealerSettingsUnified()
+      ]);
+      const buf = await buildCashbackExcelBuffer(db.products || [], settings);
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", 'attachment; filename="veerait_software_cashback_list.xlsx"');
+      res.setHeader("Content-Length", String(buf.length));
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return res.status(200).send(buf);
+    } catch (err) {
+      console.warn("[CASHBACK EXCEL] Live build failed, falling back to static file:", err);
+      const candidates = [
+        path.join(process.cwd(), "public", "downloads", "veerait_software_cashback_list.xlsx"),
+        path.join(process.cwd(), "dist", "downloads", "veerait_software_cashback_list.xlsx"),
+      ];
+      const xlsxPath = candidates.find((p) => fs.existsSync(p));
+      if (!xlsxPath) {
+        return res.status(404).json({ error: "Cash Back Excel file not found on server." });
+      }
+      const buf = fs.readFileSync(xlsxPath);
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", 'attachment; filename="veerait_software_cashback_list.xlsx"');
+      res.setHeader("Content-Length", String(buf.length));
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return res.status(200).send(buf);
+    }
+  };
+  app.get("/api/store/cashback-excel", serveCashbackExcel);
+  app.get("/downloads/veerait_software_cashback_list.xlsx", serveCashbackExcel);
 
   if (!isNetlify) {
     const distPath = path.join(process.cwd(), "dist");

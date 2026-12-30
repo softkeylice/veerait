@@ -221,6 +221,7 @@ const MYSQL_TABLE_DDL: string[] = [
     \`seo_title\` VARCHAR(255) DEFAULT NULL,
     \`seo_description\` TEXT,
     \`seo_keywords\` TEXT,
+    \`cashback_redeem_per_key\` DECIMAL(10,2) DEFAULT NULL,
     PRIMARY KEY (\`id\`),
     UNIQUE KEY \`uq_products_seq_id\` (\`seq_id\`),
     KEY \`idx_products_brand_category\` (\`brand_category\`),
@@ -447,6 +448,22 @@ export async function ensureMysqlTables(): Promise<void> {
   for (const ddl of MYSQL_TABLE_DDL) {
     await pool.query(ddl);
   }
+  // Safe non-destructive migration for existing Hostinger MySQL `products` tables
+  try {
+    const [cols] = await pool.query<RowDataPacket[]>(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND COLUMN_NAME = 'cashback_redeem_per_key'`
+    );
+    if (!Array.isArray(cols) || cols.length === 0) {
+      await pool.query(
+        "ALTER TABLE `products` ADD COLUMN `cashback_redeem_per_key` DECIMAL(10,2) DEFAULT NULL"
+      );
+    }
+  } catch (err: any) {
+    if (err?.code !== "ER_DUP_FIELDNAME") {
+      console.warn("[MYSQL] Could not ensure cashback_redeem_per_key column:", err?.message || err);
+    }
+  }
 }
 
 export async function readUsersFromMysql(): Promise<any[]> {
@@ -633,7 +650,11 @@ export async function readStoreDbFromMysql(): Promise<MysqlStoreDbState> {
       dimensions: r.dimensions || undefined,
       seoTitle: r.seo_title || undefined,
       seoDescription: r.seo_description || undefined,
-      seoKeywords: r.seo_keywords || undefined
+      seoKeywords: r.seo_keywords || undefined,
+      cashbackRedeemPerKey:
+        r.cashback_redeem_per_key !== null && r.cashback_redeem_per_key !== undefined
+          ? Number(r.cashback_redeem_per_key)
+          : undefined
     })),
     categories: categoryRows.map((r) => ({
       id: r.id,
@@ -867,8 +888,8 @@ export async function upsertProducts(conn: PoolConnection, products: any[]) {
         \`price\`, \`original_price\`, \`image\`, \`images_json\`, \`rating\`, \`reviews_count\`,
         \`stock\`, \`specs_json\`, \`features_json\`, \`bulk_tiers_json\`, \`installer_url\`,
         \`license_required\`, \`b2b_only\`, \`featured\`, \`weight\`, \`dimensions\`,
-        \`seo_title\`, \`seo_description\`, \`seo_keywords\`
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        \`seo_title\`, \`seo_description\`, \`seo_keywords\`, \`cashback_redeem_per_key\`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         \`name\`=VALUES(\`name\`), \`description\`=VALUES(\`description\`), \`long_description\`=VALUES(\`long_description\`),
         \`category\`=VALUES(\`category\`), \`brand_category\`=VALUES(\`brand_category\`),
@@ -881,7 +902,7 @@ export async function upsertProducts(conn: PoolConnection, products: any[]) {
         \`b2b_only\`=VALUES(\`b2b_only\`), \`featured\`=VALUES(\`featured\`),
         \`weight\`=VALUES(\`weight\`), \`dimensions\`=VALUES(\`dimensions\`),
         \`seo_title\`=VALUES(\`seo_title\`), \`seo_description\`=VALUES(\`seo_description\`),
-        \`seo_keywords\`=VALUES(\`seo_keywords\`)`,
+        \`seo_keywords\`=VALUES(\`seo_keywords\`), \`cashback_redeem_per_key\`=VALUES(\`cashback_redeem_per_key\`)`,
       [
         p.id,
         p.name,
@@ -907,9 +928,53 @@ export async function upsertProducts(conn: PoolConnection, products: any[]) {
         p.dimensions || null,
         p.seoTitle || null,
         p.seoDescription || null,
-        p.seoKeywords || null
+        p.seoKeywords || null,
+        p.cashbackRedeemPerKey !== undefined && p.cashbackRedeemPerKey !== null && p.cashbackRedeemPerKey !== ""
+          ? Math.max(0, Number(p.cashbackRedeemPerKey) || 0)
+          : null
       ]
     );
+  }
+}
+
+export async function syncProductCashbackAndDiscountsInMysql(products: any[]): Promise<number> {
+  const pool = getMysqlPool();
+  if (!pool || !Array.isArray(products) || products.length === 0) return 0;
+  await ensureMysqlTables();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    let updated = 0;
+    for (const p of products) {
+      if (!p?.id || String(p.category || "software").toLowerCase() === "hardware") continue;
+      const cbVal =
+        p.cashbackRedeemPerKey !== undefined && p.cashbackRedeemPerKey !== null && p.cashbackRedeemPerKey !== ""
+          ? Math.max(0, Number(p.cashbackRedeemPerKey) || 0)
+          : null;
+      const [res]: any = await conn.execute(
+        `UPDATE \`products\`
+         SET \`cashback_redeem_per_key\` = ?,
+             \`original_price\` = CASE WHEN ? > \`price\` THEN ? ELSE \`original_price\` END,
+             \`bulk_tiers_json\` = CASE WHEN (\`bulk_tiers_json\` IS NULL OR \`bulk_tiers_json\` = '' OR \`bulk_tiers_json\` = '[]') AND ? IS NOT NULL THEN ? ELSE \`bulk_tiers_json\` END
+         WHERE \`id\` = ?`,
+        [
+          cbVal,
+          Number(p.originalPrice || 0),
+          Number(p.originalPrice || 0),
+          Array.isArray(p.bulkTiers) && p.bulkTiers.length > 0 ? "yes" : null,
+          Array.isArray(p.bulkTiers) && p.bulkTiers.length > 0 ? JSON.stringify(p.bulkTiers) : null,
+          String(p.id)
+        ]
+      );
+      if (res?.affectedRows > 0) updated += 1;
+    }
+    await conn.commit();
+    return updated;
+  } catch (err) {
+    try { await conn.rollback(); } catch {}
+    throw err;
+  } finally {
+    conn.release();
   }
 }
 

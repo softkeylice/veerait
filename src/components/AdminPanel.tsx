@@ -2700,6 +2700,7 @@ export default function AdminPanel({
   // Dealer Discount & Cashback Settings State
   const [dealerDraft, setDealerDraft] = useState<DealerSettings>(() => sanitizeDealerSettings(dealerSettings));
   const [dealerSettingsSaving, setDealerSettingsSaving] = useState(false);
+  const [pcdealsSyncing, setPcdealsSyncing] = useState(false);
 
   useEffect(() => {
     setDealerDraft(sanitizeDealerSettings(dealerSettings));
@@ -2776,6 +2777,53 @@ export default function AdminPanel({
       addNotification('Network Error', 'Failed to reach server while saving dealer settings.', 'error');
     } finally {
       setDealerSettingsSaving(false);
+    }
+  };
+
+  const handleSyncPcdealsCashback = async () => {
+    setPcdealsSyncing(true);
+    try {
+      const token = localStorage.getItem('session_token') || localStorage.getItem('admin_session_token') || '';
+      const csrfToken =
+        document.cookie
+          .split('; ')
+          .find(row => row.startsWith('csrf_token='))
+          ?.split('=')[1] ||
+        localStorage.getItem('csrf_token') ||
+        '';
+      const res = await fetch('/api/admin/products/sync-pcdeals-cashback', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'X-CSRF-Token': csrfToken
+        },
+        body: JSON.stringify({ applyPolicy: true, fillMissingDiscounts: true })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        addNotification('Sync Failed', data?.error || 'Could not apply pcdealsindia cashback & discount list.', 'error');
+        return;
+      }
+      if (Array.isArray(data.products)) {
+        setProducts(data.products);
+      }
+      if (data.dealerSettings) {
+        const saved = sanitizeDealerSettings(data.dealerSettings);
+        setDealerDraft(saved);
+        if (onDealerSettingsUpdated) {
+          onDealerSettingsUpdated(saved);
+        }
+      }
+      addNotification(
+        'Cash Back & Discounts Synced',
+        `Applied pcdealsindia.com Cash Back & MRP/Prepaid (2%) discounts across ${data.totalSoftware} software keys${data.syncedToMysql ? ' (Hostinger MySQL updated)' : ''}.`,
+        'success'
+      );
+    } catch {
+      addNotification('Network Error', 'Failed to reach server while syncing pcdealsindia cashback list.', 'error');
+    } finally {
+      setPcdealsSyncing(false);
     }
   };
 
@@ -10155,14 +10203,142 @@ export default function AdminPanel({
 
                     {/* Actions */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-                      <button
-                        type="button"
-                        disabled={dealerSettingsSaving}
-                        onClick={() => handleSaveDealerSettings(DEFAULT_DEALER_SETTINGS)}
-                        className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-[11px] font-bold transition-colors cursor-pointer"
-                      >
-                        Reset Defaults
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={dealerSettingsSaving}
+                          onClick={() => handleSaveDealerSettings(DEFAULT_DEALER_SETTINGS)}
+                          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          Reset Defaults
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const XLSX = await import('xlsx');
+                              const dealerPct = Number(dealerDraft.dealerDiscountPct || 0);
+                              const prepaidPct = dealerDraft.prepaidDiscountEnabled ? Number(dealerDraft.prepaidDiscountPct || 0) : 0;
+                              const fallbackCb = Number(dealerDraft.cashbackRedeemPerKey ?? 50);
+
+                              const rows = products
+                                .filter(p => String(p.category || 'software').toLowerCase() !== 'hardware')
+                                .map((p, idx) => {
+                                  const mrp = Number(p.originalPrice || 0);
+                                  const offer = Number(p.price || 0);
+                                  const mrpDiscAmt = mrp > offer && offer > 0 ? Math.round((mrp - offer) * 100) / 100 : 0;
+                                  const mrpDiscPct = mrp > offer && mrp > 0 ? Math.round(((mrp - offer) / mrp) * 1000) / 10 : 0;
+                                  const cbPerKey = getProductCashbackPerKey(p, fallbackCb);
+                                  const netAfterCb = offer > 0 ? Math.max(0, Math.round((offer - cbPerKey) * 100) / 100) : 0;
+                                  const dealerCbEarn = offer > 0 ? Math.round(offer * (dealerPct / 100) * 100) / 100 : 0;
+                                  const prepaidDisc = offer > 0 && prepaidPct > 0 ? Math.round(offer * (prepaidPct / 100) * 100) / 100 : 0;
+                                  const tiers = Array.isArray(p.bulkTiers) && p.bulkTiers.length > 0
+                                    ? [...p.bulkTiers]
+                                        .sort((a, b) => a.quantity - b.quantity)
+                                        .map(t => {
+                                          const tp = t.price !== undefined ? t.price : Math.round(offer * (1 - (t.discountPercentage || 0) / 100));
+                                          return `${t.quantity}U: Rs.${tp}`;
+                                        })
+                                        .join(' | ')
+                                    : (offer > 0 ? `1U: Rs.${offer}` : 'Price Pending');
+
+                                  return {
+                                    'S.No.': idx + 1,
+                                    'Category': p.brandCategory || p.specs?.Category || 'Software',
+                                    'Product Name': p.name,
+                                    'Validity': p.specs?.Validity || '',
+                                    'Users / Devices': p.specs?.['Users / Devices'] || '',
+                                    'MRP Price (Rs)': mrp,
+                                    'Offer Price (Rs)': offer,
+                                    'Discount (Rs)': mrpDiscAmt,
+                                    'Discount (%)': mrpDiscPct,
+                                    'Bulk Offer Tiers': tiers,
+                                    'Cash Back Use / Key (Rs)': cbPerKey,
+                                    'Net Price After CB (Rs)': netAfterCb,
+                                    [`Dealer CB Earned (${dealerPct}%) (Rs)`]: dealerCbEarn,
+                                    [`Prepaid Discount (${prepaidPct}%) (Rs)`]: prepaidDisc
+                                  };
+                                });
+
+                              const catMap = new Map<string, { count: number; minP: number; maxP: number; minCb: number; maxCb: number; discSum: number }>();
+                              for (const r of rows) {
+                                const cat = r['Category'];
+                                const cur = catMap.get(cat) || { count: 0, minP: Infinity, maxP: 0, minCb: Infinity, maxCb: 0, discSum: 0 };
+                                cur.count += 1;
+                                if (r['Offer Price (Rs)'] > 0) {
+                                  cur.minP = Math.min(cur.minP, r['Offer Price (Rs)']);
+                                  cur.maxP = Math.max(cur.maxP, r['Offer Price (Rs)']);
+                                }
+                                cur.minCb = Math.min(cur.minCb, r['Cash Back Use / Key (Rs)']);
+                                cur.maxCb = Math.max(cur.maxCb, r['Cash Back Use / Key (Rs)']);
+                                cur.discSum += r['Discount (%)'];
+                                catMap.set(cat, cur);
+                              }
+                              const summaryRows = Array.from(catMap.entries()).map(([cat, s], i) => ({
+                                'S.No.': i + 1,
+                                'Category': cat,
+                                'Total Software Keys': s.count,
+                                'Min Offer Price (Rs)': s.minP === Infinity ? 0 : s.minP,
+                                'Max Offer Price (Rs)': s.maxP,
+                                'Min Cash Back / Key (Rs)': s.minCb === Infinity ? 0 : s.minCb,
+                                'Max Cash Back / Key (Rs)': s.maxCb,
+                                'Avg Discount (%)': Math.round((s.discSum / s.count) * 10) / 10
+                              }));
+
+                              const wb = XLSX.utils.book_new();
+                              const ws1 = XLSX.utils.json_to_sheet(rows);
+                              ws1['!cols'] = [
+                                { wch: 6 }, { wch: 18 }, { wch: 48 }, { wch: 12 }, { wch: 18 },
+                                { wch: 15 }, { wch: 16 }, { wch: 14 }, { wch: 12 }, { wch: 42 },
+                                { wch: 22 }, { wch: 22 }, { wch: 24 }, { wch: 22 }
+                              ];
+                              XLSX.utils.book_append_sheet(wb, ws1, 'Software Cash Back List');
+
+                              const ws2 = XLSX.utils.json_to_sheet(summaryRows);
+                              ws2['!cols'] = [
+                                { wch: 6 }, { wch: 22 }, { wch: 18 }, { wch: 20 }, { wch: 20 }, { wch: 22 }, { wch: 22 }, { wch: 16 }
+                              ];
+                              XLSX.utils.book_append_sheet(wb, ws2, 'Category Summary');
+
+                              const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+                              const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = 'veerait_software_cashback_list.xlsx';
+                              document.body.appendChild(a);
+                              a.click();
+                              setTimeout(() => {
+                                document.body.removeChild(a);
+                                URL.revokeObjectURL(url);
+                              }, 1000);
+                              addNotification('Excel Downloaded', `${rows.length} software keys exported with price, offer, discount & cash back.`, 'success');
+                            } catch (err: any) {
+                              // Fallback to direct server download route
+                              const link = document.createElement('a');
+                              link.href = '/api/store/cashback-excel';
+                              link.download = 'veerait_software_cashback_list.xlsx';
+                              document.body.appendChild(link);
+                              link.click();
+                              setTimeout(() => document.body.removeChild(link), 500);
+                              addNotification('Downloading Excel', 'Starting server download for veerait_software_cashback_list.xlsx', 'info');
+                            }
+                          }}
+                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          <span>Download Cash Back List (.xlsx)</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pcdealsSyncing}
+                          onClick={handleSyncPcdealsCashback}
+                          className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${pcdealsSyncing ? 'animate-spin' : ''}`} />
+                          <span>{pcdealsSyncing ? 'Applying List...' : 'Apply pcdealsindia CB & Discounts'}</span>
+                        </button>
+                      </div>
                       <button
                         type="button"
                         disabled={dealerSettingsSaving}
