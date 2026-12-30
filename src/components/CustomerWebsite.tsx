@@ -2853,6 +2853,15 @@ export default function CustomerWebsite({
       setSelectedProduct(product);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
+    const tiers = Array.isArray(product.bulkTiers) && product.bulkTiers.length > 0
+      ? [...product.bulkTiers].sort((a, b) => a.quantity - b.quantity)
+      : [];
+    const tierPrices = tiers
+      .map(t => (t.price !== undefined ? t.price : Math.round(product.price * (1 - t.discountPercentage / 100))))
+      .filter(v => v > 0);
+    const minP = tierPrices.length > 0 ? Math.min(...tierPrices) : product.price;
+    const maxP = tierPrices.length > 0 ? Math.max(...tierPrices) : product.price;
+    const hasRange = product.price > 0 && tiers.length > 1 && minP < maxP;
 
     return (
       <div
@@ -2892,13 +2901,6 @@ export default function CustomerWebsite({
             className="w-full min-h-[46px] px-2.5 py-1.5 rounded-xl bg-white/85 border border-white/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_2px_8px_rgba(15,23,42,0.05)] flex flex-col items-center justify-center gap-0.5 cursor-pointer"
           >
             {product.price > 0 ? (() => {
-              const tiers = Array.isArray(product.bulkTiers) && product.bulkTiers.length > 0
-                ? [...product.bulkTiers].sort((a, b) => a.quantity - b.quantity)
-                : [];
-              const tierPrices = tiers.map(t => (t.price !== undefined ? t.price : Math.round(product.price * (1 - t.discountPercentage / 100)))).filter(v => v > 0);
-              const minP = tierPrices.length > 0 ? Math.min(...tierPrices) : product.price;
-              const maxP = tierPrices.length > 0 ? Math.max(...tierPrices) : product.price;
-              const hasRange = tiers.length > 1 && minP < maxP;
               const usersMeta = product.specs?.['Users / Devices'] || '';
               const validityMeta = product.specs?.['Validity'] || '';
               return (
@@ -2942,31 +2944,33 @@ export default function CustomerWebsite({
           </div>
 
           <div className="space-y-2 pt-0.5">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  addToCart(product, 1);
-                }}
-                className="relative overflow-hidden py-2 px-2 rounded-xl text-[11px] font-bold tracking-tight flex items-center justify-center gap-1 cursor-pointer bg-gradient-to-b from-sky-400/25 via-blue-500/20 to-blue-600/30 hover:from-sky-400/40 hover:to-blue-600/45 text-blue-950 border border-blue-300/80 backdrop-blur-md shadow-[inset_0_1px_1px_rgba(255,255,255,0.92),0_4px_12px_rgba(37,99,235,0.14)] active:scale-95 transition-all whitespace-nowrap before:absolute before:inset-x-0 before:top-0 before:h-1/2 before:bg-gradient-to-b before:from-white/55 before:to-transparent before:pointer-events-none"
-              >
-                <ShoppingBag className="w-3.5 h-3.5 relative z-10 shrink-0" />
-                <span className="relative z-10">Add to Cart</span>
-              </button>
+            {!hasRange && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    addToCart(product, 1);
+                  }}
+                  className="relative overflow-hidden py-2 px-2 rounded-xl text-[11px] font-bold tracking-tight flex items-center justify-center gap-1 cursor-pointer bg-gradient-to-b from-sky-400/25 via-blue-500/20 to-blue-600/30 hover:from-sky-400/40 hover:to-blue-600/45 text-blue-950 border border-blue-300/80 backdrop-blur-md shadow-[inset_0_1px_1px_rgba(255,255,255,0.92),0_4px_12px_rgba(37,99,235,0.14)] active:scale-95 transition-all whitespace-nowrap before:absolute before:inset-x-0 before:top-0 before:h-1/2 before:bg-gradient-to-b before:from-white/55 before:to-transparent before:pointer-events-none"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 relative z-10 shrink-0" />
+                  <span className="relative z-10">Add to Cart</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  triggerBuyNowModal(product, 1);
-                }}
-                className="relative overflow-hidden py-2 px-2 rounded-xl text-[11px] font-extrabold tracking-tight flex items-center justify-center gap-1 cursor-pointer bg-gradient-to-b from-emerald-400/30 via-emerald-500/25 to-teal-600/35 hover:from-emerald-400/45 hover:to-teal-600/50 text-emerald-950 border border-emerald-300/85 backdrop-blur-md shadow-[inset_0_1px_1px_rgba(255,255,255,0.92),0_4px_14px_rgba(16,185,129,0.18)] active:scale-95 transition-all whitespace-nowrap before:absolute before:inset-x-0 before:top-0 before:h-1/2 before:bg-gradient-to-b before:from-white/55 before:to-transparent before:pointer-events-none"
-              >
-                <Zap className="w-3.5 h-3.5 relative z-10 shrink-0" />
-                <span className="relative z-10">Buy Now</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerBuyNowModal(product, 1);
+                  }}
+                  className="relative overflow-hidden py-2 px-2 rounded-xl text-[11px] font-extrabold tracking-tight flex items-center justify-center gap-1 cursor-pointer bg-gradient-to-b from-emerald-400/30 via-emerald-500/25 to-teal-600/35 hover:from-emerald-400/45 hover:to-teal-600/50 text-emerald-950 border border-emerald-300/85 backdrop-blur-md shadow-[inset_0_1px_1px_rgba(255,255,255,0.92),0_4px_14px_rgba(16,185,129,0.18)] active:scale-95 transition-all whitespace-nowrap before:absolute before:inset-x-0 before:top-0 before:h-1/2 before:bg-gradient-to-b before:from-white/55 before:to-transparent before:pointer-events-none"
+                >
+                  <Zap className="w-3.5 h-3.5 relative z-10 shrink-0" />
+                  <span className="relative z-10">Buy Now</span>
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
