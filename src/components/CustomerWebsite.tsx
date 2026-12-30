@@ -539,80 +539,11 @@ export default function CustomerWebsite({
     r => r.email.toLowerCase() === user.email.toLowerCase() && r.status === 'active'
   ) : null;
 
-  // Calculate bulk pricing tier and reseller wholesale discounts
-  const bulkAndWholesaleDiscount = cart.reduce((acc, item) => {
-    let itemDiscount = 0;
-
-    // 1. Check if they qualify for any product-specific bulk tiers
-    if (item.product.bulkTiers && item.product.bulkTiers.length > 0) {
-      const qualifiedTier = [...item.product.bulkTiers]
-        .filter(tier => item.quantity >= tier.quantity)
-        .sort((a, b) => b.quantity - a.quantity)[0];
-      
-      if (qualifiedTier) {
-        if (qualifiedTier.price !== undefined) {
-          itemDiscount = (item.product.price - qualifiedTier.price) * item.quantity;
-        } else {
-          itemDiscount = (item.product.price * item.quantity) * (qualifiedTier.discountPercentage / 100);
-        }
-      }
-    }
-
-    // 2. If they are a verified active B2B reseller, they get at least Admin-configured wholesale discount
-    if (activeReseller && dealerSettings.dealerDiscountPct > 0) {
-      const resellerDiscount = (item.product.price * item.quantity) * (dealerSettings.dealerDiscountPct / 100);
-      itemDiscount = Math.max(itemDiscount, resellerDiscount);
-    }
-
-    return acc + itemDiscount;
-  }, 0);
-
-  // Pricing calculations
-  const subtotal = cart.reduce((acc, item) => acc + (item.product.price * item.quantity), 0);
-
-  // Exact Dealer Rule:
-  // When an active Dealer orders, their Dealer/Wholesale Discount is SAVED into Cash Back Wallet (not subtracted from checkout invoice).
-  const dealerCashbackToEarn = activeReseller
-    ? Math.max(0, Math.round(bulkAndWholesaleDiscount * 100) / 100)
-    : 0;
-  const instantBulkDiscount = activeReseller ? 0 : bulkAndWholesaleDiscount;
-
-  let discount = instantBulkDiscount;
-
-  if (appliedCoupon) {
-    if (appliedCoupon.discountType === 'percentage') {
-      discount += (subtotal - instantBulkDiscount) * (appliedCoupon.value / 100);
-    } else {
-      discount += appliedCoupon.value;
-    }
-  }
-
-  // Inject B2C Referral discount of 5% (only if NOT already logged in as active reseller, on remaining amount after other discounts)
-  let referralDiscountAmount = 0;
-  if (isReferralApplied && appliedReferral && !activeReseller) {
-    referralDiscountAmount = (subtotal - discount) * 0.05;
-    discount += referralDiscountAmount;
-  }
-
-  // Extra Prepaid Order Discount (Admin-configurable, matching pcdealsindia.com model)
-  const prepaidDiscountRate = dealerSettings.prepaidDiscountEnabled ? dealerSettings.prepaidDiscountPct : 0;
-  const prepaidDiscountAmount = prepaidDiscountRate > 0
-    ? Math.max(0, Math.round((subtotal - discount) * (prepaidDiscountRate / 100) * 100) / 100)
-    : 0;
-  if (prepaidDiscountAmount > 0) {
-    discount += prepaidDiscountAmount;
-  }
-
-  if (subtotal - discount < 0) discount = subtotal;
-  const total = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
-
   // Cash Back Wallet (₹50 per software key redemption rule) & Prepaid Wallet state
   const [useCashbackBalance, setUseCashbackBalance] = useState<boolean>(true);
   const [useWalletBalance, setUseWalletBalance] = useState<boolean>(true);
 
   const cashbackRedeemPerKey = Math.max(0, Number(dealerSettings.cashbackRedeemPerKey ?? 50));
-  const cartSoftwareKeys = countSoftwareKeysInItems(cart);
-  const maxCashbackForCart = Math.round(cartSoftwareKeys * cashbackRedeemPerKey * 100) / 100;
   const availableCashback = user
     ? computeCashbackBalance(walletTransactions, [
         activeReseller?.userId,
@@ -620,22 +551,131 @@ export default function CustomerWebsite({
         (user.email || '').toLowerCase().trim()
       ])
     : 0;
-  const cashbackDeduction =
-    useCashbackBalance && availableCashback > 0 && maxCashbackForCart > 0
-      ? Math.round(Math.min(availableCashback, maxCashbackForCart, total) * 100) / 100
-      : 0;
 
   // Determine available prepaid wallet balance for active reseller or logged-in customer
-  const availableWallet = activeReseller 
-    ? activeReseller.walletBalance 
+  const availableWallet = activeReseller
+    ? activeReseller.walletBalance
     : (user?.walletBalance !== undefined ? user.walletBalance : 0);
 
-  const remainingAfterCashback = Math.max(0, Math.round((total - cashbackDeduction) * 100) / 100);
-  const walletDeduction = (useWalletBalance && availableWallet > 0) 
-    ? Math.round(Math.min(availableWallet, remainingAfterCashback) * 100) / 100
-    : 0;
+  const prepaidDiscountRate = dealerSettings.prepaidDiscountEnabled ? dealerSettings.prepaidDiscountPct : 0;
 
-  const netPayable = Math.max(0, Math.round((remainingAfterCashback - walletDeduction) * 100) / 100);
+  // Shared pricing calculator used identically by Cart Drawer, Buy Now Modal & Checkout Submission
+  const calculatePricingForItems = (items: { product: Product; quantity: number }[]) => {
+    const itemsSubtotal = items.reduce((acc, item) => acc + (Number(item.product?.price || 0) * Math.max(1, Number(item.quantity || 1))), 0);
+    const itemsBulkAndWholesale = items.reduce((acc, item) => {
+      const qty = Math.max(1, Number(item.quantity || 1));
+      const basePrice = Number(item.product?.price || 0);
+      let itemDiscount = 0;
+
+      // 1. Check if they qualify for any product-specific bulk tiers
+      if (item.product?.bulkTiers && item.product.bulkTiers.length > 0) {
+        const qualifiedTier = [...item.product.bulkTiers]
+          .filter(tier => qty >= tier.quantity)
+          .sort((a, b) => b.quantity - a.quantity)[0];
+
+        if (qualifiedTier) {
+          if (qualifiedTier.price !== undefined) {
+            itemDiscount = Math.max(0, (basePrice - qualifiedTier.price) * qty);
+          } else {
+            itemDiscount = (basePrice * qty) * (qualifiedTier.discountPercentage / 100);
+          }
+        }
+      }
+
+      // 2. If they are a verified active B2B reseller, they get at least Admin-configured wholesale discount
+      if (activeReseller && dealerSettings.dealerDiscountPct > 0) {
+        const resellerDiscount = (basePrice * qty) * (dealerSettings.dealerDiscountPct / 100);
+        itemDiscount = Math.max(itemDiscount, resellerDiscount);
+      }
+
+      return acc + itemDiscount;
+    }, 0);
+
+    // Exact Dealer Rule:
+    // When an active Dealer orders, their Dealer/Wholesale Discount is SAVED into Cash Back Wallet (not subtracted from checkout invoice).
+    const itemsDealerCashbackToEarn = activeReseller
+      ? Math.max(0, Math.round(itemsBulkAndWholesale * 100) / 100)
+      : 0;
+    const itemsInstantBulkDiscount = activeReseller ? 0 : itemsBulkAndWholesale;
+
+    let itemsCouponDiscount = 0;
+    let itemsDiscount = itemsInstantBulkDiscount;
+
+    if (appliedCoupon && itemsSubtotal >= (Number(appliedCoupon.minSpend) || 0)) {
+      if (appliedCoupon.discountType === 'percentage') {
+        itemsCouponDiscount = (itemsSubtotal - itemsInstantBulkDiscount) * (appliedCoupon.value / 100);
+      } else {
+        itemsCouponDiscount = appliedCoupon.value;
+      }
+      itemsDiscount += itemsCouponDiscount;
+    }
+
+    // Inject B2C Referral discount of 5% (only if NOT already logged in as active reseller, on remaining amount after other discounts)
+    let itemsReferralDiscount = 0;
+    if (isReferralApplied && appliedReferral && !activeReseller) {
+      itemsReferralDiscount = Math.max(0, (itemsSubtotal - itemsDiscount) * 0.05);
+      itemsDiscount += itemsReferralDiscount;
+    }
+
+    // Extra Prepaid / Cash Order Discount (Admin-configurable, matching pcdealsindia.com model)
+    const itemsPrepaidDiscount = prepaidDiscountRate > 0
+      ? Math.max(0, Math.round((itemsSubtotal - itemsDiscount) * (prepaidDiscountRate / 100) * 100) / 100)
+      : 0;
+    if (itemsPrepaidDiscount > 0) {
+      itemsDiscount += itemsPrepaidDiscount;
+    }
+
+    if (itemsSubtotal - itemsDiscount < 0) itemsDiscount = itemsSubtotal;
+    const itemsTotal = Math.max(0, Math.round((itemsSubtotal - itemsDiscount) * 100) / 100);
+
+    const itemsSoftwareKeys = countSoftwareKeysInItems(items);
+    const itemsMaxCashback = Math.round(itemsSoftwareKeys * cashbackRedeemPerKey * 100) / 100;
+    const itemsCashbackDeduction =
+      useCashbackBalance && availableCashback > 0 && itemsMaxCashback > 0
+        ? Math.round(Math.min(availableCashback, itemsMaxCashback, itemsTotal) * 100) / 100
+        : 0;
+
+    const itemsRemainingAfterCashback = Math.max(0, Math.round((itemsTotal - itemsCashbackDeduction) * 100) / 100);
+    const itemsWalletDeduction = (useWalletBalance && availableWallet > 0)
+      ? Math.round(Math.min(availableWallet, itemsRemainingAfterCashback) * 100) / 100
+      : 0;
+
+    const itemsNetPayable = Math.max(0, Math.round((itemsRemainingAfterCashback - itemsWalletDeduction) * 100) / 100);
+
+    return {
+      subtotal: itemsSubtotal,
+      bulkAndWholesaleDiscount: itemsBulkAndWholesale,
+      dealerCashbackToEarn: itemsDealerCashbackToEarn,
+      instantBulkDiscount: itemsInstantBulkDiscount,
+      couponDiscountAmount: itemsCouponDiscount,
+      referralDiscountAmount: itemsReferralDiscount,
+      prepaidDiscountAmount: itemsPrepaidDiscount,
+      discount: itemsDiscount,
+      total: itemsTotal,
+      softwareKeys: itemsSoftwareKeys,
+      maxCashback: itemsMaxCashback,
+      cashbackDeduction: itemsCashbackDeduction,
+      remainingAfterCashback: itemsRemainingAfterCashback,
+      walletDeduction: itemsWalletDeduction,
+      netPayable: itemsNetPayable
+    };
+  };
+
+  const cartPricing = calculatePricingForItems(cart);
+  const bulkAndWholesaleDiscount = cartPricing.bulkAndWholesaleDiscount;
+  const subtotal = cartPricing.subtotal;
+  const dealerCashbackToEarn = cartPricing.dealerCashbackToEarn;
+  const instantBulkDiscount = cartPricing.instantBulkDiscount;
+  const referralDiscountAmount = cartPricing.referralDiscountAmount;
+  const prepaidDiscountAmount = cartPricing.prepaidDiscountAmount;
+  const discount = cartPricing.discount;
+  const total = cartPricing.total;
+  const cartSoftwareKeys = cartPricing.softwareKeys;
+  const maxCashbackForCart = cartPricing.maxCashback;
+  const cashbackDeduction = cartPricing.cashbackDeduction;
+  const remainingAfterCashback = cartPricing.remainingAfterCashback;
+  const walletDeduction = cartPricing.walletDeduction;
+  const netPayable = cartPricing.netPayable;
 
   // Auto-initiate dynamic UPI order when UPI QR payment modal opens
   React.useEffect(() => {
@@ -862,9 +902,10 @@ export default function CustomerWebsite({
     return { ok: true, serverBalance };
   };
 
-  const handleApplyCoupon = async (e: React.FormEvent) => {
+  const handleApplyCoupon = async (e: React.FormEvent, subtotalOverride?: number) => {
     e.preventDefault();
     if (!couponCodeInput) return;
+    const effectiveSubtotal = subtotalOverride !== undefined ? subtotalOverride : subtotal;
 
     try {
       const response = await fetch('/api/coupons/validate', {
@@ -872,7 +913,7 @@ export default function CustomerWebsite({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           couponCode: couponCodeInput,
-          subtotal,
+          subtotal: effectiveSubtotal,
           coupons
         })
       });
@@ -911,12 +952,12 @@ export default function CustomerWebsite({
         addNotification('Limit Reached', 'This coupon usage limit has been reached.', 'error');
         return;
       }
-      if (subtotal < found.minSpend) {
+      if (effectiveSubtotal < found.minSpend) {
         addNotification('Min Spend Unmet', `This coupon requires a minimum subtotal of ₹${found.minSpend}.`, 'warning');
         return;
       }
       setAppliedCoupon(found);
-      addNotification('Coupon Applied', `Code ${found.code} successfully added! Saved ₹${(found.discountType === 'percentage' ? subtotal * (found.value / 100) : found.value).toFixed(2)}.`, 'success');
+      addNotification('Coupon Applied', `Code ${found.code} successfully added! Saved ₹${(found.discountType === 'percentage' ? effectiveSubtotal * (found.value / 100) : found.value).toFixed(2)}.`, 'success');
     }
   };
 
@@ -1220,27 +1261,14 @@ export default function CustomerWebsite({
     setIsCheckoutOpen(false);
     setIsInitiatingRazorpay(true);
 
-    // Compute exact payable amounts for activeCart
-    const activeSubtotal = activeCart.reduce((s, it) => s + Number(it.product?.price || 0) * Math.max(1, Number(it.quantity || 1)), 0);
-    const activeSoftwareKeys = countSoftwareKeysInItems(activeCart);
-    const activeMaxCb = Math.round(activeSoftwareKeys * cashbackRedeemPerKey * 100) / 100;
-    const activeCashbackDeduction = cartOverride
-      ? (useCashbackBalance && availableCashback > 0 && activeMaxCb > 0
-          ? Math.round(Math.min(availableCashback, activeMaxCb, activeSubtotal) * 100) / 100
-          : 0)
-      : cashbackDeduction;
-    const activeRemainingAfterCb = Math.max(0, Math.round((activeSubtotal - activeCashbackDeduction) * 100) / 100);
-    const activeNetPayable = cartOverride
-      ? Math.max(0, Math.round((activeRemainingAfterCb - (useWalletBalance ? Math.min(availableWallet, activeRemainingAfterCb) : 0)) * 100) / 100)
-      : netPayable;
-    const activeWalletDeduction = cartOverride
-      ? (useWalletBalance ? Math.round(Math.min(availableWallet, activeRemainingAfterCb) * 100) / 100 : 0)
-      : walletDeduction;
-    const activeDealerCashbackToEarn = cartOverride
-      ? (activeReseller && dealerSettings.dealerDiscountPct > 0
-          ? Math.round(activeSubtotal * (dealerSettings.dealerDiscountPct / 100) * 100) / 100
-          : 0)
-      : dealerCashbackToEarn;
+    // Compute exact payable amounts for activeCart using shared pricing calculator
+    const activePricing = calculatePricingForItems(activeCart);
+    const activeSubtotal = activePricing.subtotal;
+    const activeDiscount = activePricing.discount;
+    const activeCashbackDeduction = activePricing.cashbackDeduction;
+    const activeWalletDeduction = activePricing.walletDeduction;
+    const activeNetPayable = activePricing.netPayable;
+    const activeDealerCashbackToEarn = activePricing.dealerCashbackToEarn;
 
     try {
       // If order is fully covered by Wallet balance (Net Payable is 0)
@@ -1299,9 +1327,7 @@ export default function CustomerWebsite({
           customerPhone: activePhone,
           items: activeCart.map(item => ({ product: item.product, quantity: item.quantity })),
           subtotal: activeSubtotal,
-          discount: cartOverride
-            ? activeWalletDeduction + activeCashbackDeduction
-            : discount + activeWalletDeduction + activeCashbackDeduction,
+          discount: activeDiscount + activeWalletDeduction + activeCashbackDeduction,
           walletAmountUsed: activeWalletDeduction > 0 ? activeWalletDeduction : undefined,
           cashbackAmountUsed: activeCashbackDeduction > 0 ? activeCashbackDeduction : undefined,
           cashbackEarned: activeDealerCashbackToEarn > 0 ? activeDealerCashbackToEarn : undefined,
@@ -1396,9 +1422,7 @@ export default function CustomerWebsite({
           shippingCity,
           shippingPin,
           couponCode: appliedCoupon?.code || undefined,
-          discount: cartOverride
-            ? activeWalletDeduction + activeCashbackDeduction
-            : discount + activeWalletDeduction + activeCashbackDeduction,
+          discount: activeDiscount + activeWalletDeduction + activeCashbackDeduction,
           walletAmountUsed: activeWalletDeduction > 0 ? activeWalletDeduction : undefined,
           cashbackAmountUsed: activeCashbackDeduction > 0 ? activeCashbackDeduction : undefined,
           cashbackEarned: activeDealerCashbackToEarn > 0 ? activeDealerCashbackToEarn : undefined,
@@ -6797,11 +6821,12 @@ export default function CustomerWebsite({
         </div>
       )}
 
-      {/* 4.5. High-fidelity Interactive Order Summary Dialog Box (Exactly matching user uploaded image reference) */}
+      {/* 4.5. High-fidelity Interactive Order Summary Dialog Box */}
       {isBuyNowModalOpen && buyNowProduct && (() => {
-        const currentPricing = getPricingForQty(buyNowProduct, buyNowQty);
-        const originalPriceTotal = buyNowProduct.price * buyNowQty;
-        const discountTotal = currentPricing.savings;
+        const buyNowItems = [{ product: buyNowProduct, quantity: buyNowQty }];
+        const bp = calculatePricingForItems(buyNowItems);
+        const unitBasePrice = Number(buyNowProduct.price || 0);
+        const fmt = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
         const handleSecurePay = () => {
           if (!user) {
@@ -6814,28 +6839,27 @@ export default function CustomerWebsite({
             }
             return;
           }
-          
+
           if (buyNowProduct.stock <= 0) {
             addNotification('Out of Stock', 'This item is currently unavailable.', 'warning');
             return;
           }
 
-          // Rapid Direct Razorpay Checkout: Set cart exclusively to this product & quantity
-          const rapidCart = [{ product: buyNowProduct, quantity: buyNowQty }];
-          setCart(rapidCart);
+          // Rapid Direct Razorpay / Wallet Checkout: Set cart exclusively to this product & quantity
+          setCart(buyNowItems);
           setIsBuyNowModalOpen(false);
-          startCheckout(rapidCart);
+          startCheckout(buyNowItems);
         };
 
         return (
           <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-end p-4 sm:p-8 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200" id="buy-now-dialog">
-            <div className="relative bg-white rounded-3xl w-full max-w-sm sm:max-w-[360px] shadow-2xl overflow-hidden animate-in slide-in-from-right-8 duration-300 border border-slate-200/80 font-sans">
-              
+            <div className="relative bg-white rounded-3xl w-full max-w-sm sm:max-w-[400px] max-h-[92vh] overflow-y-auto shadow-2xl animate-in slide-in-from-right-8 duration-300 border border-slate-200/80 font-sans">
+
               {/* Header: Dark Blue Container with SECURE CHECKOUT Badge */}
-              <div className="bg-gradient-to-r from-[#12305B] via-[#1A4580] to-[#122A4E] text-white p-5 sm:p-6 relative text-center flex flex-col items-center justify-center">
-                
-                {/* Top Pill Badge */}
-                <span className="inline-flex items-center gap-1.5 text-[9px] font-black uppercase tracking-wider bg-blue-400/25 border border-blue-300/30 text-blue-100 px-3 py-1 rounded-full shadow-sm mb-2.5">
+              <div className="bg-gradient-to-r from-[#12305B] via-[#1A4580] to-[#122A4E] text-white p-5 relative text-center flex flex-col items-center justify-center sticky top-0 z-10">
+
+                {/* Top Badge */}
+                <span className="inline-flex items-center gap-1.5 text-[9px] font-black uppercase tracking-wider bg-blue-400/25 border border-blue-300/30 text-blue-100 px-3 py-1 rounded-full shadow-sm mb-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                   SECURE CHECKOUT
                 </span>
@@ -6849,7 +6873,7 @@ export default function CustomerWebsite({
                 </div>
 
                 {/* Close 'X' Circular Button */}
-                <button 
+                <button
                   type="button"
                   onClick={() => setIsBuyNowModalOpen(false)}
                   className="absolute top-4 right-4 w-7 h-7 bg-white/15 hover:bg-white/25 text-white rounded-full flex items-center justify-center transition-colors cursor-pointer"
@@ -6860,16 +6884,16 @@ export default function CustomerWebsite({
               </div>
 
               {/* White Card Body */}
-              <div className="p-5 sm:p-6 space-y-4 bg-white text-slate-800">
-                
+              <div className="p-5 space-y-3.5 bg-white text-slate-800">
+
                 {/* Item & Quantity Selector Header */}
                 <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-slate-900 truncate">{buyNowProduct.name}</p>
-                    <p className="text-[10px] text-slate-500 font-mono">₹{currentPricing.unitPrice.toFixed(2)} / unit</p>
+                    <p className="text-[10px] text-slate-500 font-mono">₹{fmt(unitBasePrice)} / unit</p>
                   </div>
                   <div className="flex items-center border border-slate-300 rounded-xl bg-white p-0.5 shrink-0">
-                    <button 
+                    <button
                       type="button"
                       onClick={() => setBuyNowQty(prev => Math.max(1, prev - 1))}
                       className="w-6 h-6 flex items-center justify-center font-bold text-slate-500 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
@@ -6877,7 +6901,7 @@ export default function CustomerWebsite({
                       -
                     </button>
                     <span className="w-7 text-center font-black text-xs font-mono text-slate-900">{buyNowQty}</span>
-                    <button 
+                    <button
                       type="button"
                       onClick={() => setBuyNowQty(prev => prev + 1)}
                       className="w-6 h-6 flex items-center justify-center font-bold text-slate-500 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
@@ -6918,81 +6942,241 @@ export default function CustomerWebsite({
                   </div>
                 )}
 
-                {/* Pricing Breakdown Rows */}
-                <div className="space-y-2.5 text-xs sm:text-sm">
-                  
-                  {availableWallet > 0 && (
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 my-1">
-                      <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800">
-                        <input
-                          type="checkbox"
-                          checked={useWalletBalance}
-                          onChange={(e) => setUseWalletBalance(e.target.checked)}
-                          className="w-4 h-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500 cursor-pointer"
-                        />
-                        <span className="flex items-center gap-1 text-emerald-950 font-bold">
-                          <Wallet className="w-3.5 h-3.5 text-emerald-600" />
-                          Use Wallet Balance
-                        </span>
-                        <span className="text-emerald-700 font-mono ml-auto text-[11px] font-bold">
-                          (Avail: ₹{availableWallet.toFixed(2)})
-                        </span>
-                      </label>
-                    </div>
-                  )}
-
-                  <div className="flex justify-between items-center text-slate-600 font-medium">
-                    <span>Subtotal ({buyNowQty} x ₹{currentPricing.unitPrice.toFixed(2)})</span>
-                    <span className="font-bold text-slate-900">Rs. {(currentPricing.unitPrice * buyNowQty).toFixed(2)}</span>
+                {/* Wallet, Cash Back & Dealer Discount System Panel */}
+                <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-3 space-y-2">
+                  <div className="flex items-center justify-between text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
+                    <span>Wallet & Cash Back</span>
+                    {!user && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (setPendingProduct && setIsAuthOpen) {
+                            setPendingProduct(buyNowProduct);
+                            setIsAuthOpen(true);
+                          }
+                        }}
+                        className="text-blue-600 hover:underline normal-case tracking-normal font-bold cursor-pointer"
+                      >
+                        Sign in to use
+                      </button>
+                    )}
                   </div>
 
-                  {discountTotal > 0 && (
-                    <div className="flex justify-between items-center text-emerald-600 font-bold">
-                      <span>Quantity Discount</span>
-                      <span>- Rs. {discountTotal.toFixed(2)}</span>
+                  {/* Active Dealer Discount -> Cash Back Reward Preview */}
+                  {activeReseller && bp.dealerCashbackToEarn > 0 && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-amber-900 font-bold text-[11px]">
+                      <span className="flex items-center gap-1.5">
+                        <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>Dealer Discount → Cash Back ({dealerSettings.dealerDiscountPct}%)</span>
+                      </span>
+                      <span className="font-mono text-emerald-700 whitespace-nowrap">
+                        +₹{fmt(bp.dealerCashbackToEarn)}
+                      </span>
                     </div>
                   )}
 
-                  {useWalletBalance && Math.min(availableWallet, currentPricing.totalActual) > 0 && (
+                  {/* Cash Back / Cash Discount Redemption (₹50 per software key) */}
+                  {availableCashback > 0 && bp.maxCashback > 0 ? (
+                    <label className="flex items-center gap-2 bg-amber-50/90 border border-amber-200 rounded-xl p-2.5 cursor-pointer text-[11px] font-bold text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={useCashbackBalance}
+                        onChange={(e) => setUseCashbackBalance(e.target.checked)}
+                        className="w-4 h-4 text-amber-600 border-slate-300 rounded focus:ring-amber-500 cursor-pointer shrink-0"
+                      />
+                      <span className="flex items-center gap-1 text-amber-950 font-bold leading-tight">
+                        <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>Use Cash Back ({bp.softwareKeys} key{bp.softwareKeys > 1 ? 's' : ''} × ₹{cashbackRedeemPerKey})</span>
+                      </span>
+                      <span className="text-amber-700 font-mono ml-auto text-[10.5px] font-bold whitespace-nowrap">
+                        Avail: ₹{fmt(availableCashback)}
+                      </span>
+                    </label>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 bg-white border border-amber-200/80 rounded-xl px-2.5 py-2 text-[11px]">
+                      <span className="flex items-center gap-1.5 font-bold text-amber-900">
+                        <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>Cash Back Wallet</span>
+                      </span>
+                      <span className="text-right font-mono text-[10.5px] text-slate-600">
+                        ₹{fmt(availableCashback)}
+                        {bp.maxCashback > 0 && (
+                          <span className="text-amber-700 font-bold"> • ₹{cashbackRedeemPerKey}/key</span>
+                        )}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Prepaid Wallet Balance Redemption */}
+                  {availableWallet > 0 ? (
+                    <label className="flex items-center gap-2 bg-emerald-50/90 border border-emerald-200 rounded-xl p-2.5 cursor-pointer text-[11px] font-bold text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={useWalletBalance}
+                        onChange={(e) => setUseWalletBalance(e.target.checked)}
+                        className="w-4 h-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500 cursor-pointer shrink-0"
+                      />
+                      <span className="flex items-center gap-1 text-emerald-950 font-bold leading-tight">
+                        <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Use Prepaid Wallet</span>
+                      </span>
+                      <span className="text-emerald-700 font-mono ml-auto text-[10.5px] font-bold whitespace-nowrap">
+                        Avail: ₹{fmt(availableWallet)}
+                      </span>
+                    </label>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 bg-white border border-emerald-200/80 rounded-xl px-2.5 py-2 text-[11px]">
+                      <span className="flex items-center gap-1.5 font-bold text-emerald-900">
+                        <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Prepaid Wallet</span>
+                      </span>
+                      <span className="font-mono text-[10.5px] text-slate-600">
+                        ₹{fmt(availableWallet)}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Cash / Prepaid Discount Rate Badge */}
+                  {prepaidDiscountRate > 0 && (
+                    <div className="flex items-center justify-between gap-2 bg-blue-50/90 border border-blue-200 rounded-xl px-2.5 py-1.5 text-[11px] text-blue-900 font-bold">
+                      <span>Cash / Prepaid Order Discount ({prepaidDiscountRate}%)</span>
+                      <span className="font-mono text-blue-700 whitespace-nowrap">-₹{fmt(bp.prepaidDiscountAmount)}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Coupon / Discount Code Input */}
+                {!appliedCoupon ? (
+                  <form
+                    onSubmit={(e) => handleApplyCoupon(e, bp.subtotal)}
+                    className="flex gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      placeholder="Coupon / Discount code"
+                      value={couponCodeInput}
+                      onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                      className="flex-1 min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0"
+                    >
+                      Apply
+                    </button>
+                  </form>
+                ) : (
+                  <div className="bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 flex items-center justify-between text-xs">
+                    <span className="font-bold text-blue-800">
+                      Coupon: {appliedCoupon.code}
+                      {bp.subtotal < (Number(appliedCoupon.minSpend) || 0) && (
+                        <span className="block text-[10px] font-medium text-amber-700">
+                          Min order ₹{appliedCoupon.minSpend} required
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => { setAppliedCoupon(null); addNotification('Coupon Removed', 'Order summary updated.', 'info'); }}
+                      className="text-[11px] text-red-600 hover:underline font-bold cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+
+                {/* Pricing Breakdown Rows */}
+                <div className="space-y-2 text-xs border-t border-slate-200 pt-3">
+                  <div className="flex justify-between items-center text-slate-600 font-medium">
+                    <span>Subtotal ({buyNowQty} × ₹{fmt(unitBasePrice)})</span>
+                    <span className="font-bold text-slate-900 font-mono">Rs. {fmt(bp.subtotal)}</span>
+                  </div>
+
+                  {!activeReseller && bp.instantBulkDiscount > 0 && (
+                    <div className="flex justify-between items-center text-emerald-600 font-bold">
+                      <span>Bulk / Quantity Discount</span>
+                      <span className="font-mono">- Rs. {fmt(bp.instantBulkDiscount)}</span>
+                    </div>
+                  )}
+
+                  {bp.couponDiscountAmount > 0 && appliedCoupon && (
+                    <div className="flex justify-between items-center text-blue-600 font-bold">
+                      <span>Coupon Discount ({appliedCoupon.code})</span>
+                      <span className="font-mono">- Rs. {fmt(bp.couponDiscountAmount)}</span>
+                    </div>
+                  )}
+
+                  {bp.referralDiscountAmount > 0 && (
+                    <div className="flex justify-between items-center text-indigo-600 font-bold">
+                      <span>Partner Referral Discount (5%)</span>
+                      <span className="font-mono">- Rs. {fmt(bp.referralDiscountAmount)}</span>
+                    </div>
+                  )}
+
+                  {bp.prepaidDiscountAmount > 0 && (
+                    <div className="flex justify-between items-center text-blue-700 font-bold">
+                      <span>Cash / Prepaid Discount ({prepaidDiscountRate}%)</span>
+                      <span className="font-mono">- Rs. {fmt(bp.prepaidDiscountAmount)}</span>
+                    </div>
+                  )}
+
+                  {useCashbackBalance && bp.cashbackDeduction > 0 && (
+                    <div className="flex justify-between items-center text-amber-700 font-extrabold">
+                      <span className="flex items-center gap-1">
+                        <Coins className="w-3.5 h-3.5 text-amber-600" />
+                        Cash Back Used ({bp.softwareKeys} key{bp.softwareKeys > 1 ? 's' : ''} × ₹{cashbackRedeemPerKey})
+                      </span>
+                      <span className="font-mono">- Rs. {fmt(bp.cashbackDeduction)}</span>
+                    </div>
+                  )}
+
+                  {useWalletBalance && bp.walletDeduction > 0 && (
                     <div className="flex justify-between items-center text-emerald-600 font-extrabold">
                       <span className="flex items-center gap-1">
-                        <Wallet className="w-3.5 h-3.5 text-emerald-600" /> Wallet Balance Used
+                        <Wallet className="w-3.5 h-3.5 text-emerald-600" /> Prepaid Wallet Used
                       </span>
-                      <span>- Rs. {Math.min(availableWallet, currentPricing.totalActual).toFixed(2)}</span>
+                      <span className="font-mono">- Rs. {fmt(bp.walletDeduction)}</span>
                     </div>
                   )}
 
-                  <div className="border-t border-slate-150 pt-3 flex justify-between items-center">
-                    <span className="text-xs sm:text-sm font-extrabold text-slate-800">Payable Amount</span>
-                    <span className="text-lg sm:text-xl font-black text-[#155cb0] font-sans">
-                      Rs. {Math.max(0, currentPricing.totalActual - (useWalletBalance ? Math.min(availableWallet, currentPricing.totalActual) : 0)).toFixed(2)}
+                  <div className="border-t border-slate-200 pt-2.5 flex justify-between items-center">
+                    <span className="text-xs sm:text-sm font-extrabold text-slate-800">
+                      {(bp.walletDeduction > 0 || bp.cashbackDeduction > 0) ? 'Net Payable Amount' : 'Payable Amount'}
+                    </span>
+                    <span className="text-lg sm:text-xl font-black text-[#155cb0] font-mono">
+                      Rs. {fmt(bp.netPayable)}
                     </span>
                   </div>
                 </div>
 
                 {/* Action Pay Button */}
-                <button 
+                <button
                   type="button"
                   onClick={handleSecurePay}
-                  className="w-full py-3.5 bg-[#1a73e8] hover:bg-[#155cb0] text-white font-black text-xs sm:text-sm rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 font-sans uppercase tracking-wider active:scale-[0.98]"
+                  disabled={isInitiatingRazorpay}
+                  className="w-full py-3.5 bg-[#1a73e8] hover:bg-[#155cb0] disabled:opacity-60 text-white font-black text-xs sm:text-sm rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 font-sans uppercase tracking-wider active:scale-[0.98]"
                 >
                   <Lock className="w-4 h-4" />
-                  <span>Pay Securely Now</span>
+                  <span>
+                    {bp.netPayable === 0
+                      ? 'Confirm & Pay with Wallet'
+                      : `Pay Securely (Rs. ${fmt(bp.netPayable)})`}
+                  </span>
                 </button>
 
                 {/* Trust Badges */}
-                <div className="border-t border-slate-100 pt-4 space-y-2.5 text-xs text-slate-600">
-                  <div className="flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-amber-500 shrink-0 fill-amber-100" />
+                <div className="border-t border-slate-100 pt-3 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                  <div className="flex items-center gap-1">
+                    <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0 fill-amber-100" />
                     <span className="font-bold text-slate-700">Instant Delivery</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-blue-500 shrink-0" />
+                  <div className="flex items-center gap-1">
+                    <FileText className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                     <span className="font-bold text-slate-700">GST Invoice</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 fill-emerald-100" />
-                    <span className="font-bold text-slate-700">Genuine License</span>
+                  <div className="flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 fill-emerald-100" />
+                    <span className="font-bold text-slate-700">Genuine Key</span>
                   </div>
                 </div>
 
