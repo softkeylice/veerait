@@ -53,7 +53,8 @@ import {
   sanitizeDealerSettings,
   getCashbackPercentForSettings,
   computeCashbackBalance,
-  countSoftwareKeysInItems
+  countSoftwareKeysInItems,
+  computeStrictCashbackRedemption
 } from "./src/utils/dealerSettings";
 import { CATALOG_CATEGORIES, CATALOG_PRODUCTS } from "./src/data/pcdealsCatalog";
 
@@ -4068,9 +4069,15 @@ app.use(async (req, res, next) => {
 
       const dealerSettingsForOrder = await loadDealerSettingsUnified();
       const perKeyRateForOrder = Math.max(0, Number(dealerSettingsForOrder.cashbackRedeemPerKey ?? 50));
-      const maxCashbackByKeys = Math.round(countSoftwareKeysInItems(Array.isArray(cart) ? cart : []) * perKeyRateForOrder * 100) / 100;
+      const orderSoftwareKeys = countSoftwareKeysInItems(Array.isArray(cart) ? cart : []);
       const requestedCbAmt = Math.max(0, Math.round(Number(cashbackAmountUsed || 0) * 100) / 100);
-      const cappedCbAmt = Math.min(requestedCbAmt, maxCashbackByKeys);
+      const strictOrderCb = computeStrictCashbackRedemption({
+        availableCashback: requestedCbAmt,
+        softwareKeys: orderSoftwareKeys,
+        orderTotal: Number(subtotal || total || amount || 0),
+        perKeyRate: perKeyRateForOrder
+      });
+      const cappedCbAmt = strictOrderCb.amount;
 
       const payments = await syncPaymentsFromSupabase();
       const newPayment: PaymentRecord = {
@@ -8494,11 +8501,9 @@ app.use(async (req, res, next) => {
 
     const dealerSettings = await loadDealerSettingsUnified();
     const perKeyRate = Math.max(0, Number(dealerSettings.cashbackRedeemPerKey ?? 50));
-    const maxByKeys = Math.round(softwareKeyCount * perKeyRate * 100) / 100;
     if (softwareKeyCount <= 0 || perKeyRate <= 0) {
       return { ok: false, error: "Cash Back redemption is only available on software key orders." };
     }
-    const cappedRequest = Math.min(requestedAmount, maxByKeys);
 
     const { db } = await loadUnifiedStoreDb();
     const reseller = db.resellers.find(
@@ -8521,6 +8526,23 @@ app.use(async (req, res, next) => {
       };
     }
 
+    // Strict exact-multiple rule: only exact multiples of perKeyRate (e.g. ₹50, ₹100, ₹150...) are allowed.
+    const strictRequested = computeStrictCashbackRedemption({
+      availableCashback: Math.min(availableCb, requestedAmount),
+      softwareKeys: softwareKeyCount,
+      orderTotal: requestedAmount,
+      perKeyRate
+    });
+    if (strictRequested.usableKeys <= 0 || strictRequested.amount <= 0) {
+      return {
+        ok: false,
+        error: `Cash Back can only be used in exact ₹${perKeyRate} multiples per key (Available: ₹${availableCb.toFixed(2)}, Keys: ${softwareKeyCount}).`,
+        cashbackBalance: availableCb
+      };
+    }
+    const cappedRequest = strictRequested.amount;
+    const usedKeysCount = strictRequested.usableKeys;
+
     if (availableCb < cappedRequest) {
       return {
         ok: false,
@@ -8537,7 +8559,7 @@ app.use(async (req, res, next) => {
       amount: cappedRequest,
       status: "completed",
       orderId,
-      description: `CashBack redeemed (${softwareKeyCount} key${softwareKeyCount > 1 ? "s" : ""} × ₹${perKeyRate} = ₹${maxByKeys} max) on Order #${orderId}`,
+      description: `CashBack redeemed (${usedKeysCount} key${usedKeysCount > 1 ? "s" : ""} × ₹${perKeyRate} = ₹${cappedRequest}) on Order #${orderId}`,
       createdAt: new Date().toISOString()
     };
 

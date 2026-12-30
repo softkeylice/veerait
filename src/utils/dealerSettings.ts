@@ -206,3 +206,58 @@ export function countSoftwareKeysInItems(items: any[]): number {
   }
   return count;
 }
+
+/**
+ * Strict per-key multiple Cash Back redemption calculator.
+ * Cash Back can ONLY be redeemed in exact multiples of perKeyRate (e.g. ₹50, ₹100, ₹150...),
+ * capped by software key count, available Cash Back balance, and payable order total.
+ * Partial/odd amounts (e.g. ₹35 or ₹70 when perKeyRate is ₹50) are never used.
+ */
+export function computeStrictCashbackRedemption(params: {
+  availableCashback: number;
+  softwareKeys: number;
+  orderTotal: number;
+  perKeyRate: number;
+}): {
+  perKeyRate: number;
+  softwareKeys: number;
+  maxByKeys: number;
+  usableKeys: number;
+  amount: number;
+  remainingAfter: number;
+} {
+  const perKeyRate = Math.max(0, Math.round(Number(params.perKeyRate || 0) * 100) / 100);
+  const softwareKeys = Math.max(0, Math.floor(Number(params.softwareKeys || 0)));
+  const availableCashback = Math.max(0, Math.round(Number(params.availableCashback || 0) * 100) / 100);
+  const orderTotal = Math.max(0, Math.round(Number(params.orderTotal || 0) * 100) / 100);
+
+  if (perKeyRate <= 0 || softwareKeys <= 0) {
+    return {
+      perKeyRate,
+      softwareKeys,
+      maxByKeys: 0,
+      usableKeys: 0,
+      amount: 0,
+      remainingAfter: availableCashback
+    };
+  }
+
+  const maxByKeys = Math.round(softwareKeys * perKeyRate * 100) / 100;
+  // Avoid floating-point edge cases like 150.00 / 50 = 2.9999999999999996
+  const EPS = 1e-6;
+  const eligibleKeysByBalance = Math.floor((availableCashback + EPS) / perKeyRate);
+  const eligibleKeysByTotal = Math.floor((orderTotal + EPS) / perKeyRate);
+  const usableKeys = Math.max(0, Math.min(softwareKeys, eligibleKeysByBalance, eligibleKeysByTotal));
+  const amount = Math.round(usableKeys * perKeyRate * 100) / 100;
+  const remainingAfter = Math.max(0, Math.round((availableCashback - amount) * 100) / 100);
+
+  return {
+    perKeyRate,
+    softwareKeys,
+    maxByKeys,
+    usableKeys,
+    amount,
+    remainingAfter
+  };
+}
+
