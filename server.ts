@@ -4066,6 +4066,12 @@ app.use(async (req, res, next) => {
 
       const simOrderId = "sim_order_" + Math.random().toString(36).substring(2, 10);
 
+      const dealerSettingsForOrder = await loadDealerSettingsUnified();
+      const perKeyRateForOrder = Math.max(0, Number(dealerSettingsForOrder.cashbackRedeemPerKey ?? 50));
+      const maxCashbackByKeys = Math.round(countSoftwareKeysInItems(Array.isArray(cart) ? cart : []) * perKeyRateForOrder * 100) / 100;
+      const requestedCbAmt = Math.max(0, Math.round(Number(cashbackAmountUsed || 0) * 100) / 100);
+      const cappedCbAmt = Math.min(requestedCbAmt, maxCashbackByKeys);
+
       const payments = await syncPaymentsFromSupabase();
       const newPayment: PaymentRecord = {
         orderId: isPlaceholder ? simOrderId : "",
@@ -4086,7 +4092,7 @@ app.use(async (req, res, next) => {
         subtotal: subtotal || total || amount,
         b2bReferralCode: b2bReferralCode || undefined,
         walletAmountUsed: Number(walletAmountUsed || 0) > 0 ? Math.round(Number(walletAmountUsed) * 100) / 100 : undefined,
-        cashbackAmountUsed: Number(cashbackAmountUsed || 0) > 0 ? Math.round(Number(cashbackAmountUsed) * 100) / 100 : undefined,
+        cashbackAmountUsed: cappedCbAmt > 0 ? cappedCbAmt : undefined,
         cashbackEarned: Number(cashbackEarned || 0) > 0 ? Math.round(Number(cashbackEarned) * 100) / 100 : undefined,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
@@ -8531,7 +8537,7 @@ app.use(async (req, res, next) => {
       amount: cappedRequest,
       status: "completed",
       orderId,
-      description: `CashBack redeemed (${softwareKeyCount} key${softwareKeyCount > 1 ? "s" : ""} × ₹${perKeyRate}/key) on Order #${orderId}`,
+      description: `CashBack redeemed (${softwareKeyCount} key${softwareKeyCount > 1 ? "s" : ""} × ₹${perKeyRate} = ₹${maxByKeys} max) on Order #${orderId}`,
       createdAt: new Date().toISOString()
     };
 
@@ -8667,7 +8673,7 @@ app.use(async (req, res, next) => {
       if (Array.isArray(cart) && cart.length > 0) {
         for (const item of cart) {
           const prod = item?.product || {};
-          if (String(prod.category || "software").toLowerCase() !== "software") continue;
+          if (String(prod.category || "software").toLowerCase() === "hardware") continue;
           const qty = Math.max(1, Number(item?.quantity || 1));
           const available = await getAuthoritativeAvailableKeyCount(prod);
           if (available !== null && available < qty) {
