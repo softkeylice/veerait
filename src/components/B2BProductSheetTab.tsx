@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback } from 'react';
+import React, { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import {
   FileSpreadsheet,
   Save,
@@ -76,6 +76,49 @@ function isRowDifferent(base: SheetDraftRow, draft: SheetDraftRow): boolean {
   return bTiers !== dTiers;
 }
 
+const COL_WIDTHS_STORAGE_KEY = 'veerait_b2b_sheet_col_widths_v1';
+
+const DEFAULT_COL_WIDTHS: number[] = [
+  44,  // #
+  240, // Product Name
+  140, // Category
+  140, // Validity / Users
+  200, // Details / Description
+  96,  // MRP (₹)
+  96,  // Offer (₹)
+  80,  // Disc (%)
+  84,  // Disc (₹)
+  100, // CB / Key (₹)
+  98,  // Net After CB
+  100, // Dealer CB
+  86,  // Prepaid
+  155, // Bulk Tiers
+  70,  // Stock
+  50   // Act
+];
+
+const COL_MIN_WIDTHS: number[] = [
+  36, 90, 70, 75, 80, 62, 62, 56, 56, 68, 64, 64, 60, 75, 50, 40
+];
+
+function loadSavedColWidths(): number[] {
+  try {
+    const raw = localStorage.getItem(COL_WIDTHS_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_COL_WIDTHS];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length === DEFAULT_COL_WIDTHS.length) {
+      return parsed.map((val, i) => {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return DEFAULT_COL_WIDTHS[i];
+        return Math.max(COL_MIN_WIDTHS[i], Math.min(800, Math.round(n)));
+      });
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [...DEFAULT_COL_WIDTHS];
+}
+
 export default function B2BProductSheetTab({
   products,
   setProducts,
@@ -95,6 +138,78 @@ export default function B2BProductSheetTab({
   const [saving, setSaving] = useState(false);
   const [lastSavedInfo, setLastSavedInfo] = useState<{ count: number; mysql: boolean; time: string } | null>(null);
   const [bulkModalProductId, setBulkModalProductId] = useState<string | null>(null);
+  const [colWidths, setColWidths] = useState<number[]>(() => loadSavedColWidths());
+  const [resizingColIdx, setResizingColIdx] = useState<number | null>(null);
+  const resizeStateRef = useRef<{ colIdx: number; startX: number; startWidth: number } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(colWidths));
+    } catch {
+      // ignore storage errors
+    }
+  }, [colWidths]);
+
+  const handleColResizeStart = useCallback(
+    (colIdx: number, e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startWidth = colWidths[colIdx] ?? DEFAULT_COL_WIDTHS[colIdx];
+      resizeStateRef.current = { colIdx, startX, startWidth };
+      setResizingColIdx(colIdx);
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        const st = resizeStateRef.current;
+        if (!st) return;
+        const delta = moveEvent.clientX - st.startX;
+        const minW = COL_MIN_WIDTHS[st.colIdx] ?? 48;
+        const nextW = Math.max(minW, Math.min(800, Math.round(st.startWidth + delta)));
+        setColWidths(prev => {
+          if (prev[st.colIdx] === nextW) return prev;
+          const copy = [...prev];
+          copy[st.colIdx] = nextW;
+          return copy;
+        });
+      };
+
+      const onPointerUp = () => {
+        resizeStateRef.current = null;
+        setResizingColIdx(null);
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+      };
+
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    },
+    [colWidths]
+  );
+
+  const resetColumnWidth = useCallback((colIdx: number) => {
+    setColWidths(prev => {
+      const copy = [...prev];
+      copy[colIdx] = DEFAULT_COL_WIDTHS[colIdx];
+      return copy;
+    });
+  }, []);
+
+  const resetAllColWidths = useCallback(() => {
+    setColWidths([...DEFAULT_COL_WIDTHS]);
+    addNotification('Column Widths Reset', 'All columns restored to default Excel widths.', 'info');
+  }, [addNotification]);
+
+  const totalTableWidth = useMemo(() => colWidths.reduce((sum, w) => sum + w, 0), [colWidths]);
+  const hasCustomWidths = useMemo(
+    () => colWidths.some((w, i) => w !== DEFAULT_COL_WIDTHS[i]),
+    [colWidths]
+  );
 
   const baseMap = useMemo(() => {
     const map = new Map<string, { product: Product; base: SheetDraftRow }>();
@@ -515,6 +630,16 @@ export default function B2BProductSheetTab({
             >
               Collapse All
             </button>
+            {hasCustomWidths && (
+              <button
+                type="button"
+                onClick={resetAllColWidths}
+                className="px-2 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 border border-indigo-200 rounded-lg cursor-pointer"
+                title="Reset all column widths to default"
+              >
+                Reset Widths
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -553,9 +678,9 @@ export default function B2BProductSheetTab({
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
           <div className="flex items-center gap-2">
-            <Database className="w-3.5 h-3.5 text-indigo-600" />
+            <Database className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
             <span>
-              Kisi bhi cell par click karke directly edit karein. Edit ki gayi rows <strong className="text-amber-700">amber highlight</strong> hongi — save karte hi <strong>live Hostinger MySQL</strong> me update ho jayegi.
+              Excel ki tarah kisi bhi column border ko <strong>drag karke width kam/jyada</strong> karein (double-click se default reset). Edit ki gayi rows <strong className="text-amber-700">amber highlight</strong> hongi — save karte hi <strong>live Hostinger MySQL</strong> me update ho jayegi.
             </span>
           </div>
           {lastSavedInfo && (
@@ -570,25 +695,60 @@ export default function B2BProductSheetTab({
       {/* Category-Wise Excel Grid */}
       <div className="bg-white border border-slate-300 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto max-h-[68vh]">
-          <table className="w-full border-collapse text-left text-[11px] min-w-[1480px]">
-            <thead className="sticky top-0 z-20 bg-slate-900 text-slate-100">
+          <table
+            className="border-collapse text-left text-[11px] table-fixed"
+            style={{ width: `${totalTableWidth}px`, minWidth: `${totalTableWidth}px` }}
+          >
+            <colgroup>
+              {colWidths.map((w, idx) => (
+                <col key={idx} style={{ width: `${w}px` }} />
+              ))}
+            </colgroup>
+            <thead className="sticky top-0 z-20 bg-slate-900 text-slate-100 select-none">
               <tr>
-                <th className="border-r border-slate-700 px-2 py-2.5 text-center font-bold w-10">#</th>
-                <th className="border-r border-slate-700 px-2.5 py-2.5 font-bold min-w-[230px]">Product Name</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold min-w-[130px]">Category</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold min-w-[135px]">Validity / Users</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold min-w-[190px]">Details / Description</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold text-right w-24">MRP (₹)</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold text-right w-24">Offer (₹)</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold text-right w-20">Disc (%)</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold text-right w-20 bg-slate-800">Disc (₹)</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold text-right w-24 bg-emerald-950 text-emerald-200">CB / Key (₹)</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold text-right w-24 bg-slate-800">Net After CB</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold text-right w-24 bg-slate-800">Dealer CB ({dealerPct}%)</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold text-right w-20 bg-slate-800">Prepaid ({prepaidPct}%)</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold min-w-[140px]">Bulk Tiers</th>
-                <th className="border-r border-slate-700 px-2 py-2.5 font-bold text-right w-16">Stock</th>
-                <th className="px-2 py-2.5 font-bold text-center w-12">Act</th>
+                {[
+                  { label: '#', cls: 'text-center px-1.5' },
+                  { label: 'Product Name', cls: 'px-2.5' },
+                  { label: 'Category', cls: 'px-2' },
+                  { label: 'Validity / Users', cls: 'px-2' },
+                  { label: 'Details / Description', cls: 'px-2' },
+                  { label: 'MRP (₹)', cls: 'text-right px-2' },
+                  { label: 'Offer (₹)', cls: 'text-right px-2' },
+                  { label: 'Disc (%)', cls: 'text-right px-2' },
+                  { label: 'Disc (₹)', cls: 'text-right px-2 bg-slate-800' },
+                  { label: 'CB / Key (₹)', cls: 'text-right px-2 bg-emerald-950 text-emerald-200' },
+                  { label: 'Net After CB', cls: 'text-right px-2 bg-slate-800' },
+                  { label: `Dealer CB (${dealerPct}%)`, cls: 'text-right px-2 bg-slate-800' },
+                  { label: `Prepaid (${prepaidPct}%)`, cls: 'text-right px-2 bg-slate-800' },
+                  { label: 'Bulk Tiers', cls: 'px-2' },
+                  { label: 'Stock', cls: 'text-right px-2' },
+                  { label: 'Act', cls: 'text-center px-1.5' }
+                ].map((col, idx) => (
+                  <th
+                    key={idx}
+                    className={`relative border-r border-slate-700 py-2.5 font-bold overflow-hidden text-ellipsis whitespace-nowrap group ${col.cls}`}
+                  >
+                    <span className="block truncate">{col.label}</span>
+                    <div
+                      onPointerDown={e => handleColResizeStart(idx, e)}
+                      onDoubleClick={() => resetColumnWidth(idx)}
+                      title="Drag to resize column • Double-click to reset"
+                      className={`absolute top-0 right-0 h-full w-2.5 -mr-1 cursor-col-resize z-30 flex items-center justify-center touch-none ${
+                        resizingColIdx === idx
+                          ? 'bg-sky-400/50'
+                          : 'hover:bg-sky-400/35'
+                      }`}
+                    >
+                      <span
+                        className={`block h-full w-[2px] transition-colors ${
+                          resizingColIdx === idx
+                            ? 'bg-sky-400'
+                            : 'bg-transparent group-hover:bg-slate-400/60'
+                        }`}
+                      />
+                    </div>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -753,7 +913,7 @@ export default function B2BProductSheetTab({
                                 className={`${cellInputBase} text-right font-mono text-blue-700 font-bold`}
                               />
                             </td>
-                            <td className="border-r border-slate-200 px-2 py-1 text-right font-mono text-slate-500 bg-slate-50/70">
+                            <td className="border-r border-slate-200 px-2 py-1 text-right font-mono text-slate-500 bg-slate-50/70 overflow-hidden truncate whitespace-nowrap">
                               ₹{discAmt.toLocaleString('en-IN')}
                             </td>
                             <td className={`border-r border-slate-200 px-1 py-0.5 ${cbWarning ? 'bg-red-50' : 'bg-emerald-50/60'}`}>
@@ -777,13 +937,13 @@ export default function B2BProductSheetTab({
                                 />
                               </div>
                             </td>
-                            <td className="border-r border-slate-200 px-2 py-1 text-right font-mono font-bold text-slate-800 bg-slate-50/70">
+                            <td className="border-r border-slate-200 px-2 py-1 text-right font-mono font-bold text-slate-800 bg-slate-50/70 overflow-hidden truncate whitespace-nowrap">
                               ₹{netAfterCb.toLocaleString('en-IN')}
                             </td>
-                            <td className="border-r border-slate-200 px-2 py-1 text-right font-mono text-indigo-700 bg-slate-50/70">
+                            <td className="border-r border-slate-200 px-2 py-1 text-right font-mono text-indigo-700 bg-slate-50/70 overflow-hidden truncate whitespace-nowrap">
                               ₹{dealerEarn.toLocaleString('en-IN')}
                             </td>
-                            <td className="border-r border-slate-200 px-2 py-1 text-right font-mono text-slate-600 bg-slate-50/70">
+                            <td className="border-r border-slate-200 px-2 py-1 text-right font-mono text-slate-600 bg-slate-50/70 overflow-hidden truncate whitespace-nowrap">
                               ₹{prepaidDisc.toLocaleString('en-IN')}
                             </td>
                             <td className="border-r border-slate-200 px-1.5 py-1">
