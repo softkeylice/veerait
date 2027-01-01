@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { Product, Order, Coupon, PromoBanner, LicenseKey, AppNotification, LicenseHistoryEntry, Category, B2BReseller, WalletTransaction, DealerSettings } from './types';
 import { INITIAL_PRODUCTS, INITIAL_COUPONS, INITIAL_BANNERS, INITIAL_LICENSE_KEYS, INITIAL_CATEGORIES, CATALOG_VERSION } from './data/initialData';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
@@ -1556,18 +1556,7 @@ export default function App() {
         headers
       });
       if (res.status === 401) {
-        const key = `${user.id || user.email || 'user'}`;
-        if (sessionExpiredNotifiedRef.current !== key) {
-          sessionExpiredNotifiedRef.current = key;
-          const notif: AppNotification = {
-            id: Date.now().toString() + Math.random().toString(36).substring(2, 6),
-            type: 'warning',
-            title: 'Session Expired',
-            message: 'Record dekhne ke liye kripya dobara login karein.',
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          };
-          setNotifications(prev => [notif, ...prev].slice(0, 5));
-        }
+        performSignOutRef.current({ expired: true, notify: true });
         return;
       }
       if (!res.ok) return;
@@ -2118,7 +2107,36 @@ export default function App() {
       ])
     : 0;
 
-  const handleLogoutAll = () => {
+  const sessionTimeoutInProgressRef = useRef(false);
+
+  const getJwtExpiryMs = (token: string | null | undefined): number | null => {
+    if (!token || typeof token !== 'string') return null;
+    try {
+      const parts = token.split('.');
+      if (parts.length !== 3) return null;
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const payload = JSON.parse(atob(padded));
+      const exp = Number(payload?.exp);
+      if (!Number.isFinite(exp) || exp <= 0) return null;
+      // Support both millisecond timestamps (server.ts signJwt) and standard Unix seconds
+      return exp < 1e12 ? exp * 1000 : exp;
+    } catch {
+      return null;
+    }
+  };
+
+  const performSignOut = useCallback((options: { expired?: boolean; notify?: boolean } = {}) => {
+    const { expired = false, notify = true } = options;
+    if (expired) {
+      if (sessionTimeoutInProgressRef.current) return;
+      sessionTimeoutInProgressRef.current = true;
+      setTimeout(() => {
+        sessionTimeoutInProgressRef.current = false;
+      }, 2000);
+    }
+
+    // Clear all local auth tokens, user profile caches, and private session data
     setUser(null);
     setCart([]);
     setIsCartOpen(false);
@@ -2128,14 +2146,101 @@ export default function App() {
     localStorage.removeItem('supabase_license_history');
     localStorage.removeItem('supabase_b2b_resellers');
     localStorage.removeItem('supabase_b2b_transactions');
+    localStorage.removeItem('supabase_user_session');
     localStorage.removeItem('customer_user');
     localStorage.removeItem('session_token');
     localStorage.removeItem('customer_session_token');
     localStorage.removeItem('admin_session_token');
+    localStorage.removeItem('csrf_token');
     serverReadyRef.current = false;
     sessionExpiredNotifiedRef.current = '';
+
+    // Clear server HttpOnly session cookies silently
+    fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+
     setCurrentScreen('store');
-    addNotification('Logged Out', 'You have been signed out successfully.', 'info');
+
+    if (notify) {
+      if (expired) {
+        addNotification(
+          'Session Timed Out',
+          'Aapka session khatam ho gaya hai, aapko automatic sign out kar diya gaya hai. Kripya dobara login karein.',
+          'warning'
+        );
+      } else {
+        addNotification('Logged Out', 'You have been signed out successfully.', 'info');
+      }
+    }
+  }, [addNotification]);
+
+  const performSignOutRef = useRef(performSignOut);
+  useEffect(() => {
+    performSignOutRef.current = performSignOut;
+  }, [performSignOut]);
+
+  const refreshPrivateDataRef = useRef(refreshPrivateData);
+  useEffect(() => {
+    refreshPrivateDataRef.current = refreshPrivateData;
+  }, [refreshPrivateData]);
+
+  // Automatic Session Timeout Watchdog: checks active JWT expiry immediately, sets exact timer,
+  // re-checks locally every 60s, and re-validates session with the server on focus / every 5m (no window.fetch mutation).
+  useEffect(() => {
+    if (!user) return;
+    const getActiveToken = () =>
+      user.role === 'admin'
+        ? localStorage.getItem('admin_session_token') || localStorage.getItem('session_token') || ''
+        : localStorage.getItem('customer_session_token') || localStorage.getItem('session_token') || '';
+
+    const checkExpiry = () => {
+      const activeToken = getActiveToken();
+      if (!activeToken) return false;
+      const expMs = getJwtExpiryMs(activeToken);
+      if (expMs !== null && Date.now() >= expMs) {
+        performSignOutRef.current({ expired: true, notify: true });
+        return true;
+      }
+      return false;
+    };
+
+    checkExpiry();
+
+    let exactTimer: ReturnType<typeof setTimeout> | null = null;
+    const initialToken = getActiveToken();
+    const expMs = getJwtExpiryMs(initialToken);
+    if (expMs !== null) {
+      const remainingMs = expMs - Date.now();
+      // setTimeout overflows above ~24.8 days (2^31-1 ms), so cap timer and let the interval re-arm it
+      if (remainingMs > 0 && remainingMs <= 2147000000) {
+        exactTimer = setTimeout(() => {
+          performSignOutRef.current({ expired: true, notify: true });
+        }, remainingMs + 250);
+      }
+    }
+
+    const intervalId = setInterval(checkExpiry, 60 * 1000);
+    const serverCheckIntervalId = setInterval(() => {
+      if (!checkExpiry()) {
+        void refreshPrivateDataRef.current();
+      }
+    }, 5 * 60 * 1000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !checkExpiry()) {
+        void refreshPrivateDataRef.current();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      if (exactTimer) clearTimeout(exactTimer);
+      clearInterval(intervalId);
+      clearInterval(serverCheckIntervalId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [user]);
+
+  const handleLogoutAll = () => {
+    performSignOut({ expired: false, notify: true });
   };
 
   return (

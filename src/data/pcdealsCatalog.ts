@@ -527,7 +527,7 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 699
       }
     ],
-    "cashbackRedeemPerKey": 50
+    "cashbackRedeemPerKey": 40
   },
   {
     "id": "vc-super-saver-combo-quick-heal-total-sec-win10-pro-key",
@@ -563,7 +563,7 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 999
       }
     ],
-    "cashbackRedeemPerKey": 50
+    "cashbackRedeemPerKey": 100
   },
   {
     "id": "vc-super-saver-combo-k7-total-security-windows-10-pro",

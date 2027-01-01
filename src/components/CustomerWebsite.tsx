@@ -6,12 +6,13 @@
 import React, { useState } from 'react';
 import { ClientQRCode } from './ClientQRCode';
 type GatewayPaymentOption = 'upi' | 'card' | 'netbanking' | 'wallet' | 'emi';
-import { Search, ShoppingBag, Eye, Tag, AlertTriangle, AlertCircle, CreditCard, ChevronRight, ChevronLeft, CheckCircle2, Truck, RefreshCw, Star, Info, ShieldAlert, X, Gift, Zap, Award, Building2, QrCode, Upload, Layers, Lock, ShieldCheck, FileText, Wallet, Coins, Briefcase, Home, Key, MessageSquare, User, Share2, Headphones, Phone, Globe, HelpCircle, Send, MapPin, PackageCheck, Clock, Mail, Copy, ExternalLink } from 'lucide-react';
+import { Search, ShoppingBag, ShoppingCart, Eye, Tag, AlertTriangle, AlertCircle, CreditCard, ChevronRight, ChevronLeft, CheckCircle2, Truck, RefreshCw, Star, Info, ShieldAlert, X, Gift, Zap, Award, Building2, QrCode, Upload, Layers, Lock, ShieldCheck, FileText, Wallet, Coins, Briefcase, Home, Key, MessageSquare, User, Share2, Headphones, Phone, Globe, HelpCircle, Send, MapPin, PackageCheck, Clock, Mail, Copy, ExternalLink } from 'lucide-react';
 import { Product, Coupon, PromoBanner, Order, LicenseKey, B2BReseller, WalletTransaction, DealerSettings } from '../types';
 import {
   DEFAULT_DEALER_SETTINGS,
   computeCashbackBalance,
   getProductCashbackPerKey,
+  getProductCashbackMode,
   computeCartStrictCashbackRedemption,
   computePrepaidDiscountEligibility
 } from '../utils/dealerSettings';
@@ -479,6 +480,33 @@ export default function CustomerWebsite({
 
   const softwareProducts = filteredProducts;
 
+  const SUPER_SAVER_COMBO_ORDER = [
+    'vc-super-saver-combo-win10-pro-key-office-prof-plus-2019',
+    'vc-super-saver-combo-windows-11-pro-office-prof-plus-2019',
+    'vc-super-saver-combo-win-10-pro-key-office-prof-plus-21-online-activation',
+    'vc-super-saver-combo-window-11-pro-office-prof-plus-21-online-activation',
+    'vc-super-saver-combo-win10-pro-key-office-prof-plus-21-phone-activation',
+    'vc-super-saver-combo-windows-11-pro-office-prof-plus-21-phone-activation',
+    'vc-super-saver-combo-quick-heal-pro-windows-10-pro-key',
+    'vc-super-saver-combo-quick-heal-total-sec-win10-pro-key',
+    'vc-super-saver-combo-k7-total-security-windows-10-pro',
+    'vc-super-saver-combo-np-total-security-win10-pro-key'
+  ];
+
+  const superSaverComboProducts = (() => {
+    const orderIdx = new Map(SUPER_SAVER_COMBO_ORDER.map((id, i) => [id, i]));
+    const combos = products.filter(
+      p =>
+        p.category === 'software' &&
+        (String(p.brandCategory || '').toLowerCase() === 'super saver combo' || orderIdx.has(p.id))
+    );
+    return combos.sort((a, b) => {
+      const ai = orderIdx.has(a.id) ? (orderIdx.get(a.id) as number) : 999;
+      const bi = orderIdx.has(b.id) ? (orderIdx.get(b.id) as number) : 999;
+      return ai - bi;
+    });
+  })();
+
   // Cart operations
   const addToCart = (product: Product, quantity: number = 1) => {
     if (product.price <= 0) {
@@ -651,6 +679,7 @@ export default function CustomerWebsite({
     const itemsUsableCashbackAmount = strictCb.amount;
     const itemsCashbackDeduction = useCashbackBalance ? strictCb.amount : 0;
     const itemsCashbackUniformRate = strictCb.uniformRate;
+    const itemsCashbackUniformMode = strictCb.uniformMode;
     const itemsCashbackBreakdown = strictCb.itemsBreakdown;
 
     const itemsRemainingAfterCashback = Math.max(0, Math.round((itemsTotal - itemsCashbackDeduction) * 100) / 100);
@@ -679,6 +708,7 @@ export default function CustomerWebsite({
       usableCashbackAmount: itemsUsableCashbackAmount,
       cashbackDeduction: itemsCashbackDeduction,
       cashbackUniformRate: itemsCashbackUniformRate,
+      cashbackUniformMode: itemsCashbackUniformMode,
       cashbackBreakdown: itemsCashbackBreakdown,
       remainingAfterCashback: itemsRemainingAfterCashback,
       walletDeduction: itemsWalletDeduction,
@@ -703,6 +733,7 @@ export default function CustomerWebsite({
   const cartUsableCashbackKeys = cartPricing.usableCashbackKeys;
   const cartUsableCashbackAmount = cartPricing.usableCashbackAmount;
   const cartCashbackUniformRate = cartPricing.cashbackUniformRate;
+  const cartCashbackUniformMode = cartPricing.cashbackUniformMode;
   const cartCashbackBreakdown = cartPricing.cashbackBreakdown;
   const cashbackDeduction = cartPricing.cashbackDeduction;
   const remainingAfterCashback = cartPricing.remainingAfterCashback;
@@ -2886,6 +2917,14 @@ export default function CustomerWebsite({
     const minP = tierPrices.length > 0 ? Math.min(...tierPrices) : product.price;
     const maxP = tierPrices.length > 0 ? Math.max(...tierPrices) : product.price;
     const hasRange = product.price > 0 && tiers.length > 1 && minP < maxP;
+    const isSuperSaverCombo =
+      String(product.brandCategory || '').toLowerCase() === 'super saver combo' ||
+      SUPER_SAVER_COMBO_ORDER.includes(product.id);
+    const comboFeatures = isSuperSaverCombo && Array.isArray(product.features) && product.features.length > 0
+      ? product.features.slice(0, 3)
+      : [];
+    const cbPerKeyCard = getProductCashbackPerKey(product, cashbackRedeemPerKey);
+    const cbModeCard = getProductCashbackMode(product);
 
     return (
       <div
@@ -2919,6 +2958,21 @@ export default function CustomerWebsite({
             </h3>
           </button>
 
+          {/* 3-line green checkmark highlights for Super Saver Combo (matching pcdealsindia.com) */}
+          {isSuperSaverCombo && comboFeatures.length > 0 && (
+            <ul
+              onClick={openDetails}
+              className="w-full text-left bg-emerald-50/75 border border-emerald-200/80 rounded-xl px-2.5 py-2 space-y-1 cursor-pointer"
+            >
+              {comboFeatures.map((feat, idx) => (
+                <li key={idx} className="flex items-center gap-1.5 text-[10.5px] font-semibold text-emerald-950 leading-tight">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">{feat}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
           {/* Price & User Unit Tiers Row inside container */}
           <div
             onClick={openDetails}
@@ -2935,7 +2989,7 @@ export default function CustomerWebsite({
                         ? `₹${minP.toLocaleString('en-IN')} – ₹${maxP.toLocaleString('en-IN')}`
                         : `₹${product.price.toLocaleString('en-IN')}`}
                     </span>
-                    {!hasRange && product.originalPrice > product.price && (
+                    {!hasRange && !isSuperSaverCombo && product.originalPrice > product.price && (
                       <>
                         <span className="text-[11px] text-slate-400 line-through font-mono">
                           ₹{product.originalPrice.toLocaleString('en-IN')}
@@ -2946,27 +3000,35 @@ export default function CustomerWebsite({
                       </>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-semibold text-slate-500">
-                    {(usersMeta || validityMeta) && (
-                      <span className="truncate max-w-[175px]">
-                        {[usersMeta, validityMeta].filter(Boolean).join(' • ')}
-                      </span>
-                    )}
-                    {tiers.length > 1 && (
-                      <span className="px-1.5 py-[1px] rounded bg-blue-50 border border-blue-200 text-blue-700 text-[9px] font-extrabold whitespace-nowrap">
-                        {tiers.length} Unit Tiers
-                      </span>
-                    )}
-                    {(() => {
-                      const cbPerKey = getProductCashbackPerKey(product, cashbackRedeemPerKey);
-                      return cbPerKey > 0 ? (
+                  {isSuperSaverCombo ? (
+                    cbPerKeyCard > 0 && (
+                      <div className="w-full mt-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 text-[10px] font-extrabold tracking-tight whitespace-nowrap">
+                        <Wallet className="w-3 h-3 text-amber-600 shrink-0" />
+                        <span>
+                          Use Cashback Wallet {cbModeCard === 'flat' ? 'Flat ' : 'Amount '}₹{cbPerKeyCard.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    )
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-semibold text-slate-500">
+                      {(usersMeta || validityMeta) && (
+                        <span className="truncate max-w-[175px]">
+                          {[usersMeta, validityMeta].filter(Boolean).join(' • ')}
+                        </span>
+                      )}
+                      {tiers.length > 1 && (
+                        <span className="px-1.5 py-[1px] rounded bg-blue-50 border border-blue-200 text-blue-700 text-[9px] font-extrabold whitespace-nowrap">
+                          {tiers.length} Unit Tiers
+                        </span>
+                      )}
+                      {cbPerKeyCard > 0 && (
                         <span className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded bg-amber-50 border border-amber-200 text-amber-800 text-[9px] font-extrabold whitespace-nowrap">
                           <Coins className="w-2.5 h-2.5 text-amber-600" />
-                          Use CB: ₹{cbPerKey.toLocaleString('en-IN')}
+                          Use CB: {cbModeCard === 'flat' ? 'Flat ' : ''}₹{cbPerKeyCard.toLocaleString('en-IN')}
                         </span>
-                      ) : null;
-                    })()}
-                  </div>
+                      )}
+                    </div>
+                  )}
                 </>
               );
             })() : (
@@ -2977,7 +3039,7 @@ export default function CustomerWebsite({
           </div>
 
           <div className="space-y-2 pt-0.5">
-            {!hasRange && (
+            {!hasRange && !isSuperSaverCombo && (
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -3014,7 +3076,7 @@ export default function CustomerWebsite({
               className="w-full relative overflow-hidden py-2 px-3 rounded-xl text-[11px] font-extrabold tracking-wide flex items-center justify-center gap-1.5 cursor-pointer bg-gradient-to-b from-white/95 via-slate-100/80 to-slate-200/75 hover:from-white hover:via-blue-50/75 hover:to-blue-100/65 text-slate-900 border border-slate-300/90 hover:border-blue-300 backdrop-blur-md shadow-[inset_0_1px_2px_rgba(255,255,255,0.95),0_4px_12px_rgba(15,23,42,0.08)] active:scale-95 transition-all before:absolute before:inset-x-0 before:top-0 before:h-1/2 before:bg-gradient-to-b before:from-white/65 before:to-transparent before:pointer-events-none"
             >
               <Eye className="w-3.5 h-3.5 relative z-10 text-blue-700" />
-              <span className="relative z-10">Details</span>
+              <span className="relative z-10">{isSuperSaverCombo ? 'View Details' : 'Details'}</span>
             </button>
           </div>
         </div>
@@ -5302,12 +5364,14 @@ export default function CustomerWebsite({
                             )}
                             {(() => {
                               const cbPerKey = getProductCashbackPerKey(selectedProduct, cashbackRedeemPerKey);
+                              const cbMode = getProductCashbackMode(selectedProduct);
                               return cbPerKey > 0 ? (
                                 <div className="inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-extrabold">
                                   <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                   <span>
-                                    Use Cashback Wallet: ₹{cbPerKey.toLocaleString('en-IN')} / key
-                                    {detailQty > 1 ? ` (${detailQty} keys = ₹${(cbPerKey * detailQty).toLocaleString('en-IN')})` : ''}
+                                    {cbMode === 'flat'
+                                      ? `Use Cashback Wallet: Flat ₹${cbPerKey.toLocaleString('en-IN')} (any qty)`
+                                      : `Use Cashback Wallet: ₹${cbPerKey.toLocaleString('en-IN')} / key${detailQty > 1 ? ` (${detailQty} keys = ₹${(cbPerKey * detailQty).toLocaleString('en-IN')})` : ''}`}
                                   </span>
                                 </div>
                               ) : null;
@@ -6063,14 +6127,14 @@ export default function CustomerWebsite({
             </section>
           )}
 
-          {/* 7. POPULAR SOFTWARE PRODUCTS SECTION — VARIED BIG POSTER MASONRY */}
+          {/* 7. SUPER SAVER COMBO FRONT SHOWCASE — Exact 10 Combo Offers in Website's Own Card Format */}
           <section className="bg-slate-50/70 py-14 border-b border-slate-200" id="popular-software">
             <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
                 <div>
-                  <span className="text-xs font-semibold text-blue-700 tracking-wide">Digital Activations · 2026 Showcase</span>
-                  <h2 className="text-3xl font-extrabold text-slate-950 mt-1">All Software &amp; Antivirus Keys</h2>
-                  <p className="text-sm text-slate-500 mt-1">Company-branded editions with instant dispatch, invoice billing, and genuine activation.</p>
+                  <span className="text-xs font-semibold text-blue-700 tracking-wide">Special Combo Offers · {superSaverComboProducts.length} Bundles</span>
+                  <h2 className="text-3xl font-extrabold text-slate-950 mt-1">Super Saver Combo</h2>
+                  <p className="text-sm text-slate-500 mt-1">Windows + Office &amp; Antivirus combo keys with instant dispatch, invoice billing, and genuine activation.</p>
                 </div>
                 <button
                   onClick={() => { setSelectedCategory('software'); }}
@@ -6081,7 +6145,7 @@ export default function CustomerWebsite({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5 py-2">
-                {softwareProducts.map(product => renderScreenshotProductCard(product))}
+                {superSaverComboProducts.map(product => renderScreenshotProductCard(product))}
               </div>
             </div>
           </section>
@@ -6893,9 +6957,11 @@ export default function CustomerWebsite({
                       <div className="flex justify-between text-amber-700 font-extrabold text-xs">
                         <span className="flex items-center gap-1">
                           <Coins className="w-3.5 h-3.5 text-amber-600" />
-                          {cartCashbackUniformRate !== null
-                            ? `Cash Back Used (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''} × ₹${cartCashbackUniformRate})`
-                            : `Cash Back Used (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''})`}
+                          {cartCashbackUniformMode === 'flat' && cartCashbackUniformRate !== null
+                            ? `Cash Back Used (Flat Rs. ${cartCashbackUniformRate})`
+                            : cartCashbackUniformRate !== null
+                              ? `Cash Back Used (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''} × ₹${cartCashbackUniformRate})`
+                              : `Cash Back Used (${cartUsableCashbackKeys} item${cartUsableCashbackKeys > 1 ? 's' : ''})`}
                         </span>
                         <span>-₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
@@ -6958,6 +7024,8 @@ export default function CustomerWebsite({
         const bp = calculatePricingForItems(buyNowItems);
         const unitBasePrice = Number(buyNowProduct.price || 0);
         const fmt = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const fmtPlain = (n: number) => Number(n || 0).toFixed(2);
+        const unitPriceDisplay = buyNowQty > 0 ? bp.subtotal / buyNowQty : unitBasePrice;
 
         const handleSecurePay = () => {
           if (!user) {
@@ -6983,355 +7051,399 @@ export default function CustomerWebsite({
         };
 
         return (
-          <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-end p-4 sm:p-8 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200" id="buy-now-dialog">
-            <div className="relative bg-white rounded-3xl w-full max-w-sm sm:max-w-[400px] max-h-[92vh] overflow-y-auto shadow-2xl animate-in slide-in-from-right-8 duration-300 border border-slate-200/80 font-sans">
+          <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-end p-4 sm:p-6 bg-slate-900/55 backdrop-blur-[2px] animate-in fade-in duration-200" id="buy-now-dialog">
+            <div className="relative bg-white rounded-2xl w-full max-w-[360px] max-h-[92vh] overflow-y-auto shadow-[0_24px_60px_-12px_rgba(15,23,42,0.38)] animate-in slide-in-from-right-8 duration-300 border border-slate-200 font-sans">
 
-              {/* Header: Dark Blue Container with SECURE CHECKOUT Badge */}
-              <div className="bg-gradient-to-r from-[#12305B] via-[#1A4580] to-[#122A4E] text-white p-5 relative text-center flex flex-col items-center justify-center sticky top-0 z-10">
-
-                {/* Top Badge */}
-                <span className="inline-flex items-center gap-1.5 text-[9px] font-black uppercase tracking-wider bg-blue-400/25 border border-blue-300/30 text-blue-100 px-3 py-1 rounded-full shadow-sm mb-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  SECURE CHECKOUT
-                </span>
-
-                {/* Shopping Cart Icon & Title */}
-                <div className="flex items-center justify-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white">
-                    <ShoppingBag className="w-4 h-4 text-blue-200" />
-                  </div>
-                  <h4 className="text-xl font-black text-white font-sans tracking-tight">Order Summary</h4>
+              {/* Header: Blue Gradient with Centered SECURE CHECKOUT Pill & Order Summary Title */}
+              <div className="bg-gradient-to-br from-[#154c80] via-[#1b67a8] to-[#2178bf] text-white px-5 pt-3.5 pb-5 relative sticky top-0 z-10 rounded-t-2xl">
+                <div className="flex justify-center mb-3">
+                  <span className="inline-flex items-center justify-center text-[10px] font-bold uppercase tracking-[0.08em] bg-white/20 border border-white/25 text-white px-3 py-1 rounded-full">
+                    SECURE CHECKOUT
+                  </span>
                 </div>
 
                 {/* Close 'X' Circular Button */}
                 <button
                   type="button"
                   onClick={() => setIsBuyNowModalOpen(false)}
-                  className="absolute top-4 right-4 w-7 h-7 bg-white/15 hover:bg-white/25 text-white rounded-full flex items-center justify-center transition-colors cursor-pointer"
+                  aria-label="Close Order Summary"
+                  className="absolute top-3.5 right-3.5 w-7 h-7 bg-white/20 hover:bg-white/30 text-white rounded-full flex items-center justify-center transition-colors cursor-pointer"
                   title="Close Summary"
                 >
                   <X className="w-4 h-4" />
                 </button>
+
+                {/* Cart Icon & Order Summary Title */}
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                    <ShoppingCart className="w-5 h-5 text-white" />
+                  </div>
+                  <h4 className="text-[21px] font-extrabold text-white font-sans tracking-tight leading-none">
+                    Order Summary
+                  </h4>
+                </div>
               </div>
 
               {/* White Card Body */}
-              <div className="p-5 space-y-3.5 bg-white text-slate-800">
+              <div className="p-4 sm:p-5 space-y-4 bg-white text-slate-900">
 
-                {/* Item & Quantity Selector Header */}
-                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 flex items-center justify-between gap-2 text-xs">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold text-slate-900 truncate">{buyNowProduct.name}</p>
-                    <p className="text-[10px] text-slate-500 font-mono">₹{fmt(unitBasePrice)} / unit</p>
-                  </div>
-                  <div className="flex items-center border border-slate-300 rounded-xl bg-white p-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setBuyNowQty(prev => Math.max(1, prev - 1))}
-                      className="w-6 h-6 flex items-center justify-center font-bold text-slate-500 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                    >
-                      -
-                    </button>
-                    <span className="w-7 text-center font-black text-xs font-mono text-slate-900">{buyNowQty}</span>
-                    <button
-                      type="button"
-                      onClick={() => setBuyNowQty(prev => prev + 1)}
-                      className="w-6 h-6 flex items-center justify-center font-bold text-slate-500 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-
-                {/* Clickable Unit/User Tier Selector Chips inside Buy Now Modal */}
-                {Array.isArray(buyNowProduct.bulkTiers) && buyNowProduct.bulkTiers.length > 1 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {[...buyNowProduct.bulkTiers]
-                      .sort((a, b) => a.quantity - b.quantity)
-                      .map((tier) => {
-                        const tPrice = tier.price !== undefined
-                          ? tier.price
-                          : Math.round(buyNowProduct.price * (1 - tier.discountPercentage / 100));
-                        const active = buyNowQty === tier.quantity;
-                        return (
-                          <button
-                            key={tier.quantity}
-                            type="button"
-                            onClick={() => {
-                              setBuyNowQty(tier.quantity);
-                              setBuyNowSelectedTier(tier.quantity);
-                            }}
-                            className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-bold font-mono transition-all cursor-pointer ${
-                              active
-                                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
-                            }`}
-                          >
-                            {tier.quantity}U: ₹{tPrice.toLocaleString('en-IN')}
-                          </button>
-                        );
-                      })}
-                  </div>
-                )}
-
-                {/* Wallet, Cash Back & Dealer Discount System Panel */}
-                <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-3 space-y-2">
-                  <div className="flex items-center justify-between text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
-                    <span>Wallet & Cash Back</span>
-                    {!user && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (setPendingProduct && setIsAuthOpen) {
-                            setPendingProduct(buyNowProduct);
-                            setIsAuthOpen(true);
-                          }
-                        }}
-                        className="text-blue-600 hover:underline normal-case tracking-normal font-bold cursor-pointer"
-                      >
-                        Sign in to use
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Active Dealer Discount -> Cash Back Reward Preview */}
-                  {activeReseller && bp.dealerCashbackToEarn > 0 && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-amber-900 font-bold text-[11px]">
-                      <span className="flex items-center gap-1.5">
-                        <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span>Dealer Discount → Cash Back ({dealerSettings.dealerDiscountPct}%)</span>
-                      </span>
-                      <span className="font-mono text-emerald-700 whitespace-nowrap">
-                        +₹{fmt(bp.dealerCashbackToEarn)}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Cash Back / Cash Discount Redemption (Product-wise exact-key multiples matching pcdealsindia.com) */}
-                  {availableCashback > 0 && bp.usableCashbackKeys > 0 ? (
-                    <div className="bg-amber-50/90 border border-amber-200 rounded-xl p-2.5 space-y-1">
-                      <label className="flex items-center gap-2 cursor-pointer text-[11px] font-bold text-slate-800">
-                        <input
-                          type="checkbox"
-                          checked={useCashbackBalance}
-                          onChange={(e) => setUseCashbackBalance(e.target.checked)}
-                          className="w-4 h-4 text-amber-600 border-slate-300 rounded focus:ring-amber-500 cursor-pointer shrink-0"
-                        />
-                        <span className="flex items-center gap-1 text-amber-950 font-bold leading-tight">
-                          <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                          <span>Use Cash Back ({bp.usableCashbackKeys} × ₹{bp.cashbackUniformRate ?? cashbackRedeemPerKey} = ₹{bp.usableCashbackAmount.toLocaleString('en-IN')})</span>
-                        </span>
-                        <span className="text-amber-700 font-mono ml-auto text-[10.5px] font-bold whitespace-nowrap">
-                          Avail: ₹{fmt(availableCashback)}
-                        </span>
-                      </label>
-                      {useCashbackBalance && bp.cashbackDeduction > 0 && (
-                        <div className="flex items-center justify-between text-[10px] font-semibold text-amber-800 pl-6">
-                          <span>Using: -₹{fmt(bp.cashbackDeduction)} ({bp.usableCashbackKeys}/{bp.softwareKeys} key{bp.softwareKeys > 1 ? 's' : ''})</span>
-                          <span className="font-mono">Remaining: ₹{fmt(Math.max(0, availableCashback - bp.cashbackDeduction))}</span>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between gap-2 bg-white border border-amber-200/80 rounded-xl px-2.5 py-2 text-[11px]">
-                      <span className="flex items-center gap-1.5 font-bold text-amber-900">
-                        <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span>Cash Back Wallet</span>
-                      </span>
-                      <span className="text-right font-mono text-[10.5px] text-slate-600">
-                        ₹{fmt(availableCashback)}
-                        {bp.maxCashback > 0 && (
-                          <span className="block text-[9.5px] text-amber-700 font-bold">
-                            {availableCashback > 0
-                              ? `Min ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey}/key required`
-                              : `Max: ${bp.softwareKeys} key${bp.softwareKeys > 1 ? 's' : ''} × ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey} = ₹${bp.maxCashback.toLocaleString('en-IN')}`}
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Prepaid Wallet Balance Redemption */}
-                  {availableWallet > 0 ? (
-                    <label className="flex items-center gap-2 bg-emerald-50/90 border border-emerald-200 rounded-xl p-2.5 cursor-pointer text-[11px] font-bold text-slate-800">
-                      <input
-                        type="checkbox"
-                        checked={useWalletBalance}
-                        onChange={(e) => setUseWalletBalance(e.target.checked)}
-                        className="w-4 h-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500 cursor-pointer shrink-0"
-                      />
-                      <span className="flex items-center gap-1 text-emerald-950 font-bold leading-tight">
-                        <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Use Prepaid Wallet</span>
-                      </span>
-                      <span className="text-emerald-700 font-mono ml-auto text-[10.5px] font-bold whitespace-nowrap">
-                        Avail: ₹{fmt(availableWallet)}
-                      </span>
-                    </label>
-                  ) : (
-                    <div className="flex items-center justify-between gap-2 bg-white border border-emerald-200/80 rounded-xl px-2.5 py-2 text-[11px]">
-                      <span className="flex items-center gap-1.5 font-bold text-emerald-900">
-                        <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Prepaid Wallet</span>
-                      </span>
-                      <span className="font-mono text-[10.5px] text-slate-600">
-                        ₹{fmt(availableWallet)}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Cash / Prepaid Discount Rate Badge */}
-                  {prepaidDiscountRate > 0 && bp.prepaidDiscountCandidate > 0 && (
-                    bp.prepaidDiscountEligible ? (
-                      <div className="flex items-center justify-between gap-2 bg-blue-50/90 border border-blue-200 rounded-xl px-2.5 py-1.5 text-[11px] text-blue-900 font-bold">
-                        <span>Cash / Prepaid Order Discount ({prepaidDiscountRate}%)</span>
-                        <span className="font-mono text-blue-700 whitespace-nowrap">-₹{fmt(bp.prepaidDiscountAmount)}</span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2 bg-amber-50/90 border border-amber-200 rounded-xl px-2.5 py-1.5 text-[10.5px] text-amber-900 font-semibold">
-                        <span>Prepaid Discount ({prepaidDiscountRate}% = ₹{fmt(bp.prepaidDiscountCandidate)})</span>
-                        <span className="font-bold text-amber-800 whitespace-nowrap">
-                          {bp.prepaidDiscountReason === 'unchecked'
-                            ? 'Tick Prepaid Wallet'
-                            : `Min ₹${fmt(bp.prepaidDiscountCandidate)} bal req.`}
-                        </span>
-                      </div>
-                    )
-                  )}
-                </div>
-
-                {/* Coupon / Discount Code Input */}
-                {!appliedCoupon ? (
-                  <form
-                    onSubmit={(e) => handleApplyCoupon(e, bp.subtotal)}
-                    className="flex gap-1.5"
-                  >
-                    <input
-                      type="text"
-                      placeholder="Coupon / Discount code"
-                      value={couponCodeInput}
-                      onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
-                      className="flex-1 min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400"
-                    />
-                    <button
-                      type="submit"
-                      className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0"
-                    >
-                      Apply
-                    </button>
-                  </form>
-                ) : (
-                  <div className="bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 flex items-center justify-between text-xs">
-                    <span className="font-bold text-blue-800">
-                      Coupon: {appliedCoupon.code}
-                      {bp.subtotal < (Number(appliedCoupon.minSpend) || 0) && (
-                        <span className="block text-[10px] font-medium text-amber-700">
-                          Min order ₹{appliedCoupon.minSpend} required
-                        </span>
-                      )}
+                {/* Clean Inner Summary Card (Matches Screenshot) */}
+                <div className="bg-white border border-slate-200 rounded-2xl px-4 py-1 shadow-[0_4px_14px_rgba(15,23,42,0.05)] divide-y divide-slate-100">
+                  {/* Subtotal Row */}
+                  <div className="py-3 flex items-center justify-between gap-3">
+                    <span className="text-[13px] font-semibold text-slate-700 leading-snug">
+                      Subtotal ({buyNowQty} × {fmtPlain(unitPriceDisplay)})
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => { setAppliedCoupon(null); addNotification('Coupon Removed', 'Order summary updated.', 'info'); }}
-                      className="text-[11px] text-red-600 hover:underline font-bold cursor-pointer"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                )}
-
-                {/* Pricing Breakdown Rows */}
-                <div className="space-y-2 text-xs border-t border-slate-200 pt-3">
-                  <div className="flex justify-between items-center text-slate-600 font-medium">
-                    <span>Subtotal ({buyNowQty} × ₹{fmt(unitBasePrice)})</span>
-                    <span className="font-bold text-slate-900 font-mono">Rs. {fmt(bp.subtotal)}</span>
+                    <span className="text-[14px] font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                      Rs. {fmtPlain(bp.subtotal)}
+                    </span>
                   </div>
 
+                  {/* Active Discount Rows */}
                   {!activeReseller && bp.instantBulkDiscount > 0 && (
-                    <div className="flex justify-between items-center text-emerald-600 font-bold">
-                      <span>Bulk / Quantity Discount</span>
-                      <span className="font-mono">- Rs. {fmt(bp.instantBulkDiscount)}</span>
+                    <div className="py-3 flex items-center justify-between gap-3">
+                      <span className="text-[13px] font-semibold text-[#15803d]">
+                        Bulk Discount
+                      </span>
+                      <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                        - Rs. {fmtPlain(bp.instantBulkDiscount)}
+                      </span>
                     </div>
                   )}
 
                   {bp.couponDiscountAmount > 0 && appliedCoupon && (
-                    <div className="flex justify-between items-center text-blue-600 font-bold">
-                      <span>Coupon Discount ({appliedCoupon.code})</span>
-                      <span className="font-mono">- Rs. {fmt(bp.couponDiscountAmount)}</span>
+                    <div className="py-3 flex items-center justify-between gap-3">
+                      <span className="text-[13px] font-semibold text-[#15803d]">
+                        Coupon ({appliedCoupon.code})
+                      </span>
+                      <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                        - Rs. {fmtPlain(bp.couponDiscountAmount)}
+                      </span>
                     </div>
                   )}
 
                   {bp.referralDiscountAmount > 0 && (
-                    <div className="flex justify-between items-center text-indigo-600 font-bold">
-                      <span>Partner Referral Discount (5%)</span>
-                      <span className="font-mono">- Rs. {fmt(bp.referralDiscountAmount)}</span>
+                    <div className="py-3 flex items-center justify-between gap-3">
+                      <span className="text-[13px] font-semibold text-[#15803d]">
+                        Referral Discount (5%)
+                      </span>
+                      <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                        - Rs. {fmtPlain(bp.referralDiscountAmount)}
+                      </span>
                     </div>
                   )}
 
                   {bp.prepaidDiscountAmount > 0 && (
-                    <div className="flex justify-between items-center text-blue-700 font-bold">
-                      <span>Cash / Prepaid Discount ({prepaidDiscountRate}%)</span>
-                      <span className="font-mono">- Rs. {fmt(bp.prepaidDiscountAmount)}</span>
-                    </div>
-                  )}
-
-                  {useCashbackBalance && bp.cashbackDeduction > 0 && (
-                    <div className="flex justify-between items-center text-amber-700 font-extrabold">
-                      <span className="flex items-center gap-1">
-                        <Coins className="w-3.5 h-3.5 text-amber-600" />
-                        Cash Back Used ({bp.usableCashbackKeys} key{bp.usableCashbackKeys > 1 ? 's' : ''} × ₹{bp.cashbackUniformRate ?? cashbackRedeemPerKey})
+                    <div className="py-3 flex items-center justify-between gap-3">
+                      <span className="text-[13px] font-semibold text-[#15803d]">
+                        Prepaid Discount ({prepaidDiscountRate}%)
                       </span>
-                      <span className="font-mono">- Rs. {fmt(bp.cashbackDeduction)}</span>
-                    </div>
-                  )}
-
-                  {useWalletBalance && bp.walletDeduction > 0 && (
-                    <div className="flex justify-between items-center text-emerald-600 font-extrabold">
-                      <span className="flex items-center gap-1">
-                        <Wallet className="w-3.5 h-3.5 text-emerald-600" /> Prepaid Wallet Used
+                      <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                        - Rs. {fmtPlain(bp.prepaidDiscountAmount)}
                       </span>
-                      <span className="font-mono">- Rs. {fmt(bp.walletDeduction)}</span>
                     </div>
                   )}
 
-                  <div className="border-t border-slate-200 pt-2.5 flex justify-between items-center">
-                    <span className="text-xs sm:text-sm font-extrabold text-slate-800">
-                      {(bp.walletDeduction > 0 || bp.cashbackDeduction > 0) ? 'Net Payable Amount' : 'Payable Amount'}
+                  {useCashbackBalance && bp.cashbackDeduction > 0 && useWalletBalance && bp.walletDeduction > 0 && (
+                    <div className="py-3 flex items-center justify-between gap-3">
+                      <span className="text-[13px] font-semibold text-[#15803d]">
+                        Cash Back Discount
+                      </span>
+                      <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                        - Rs. {fmtPlain(bp.cashbackDeduction)}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Wallet Discount Row (Always shown directly above Payable Amount) */}
+                  {(() => {
+                    const walletDiscShown =
+                      useWalletBalance && bp.walletDeduction > 0
+                        ? bp.walletDeduction
+                        : useCashbackBalance && bp.cashbackDeduction > 0
+                          ? bp.cashbackDeduction
+                          : 0;
+                    return (
+                      <div className="py-3 flex items-center justify-between gap-3">
+                        <span className="text-[13px] font-semibold text-[#15803d]">
+                          Wallet Discount
+                        </span>
+                        <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                          - Rs. {fmtPlain(walletDiscShown)}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Payable Amount Row */}
+                  <div className="py-3.5 flex items-center justify-between gap-3">
+                    <span className="text-[14px] font-bold text-slate-900">
+                      Payable Amount
                     </span>
-                    <span className="text-lg sm:text-xl font-black text-[#155cb0] font-mono">
-                      Rs. {fmt(bp.netPayable)}
+                    <span className="text-[18px] font-extrabold text-[#145ca8] tabular-nums whitespace-nowrap">
+                      Rs. {fmtPlain(bp.netPayable)}
                     </span>
                   </div>
                 </div>
 
-                {/* Action Pay Button */}
+                {/* Primary Bright Blue Action Button */}
                 <button
                   type="button"
                   onClick={handleSecurePay}
                   disabled={isInitiatingRazorpay}
-                  className="w-full py-3.5 bg-[#1a73e8] hover:bg-[#155cb0] disabled:opacity-60 text-white font-black text-xs sm:text-sm rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 font-sans uppercase tracking-wider active:scale-[0.98]"
+                  className="w-full py-3.5 px-4 bg-gradient-to-b from-[#1e74c0] to-[#115ba0] hover:from-[#1966ab] hover:to-[#0d4d88] disabled:opacity-60 text-white font-bold text-[14px] rounded-xl shadow-[0_10px_20px_-6px_rgba(17,91,160,0.55)] transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.98]"
                 >
-                  <Lock className="w-4 h-4" />
+                  <Lock className="w-4 h-4 text-white shrink-0" />
                   <span>
-                    {bp.netPayable === 0
-                      ? 'Confirm & Pay with Wallet'
-                      : `Pay Securely (Rs. ${fmt(bp.netPayable)})`}
+                    {bp.netPayable === 0 ? 'Confirm & Pay with Wallet' : 'Pay Securely Now'}
                   </span>
                 </button>
 
-                {/* Trust Badges */}
-                <div className="border-t border-slate-100 pt-3 flex items-center justify-between gap-2 text-[11px] text-slate-600">
-                  <div className="flex items-center gap-1">
-                    <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0 fill-amber-100" />
-                    <span className="font-bold text-slate-700">Instant Delivery</span>
+                {/* Vertical Trust List (Matches Screenshot, High-Contrast Crisp Labels & Icons) */}
+                <div className="space-y-2.5 pt-0.5 pl-1">
+                  <div className="flex items-center gap-2.5">
+                    <Zap className="w-4 h-4 text-orange-500 fill-orange-500 shrink-0" />
+                    <span className="text-[13px] font-semibold text-slate-800">Instant Delivery</span>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <FileText className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                    <span className="font-bold text-slate-700">GST Invoice</span>
+                  <div className="flex items-center gap-2.5">
+                    <FileText className="w-4 h-4 text-[#1d63ab] shrink-0" />
+                    <span className="text-[13px] font-semibold text-slate-800">GST Invoice</span>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 fill-emerald-100" />
-                    <span className="font-bold text-slate-700">Genuine Key</span>
+                  <div className="flex items-center gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="text-[13px] font-semibold text-slate-800">Genuine License</span>
                   </div>
+                </div>
+
+                {/* Order Options: Quantity, Bulk Tiers, Wallet/Cash Back & Coupon */}
+                <div className="border-t border-slate-200 pt-3.5 space-y-3">
+                  {/* Product & Quantity Selector */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[12.5px] font-bold text-slate-900 truncate">{buyNowProduct.name}</p>
+                      <p className="text-[11px] font-semibold text-slate-600 tabular-nums">Rs. {fmt(unitBasePrice)} / unit</p>
+                    </div>
+                    <div className="flex items-center border border-slate-300 rounded-lg bg-white p-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setBuyNowQty(prev => Math.max(1, prev - 1))}
+                        className="w-6 h-6 flex items-center justify-center font-bold text-slate-700 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                      >
+                        -
+                      </button>
+                      <span className="w-7 text-center font-extrabold text-[12px] tabular-nums text-slate-900">{buyNowQty}</span>
+                      <button
+                        type="button"
+                        onClick={() => setBuyNowQty(prev => prev + 1)}
+                        className="w-6 h-6 flex items-center justify-center font-bold text-slate-700 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Bulk Tier Chips */}
+                  {Array.isArray(buyNowProduct.bulkTiers) && buyNowProduct.bulkTiers.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {[...buyNowProduct.bulkTiers]
+                        .sort((a, b) => a.quantity - b.quantity)
+                        .map((tier) => {
+                          const tPrice = tier.price !== undefined
+                            ? tier.price
+                            : Math.round(buyNowProduct.price * (1 - tier.discountPercentage / 100));
+                          const active = buyNowQty === tier.quantity;
+                          return (
+                            <button
+                              key={tier.quantity}
+                              type="button"
+                              onClick={() => {
+                                setBuyNowQty(tier.quantity);
+                                setBuyNowSelectedTier(tier.quantity);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold tabular-nums transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-[#155cb0] text-white border-[#155cb0] shadow-xs'
+                                  : 'bg-white text-slate-800 border-slate-300 hover:border-[#155cb0]'
+                              }`}
+                            >
+                              {tier.quantity}U: ₹{tPrice.toLocaleString('en-IN')}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
+
+                  {/* Wallet & Cash Back Controls */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                        Wallet &amp; Cash Back
+                      </span>
+                      {!user && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (setPendingProduct && setIsAuthOpen) {
+                              setPendingProduct(buyNowProduct);
+                              setIsAuthOpen(true);
+                            }
+                          }}
+                          className="text-[11.5px] text-[#145ca8] hover:underline font-bold cursor-pointer"
+                        >
+                          Sign in to use
+                        </button>
+                      )}
+                    </div>
+
+                    {activeReseller && bp.dealerCashbackToEarn > 0 && (
+                      <div className="bg-amber-50 border border-amber-300 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-amber-950 font-bold text-[11.5px]">
+                        <span className="flex items-center gap-1.5">
+                          <Coins className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span>Dealer Cash Back ({dealerSettings.dealerDiscountPct}%)</span>
+                        </span>
+                        <span className="tabular-nums text-emerald-800 whitespace-nowrap">
+                          +Rs. {fmt(bp.dealerCashbackToEarn)}
+                        </span>
+                      </div>
+                    )}
+
+                    {availableCashback > 0 && bp.usableCashbackKeys > 0 ? (
+                      <div className="bg-amber-50 border border-amber-300 rounded-xl p-2.5 space-y-1">
+                        <label className="flex items-center gap-2 cursor-pointer text-[11.5px] font-bold text-slate-900">
+                          <input
+                            type="checkbox"
+                            checked={useCashbackBalance}
+                            onChange={(e) => setUseCashbackBalance(e.target.checked)}
+                            className="w-4 h-4 accent-amber-600 rounded cursor-pointer shrink-0"
+                          />
+                          <span className="flex items-center gap-1 text-amber-950 leading-tight">
+                            <Coins className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                            <span>Use Cash Back (Rs. {bp.usableCashbackAmount.toLocaleString('en-IN')})</span>
+                          </span>
+                          <span className="text-amber-900 tabular-nums ml-auto text-[11px] font-bold whitespace-nowrap">
+                            Bal: ₹{fmt(availableCashback)}
+                          </span>
+                        </label>
+                        {useCashbackBalance && bp.cashbackDeduction > 0 && (
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-amber-900 pl-6">
+                            <span>
+                              {bp.cashbackUniformMode === 'flat'
+                                ? `Flat discount (any qty)`
+                                : `${bp.usableCashbackKeys}/${bp.softwareKeys} key${bp.softwareKeys > 1 ? 's' : ''} × ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey}`}
+                            </span>
+                            <span className="tabular-nums">Left: ₹{fmt(Math.max(0, availableCashback - bp.cashbackDeduction))}</span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-[11.5px]">
+                        <span className="flex items-center gap-1.5 font-bold text-slate-800">
+                          <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>Cash Back Wallet</span>
+                        </span>
+                        <span className="text-right font-bold tabular-nums text-slate-800">
+                          Rs. {fmt(availableCashback)}
+                          {bp.maxCashback > 0 && (
+                            <span className="block text-[10.5px] text-amber-800 font-semibold">
+                              {availableCashback > 0
+                                ? bp.cashbackUniformMode === 'flat'
+                                  ? `Min Flat ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey} req.`
+                                  : `Min ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey}/key req.`
+                                : bp.cashbackUniformMode === 'flat'
+                                  ? `Flat ₹${bp.maxCashback.toLocaleString('en-IN')}`
+                                  : `Max ₹${bp.maxCashback.toLocaleString('en-IN')}`}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    )}
+
+                    {availableWallet > 0 ? (
+                      <label className="flex items-center gap-2 bg-emerald-50 border border-emerald-300 rounded-xl p-2.5 cursor-pointer text-[11.5px] font-bold text-slate-900">
+                        <input
+                          type="checkbox"
+                          checked={useWalletBalance}
+                          onChange={(e) => setUseWalletBalance(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+                        />
+                        <span className="flex items-center gap-1 text-emerald-950 leading-tight">
+                          <Wallet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          <span>Use Prepaid Wallet</span>
+                        </span>
+                        <span className="text-emerald-900 tabular-nums ml-auto text-[11px] font-bold whitespace-nowrap">
+                          Bal: ₹{fmt(availableWallet)}
+                        </span>
+                      </label>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-[11.5px]">
+                        <span className="flex items-center gap-1.5 font-bold text-slate-800">
+                          <Wallet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          <span>Prepaid Wallet</span>
+                        </span>
+                        <span className="font-bold tabular-nums text-slate-800">
+                          Rs. {fmt(availableWallet)}
+                        </span>
+                      </div>
+                    )}
+
+                    {prepaidDiscountRate > 0 && bp.prepaidDiscountCandidate > 0 && (
+                      bp.prepaidDiscountEligible ? (
+                        <div className="flex items-center justify-between gap-2 bg-blue-50 border border-blue-300 rounded-xl px-2.5 py-1.5 text-[11.5px] text-blue-950 font-bold">
+                          <span>Prepaid Discount ({prepaidDiscountRate}%)</span>
+                          <span className="tabular-nums text-blue-800 whitespace-nowrap">-Rs. {fmt(bp.prepaidDiscountAmount)}</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-300 rounded-xl px-2.5 py-1.5 text-[11px] text-amber-950 font-semibold">
+                          <span>{prepaidDiscountRate}% Prepaid Disc (₹{fmt(bp.prepaidDiscountCandidate)})</span>
+                          <span className="font-bold text-amber-900 whitespace-nowrap">
+                            {bp.prepaidDiscountReason === 'unchecked'
+                              ? 'Tick Wallet'
+                              : `Min ₹${fmt(bp.prepaidDiscountCandidate)} bal`}
+                          </span>
+                        </div>
+                      )
+                    )}
+                  </div>
+
+                  {/* Coupon Code Input */}
+                  {!appliedCoupon ? (
+                    <form
+                      onSubmit={(e) => handleApplyCoupon(e, bp.subtotal)}
+                      className="flex gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        placeholder="Coupon / Discount code"
+                        value={couponCodeInput}
+                        onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                        className="flex-1 min-w-0 px-3 py-2 bg-white border border-slate-300 rounded-xl text-[12px] font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#155cb0]"
+                      />
+                      <button
+                        type="submit"
+                        className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[12px] font-bold transition-colors cursor-pointer shrink-0"
+                      >
+                        Apply
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="bg-blue-50 border border-blue-300 rounded-xl px-3 py-2 flex items-center justify-between text-[12px]">
+                      <span className="font-bold text-blue-950">
+                        Coupon: {appliedCoupon.code}
+                        {bp.subtotal < (Number(appliedCoupon.minSpend) || 0) && (
+                          <span className="block text-[11px] font-semibold text-amber-800">
+                            Min order ₹{appliedCoupon.minSpend} required
+                          </span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => { setAppliedCoupon(null); addNotification('Coupon Removed', 'Order summary updated.', 'info'); }}
+                        className="text-[11.5px] text-red-700 hover:underline font-bold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
                 </div>
 
               </div>

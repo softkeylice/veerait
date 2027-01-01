@@ -17,7 +17,7 @@ import {
   Layers
 } from 'lucide-react';
 import { Product, DealerSettings } from '../types';
-import { getProductCashbackPerKey, DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
+import { getProductCashbackPerKey, getProductCashbackMode, DEFAULT_DEALER_SETTINGS, CashbackDiscountMode } from '../utils/dealerSettings';
 
 interface B2BProductSheetTabProps {
   products: Product[];
@@ -36,6 +36,7 @@ interface SheetDraftRow {
   originalPrice: number;
   price: number;
   cashbackRedeemPerKey: number;
+  cashbackMode: CashbackDiscountMode;
   stock: number;
   bulkTiers: { quantity: number; discountPercentage: number; price?: number }[];
 }
@@ -52,6 +53,7 @@ function buildRowFromProduct(p: Product, fallbackCb: number): SheetDraftRow {
     originalPrice: Number(p.originalPrice || 0),
     price: Number(p.price || 0),
     cashbackRedeemPerKey: getProductCashbackPerKey(p, fallbackCb),
+    cashbackMode: getProductCashbackMode(p),
     stock: Number(p.stock || 0),
     bulkTiers: Array.isArray(p.bulkTiers) ? p.bulkTiers.map(t => ({ ...t })) : []
   };
@@ -67,6 +69,7 @@ function isRowDifferent(base: SheetDraftRow, draft: SheetDraftRow): boolean {
     Number(base.originalPrice) !== Number(draft.originalPrice) ||
     Number(base.price) !== Number(draft.price) ||
     Number(base.cashbackRedeemPerKey) !== Number(draft.cashbackRedeemPerKey) ||
+    base.cashbackMode !== draft.cashbackMode ||
     Number(base.stock) !== Number(draft.stock)
   ) {
     return true;
@@ -76,29 +79,30 @@ function isRowDifferent(base: SheetDraftRow, draft: SheetDraftRow): boolean {
   return bTiers !== dTiers;
 }
 
-const COL_WIDTHS_STORAGE_KEY = 'veerait_b2b_sheet_col_widths_v1';
+const COL_WIDTHS_STORAGE_KEY = 'veerait_b2b_sheet_col_widths_v2';
 
 const DEFAULT_COL_WIDTHS: number[] = [
   44,  // #
-  240, // Product Name
-  140, // Category
-  140, // Validity / Users
-  200, // Details / Description
-  96,  // MRP (₹)
-  96,  // Offer (₹)
-  80,  // Disc (%)
-  84,  // Disc (₹)
-  100, // CB / Key (₹)
-  98,  // Net After CB
-  100, // Dealer CB
-  86,  // Prepaid
-  155, // Bulk Tiers
-  70,  // Stock
-  50   // Act
+  230, // Product Name
+  132, // Category
+  132, // Validity / Users
+  185, // Details / Description
+  90,  // MRP (₹)
+  90,  // Offer (₹)
+  76,  // Disc (%)
+  82,  // Disc (₹)
+  96,  // CB Amt (₹)
+  112, // CB Mode (Per Key / Flat)
+  94,  // Net After CB
+  98,  // Dealer CB
+  84,  // Prepaid
+  148, // Bulk Tiers
+  68,  // Stock
+  48   // Act
 ];
 
 const COL_MIN_WIDTHS: number[] = [
-  36, 90, 70, 75, 80, 62, 62, 56, 56, 68, 64, 64, 60, 75, 50, 40
+  36, 90, 70, 75, 80, 62, 62, 56, 56, 68, 86, 64, 64, 60, 75, 50, 40
 ];
 
 function loadSavedColWidths(): number[] {
@@ -133,6 +137,7 @@ export default function B2BProductSheetTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'software' | 'hardware'>('software');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [cbModeFilter, setCbModeFilter] = useState<'all' | 'per_key' | 'flat'>('all');
   const [modifiedOnly, setModifiedOnly] = useState(false);
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
@@ -300,11 +305,12 @@ export default function B2BProductSheetTab({
       const row = getRow(p);
       const catName = row.brandCategory || 'General';
       if (categoryFilter !== 'all' && catName !== categoryFilter) continue;
+      if (cbModeFilter !== 'all' && row.cashbackMode !== cbModeFilter) continue;
       const base = baseMap.get(p.id)?.base;
       const isDirty = base ? isRowDifferent(base, row) : false;
       if (modifiedOnly && !isDirty) continue;
       if (q) {
-        const hay = `${row.name} ${catName} ${row.validity} ${row.usersDevices} ${row.description} ${p.id}`.toLowerCase();
+        const hay = `${row.name} ${catName} ${row.validity} ${row.usersDevices} ${row.description} ${row.cashbackMode} ${p.id}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
       const list = groups.get(catName) || [];
@@ -313,7 +319,7 @@ export default function B2BProductSheetTab({
     }
 
     return Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [products, typeFilter, categoryFilter, modifiedOnly, searchQuery, getRow, baseMap]);
+  }, [products, typeFilter, categoryFilter, cbModeFilter, modifiedOnly, searchQuery, getRow, baseMap]);
 
   const stats = useMemo(() => {
     let total = 0;
@@ -321,9 +327,13 @@ export default function B2BProductSheetTab({
     let discCount = 0;
     let minCb = Infinity;
     let maxCb = 0;
+    let flatCount = 0;
+    let perKeyCount = 0;
     for (const [, list] of groupedRows) {
       for (const { row } of list) {
         total += 1;
+        if (row.cashbackMode === 'flat') flatCount += 1;
+        else perKeyCount += 1;
         if (row.originalPrice > row.price && row.originalPrice > 0) {
           discSum += ((row.originalPrice - row.price) / row.originalPrice) * 100;
           discCount += 1;
@@ -337,7 +347,9 @@ export default function B2BProductSheetTab({
       categories: groupedRows.length,
       avgDisc: discCount > 0 ? Math.round((discSum / discCount) * 10) / 10 : 0,
       minCb: minCb === Infinity ? 0 : minCb,
-      maxCb
+      maxCb,
+      flatCount,
+      perKeyCount
     };
   }, [groupedRows]);
 
@@ -366,6 +378,7 @@ export default function B2BProductSheetTab({
         originalPrice: Math.max(0, Math.round((Number(r.originalPrice) || 0) * 100) / 100),
         price: Math.max(0, Math.round((Number(r.price) || 0) * 100) / 100),
         cashbackRedeemPerKey: Math.max(0, Math.round((Number(r.cashbackRedeemPerKey) || 0) * 100) / 100),
+        cashbackMode: r.cashbackMode === 'flat' ? 'flat' : 'per_key',
         stock: Math.max(0, Math.floor(Number(r.stock) || 0)),
         bulkTiers: (r.bulkTiers || []).map(t => ({
           quantity: Math.max(1, Math.floor(Number(t.quantity) || 1)),
@@ -463,7 +476,8 @@ export default function B2BProductSheetTab({
             'Offer Price (Rs)': offer,
             'Discount (Rs)': discAmt,
             'Discount (%)': discPct,
-            'Cash Back Use / Key (Rs)': cb,
+            'Cash Back Amt (Rs)': cb,
+            'CB Mode': row.cashbackMode === 'flat' ? 'Flat' : 'Per Key',
             'Net Price After CB (Rs)': netAfterCb,
             [`Dealer CB Earned (${dealerPct}%) (Rs)`]: dealerEarn,
             [`Prepaid Discount (${prepaidPct}%) (Rs)`]: prepaidDisc,
@@ -494,7 +508,7 @@ export default function B2BProductSheetTab({
       const ws1 = XLSX.utils.json_to_sheet(rows);
       ws1['!cols'] = [
         { wch: 6 }, { wch: 18 }, { wch: 44 }, { wch: 12 }, { wch: 16 }, { wch: 36 },
-        { wch: 14 }, { wch: 14 }, { wch: 13 }, { wch: 12 }, { wch: 20 }, { wch: 19 },
+        { wch: 14 }, { wch: 14 }, { wch: 13 }, { wch: 12 }, { wch: 18 }, { wch: 12 }, { wch: 19 },
         { wch: 22 }, { wch: 20 }, { wch: 38 }, { wch: 8 }
       ];
       XLSX.utils.book_append_sheet(wb, ws1, 'Category Product Sheet');
@@ -543,9 +557,9 @@ export default function B2BProductSheetTab({
           <span className="text-[10px] text-slate-500 ml-1.5">live calc</span>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl px-4 py-3">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">Cash Back Range</span>
-          <span className="text-lg font-black text-emerald-700 font-mono">₹{stats.minCb}–₹{stats.maxCb}</span>
-          <span className="text-[10px] text-slate-500 ml-1.5">per key</span>
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">Cash Back Mode</span>
+          <span className="text-sm font-black text-emerald-700 font-mono">{stats.perKeyCount} Per Key</span>
+          <span className="text-[11px] font-black text-indigo-700 ml-1.5 font-mono">• {stats.flatCount} Flat</span>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl px-4 py-3">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">Dealer / Prepaid Policy</span>
@@ -602,6 +616,17 @@ export default function B2BProductSheetTab({
               {allCategories.map(cat => (
                 <option key={cat} value={cat}>{cat}</option>
               ))}
+            </select>
+
+            <select
+              value={cbModeFilter}
+              onChange={e => setCbModeFilter(e.target.value as 'all' | 'per_key' | 'flat')}
+              className="px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              title="Filter by Wallet / Cash Back discount mode"
+            >
+              <option value="all">All CB Modes</option>
+              <option value="per_key">Per Key Only</option>
+              <option value="flat">Flat Only</option>
             </select>
 
             <button
@@ -716,7 +741,8 @@ export default function B2BProductSheetTab({
                   { label: 'Offer (₹)', cls: 'text-right px-2' },
                   { label: 'Disc (%)', cls: 'text-right px-2' },
                   { label: 'Disc (₹)', cls: 'text-right px-2 bg-slate-800' },
-                  { label: 'CB / Key (₹)', cls: 'text-right px-2 bg-emerald-950 text-emerald-200' },
+                  { label: 'CB Amt (₹)', cls: 'text-right px-2 bg-emerald-950 text-emerald-200' },
+                  { label: 'CB Mode', cls: 'text-center px-2 bg-indigo-950 text-indigo-200' },
                   { label: 'Net After CB', cls: 'text-right px-2 bg-slate-800' },
                   { label: `Dealer CB (${dealerPct}%)`, cls: 'text-right px-2 bg-slate-800' },
                   { label: `Prepaid (${prepaidPct}%)`, cls: 'text-right px-2 bg-slate-800' },
@@ -754,7 +780,7 @@ export default function B2BProductSheetTab({
             <tbody>
               {groupedRows.length === 0 && (
                 <tr>
-                  <td colSpan={16} className="px-6 py-12 text-center text-slate-500">
+                  <td colSpan={17} className="px-6 py-12 text-center text-slate-500">
                     <FileSpreadsheet className="w-8 h-8 mx-auto mb-2 text-slate-300" />
                     <p className="font-semibold">No products match your filter.</p>
                   </td>
@@ -774,6 +800,7 @@ export default function B2BProductSheetTab({
                 })();
                 const catMinCb = Math.min(...list.map(x => x.row.cashbackRedeemPerKey));
                 const catMaxCb = Math.max(...list.map(x => x.row.cashbackRedeemPerKey));
+                const catFlatCount = list.filter(x => x.row.cashbackMode === 'flat').length;
                 const catDirtyCount = list.filter(x => x.isDirty).length;
 
                 return (
@@ -783,7 +810,7 @@ export default function B2BProductSheetTab({
                       onClick={() => setCollapsedCats(prev => ({ ...prev, [catName]: !prev[catName] }))}
                       className="bg-indigo-50/90 hover:bg-indigo-100/80 border-y border-indigo-200 cursor-pointer select-none"
                     >
-                      <td colSpan={16} className="px-3 py-2">
+                      <td colSpan={17} className="px-3 py-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 font-black text-indigo-950 text-xs">
                             {isCollapsed ? (
@@ -796,6 +823,11 @@ export default function B2BProductSheetTab({
                             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">
                               {list.length} {list.length === 1 ? 'item' : 'items'}
                             </span>
+                            {catFlatCount > 0 && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 border border-indigo-300 text-indigo-900">
+                                {catFlatCount} Flat
+                              </span>
+                            )}
                             {catDirtyCount > 0 && (
                               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-200 text-amber-900">
                                 {catDirtyCount} edited
@@ -804,7 +836,7 @@ export default function B2BProductSheetTab({
                           </div>
                           <div className="flex items-center gap-4 text-[10px] font-bold text-indigo-900 font-mono">
                             <span>Avg Disc: {catAvgDisc}%</span>
-                            <span className="text-emerald-800">CB/Key: ₹{catMinCb}{catMaxCb !== catMinCb ? `–₹${catMaxCb}` : ''}</span>
+                            <span className="text-emerald-800">CB Amt: ₹{catMinCb}{catMaxCb !== catMinCb ? `–₹${catMaxCb}` : ''}</span>
                           </div>
                         </div>
                       </td>
@@ -931,11 +963,33 @@ export default function B2BProductSheetTab({
                                   onChange={e =>
                                     updateField(product, 'cashbackRedeemPerKey', Math.max(0, Number(e.target.value) || 0))
                                   }
+                                  title={
+                                    row.cashbackMode === 'flat'
+                                      ? 'Flat Wallet Discount (applied once regardless of quantity)'
+                                      : 'Per Key Wallet Discount (quantity × amount)'
+                                  }
                                   className={`${cellInputBase} text-right font-mono font-black ${
                                     cbWarning ? 'text-red-700' : 'text-emerald-800'
                                   }`}
                                 />
                               </div>
+                            </td>
+                            <td className={`border-r border-slate-200 px-1 py-0.5 ${row.cashbackMode === 'flat' ? 'bg-indigo-50/80' : 'bg-emerald-50/40'}`}>
+                              <select
+                                value={row.cashbackMode}
+                                onChange={e =>
+                                  updateField(product, 'cashbackMode', e.target.value === 'flat' ? 'flat' : 'per_key')
+                                }
+                                title="Choose whether wallet/cashback discount is Flat (once regardless of qty) or Per Key (qty × amount)"
+                                className={`w-full px-1.5 py-1 text-[10.5px] font-bold rounded border focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer ${
+                                  row.cashbackMode === 'flat'
+                                    ? 'bg-indigo-100/90 border-indigo-300 text-indigo-900'
+                                    : 'bg-emerald-100/80 border-emerald-300 text-emerald-900'
+                                }`}
+                              >
+                                <option value="per_key">Per Key</option>
+                                <option value="flat">Flat</option>
+                              </select>
                             </td>
                             <td className="border-r border-slate-200 px-2 py-1 text-right font-mono font-bold text-slate-800 bg-slate-50/70 overflow-hidden truncate whitespace-nowrap">
                               ₹{netAfterCb.toLocaleString('en-IN')}

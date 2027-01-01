@@ -58,6 +58,7 @@ import {
   countSoftwareKeysInItems,
   computeCartStrictCashbackRedemption,
   getProductCashbackPerKey,
+  getProductCashbackMode,
   applyPcdealsCashbackAndDiscounts,
   computePrepaidDiscountEligibility
 } from "./src/utils/dealerSettings";
@@ -2461,6 +2462,18 @@ app.use(async (req, res, next) => {
     });
   });
 
+  // Clear all session cookies cleanly on manual logout or automatic session timeout
+  app.post("/api/auth/logout", (_req: any, res: any) => {
+    const expiredCookieOpts = "Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+    res.setHeader("Set-Cookie", [
+      `session_token=; ${expiredCookieOpts}`,
+      `customer_session_token=; ${expiredCookieOpts}`,
+      `admin_session_token=; ${expiredCookieOpts}`,
+      `csrf_token=; Path=/; Secure; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`
+    ]);
+    return res.json({ success: true, message: "Signed out successfully." });
+  });
+
   async function findRegisteredCustomerOrDealer(
     type: "email" | "mobile" | "whatsapp",
     cleanedVal: string
@@ -4072,21 +4085,31 @@ app.use(async (req, res, next) => {
 
       const simOrderId = "sim_order_" + Math.random().toString(36).substring(2, 10);
 
+      // Authoritative DB load so client cannot spoof cashbackMode, cashbackRedeemPerKey, or prepaid balance
+      const emailKey = String(customerEmail || req.user?.email || "").toLowerCase().trim();
+      const uidKey = String(req.user?.id || req.user?.userId || "").trim();
+      const storeForWallet = await loadUnifiedStoreDb();
+      const productsByIdForOrder = new Map<string, any>();
+      for (const p of (Array.isArray(storeForWallet.db.products) ? storeForWallet.db.products : [])) {
+        if (p?.id) productsByIdForOrder.set(String(p.id), p);
+      }
+      const authCartForOrder = (Array.isArray(cart) ? cart : []).map((it: any) => {
+        const pid = String(it?.product?.id || "");
+        const dbProd = pid ? productsByIdForOrder.get(pid) : undefined;
+        return { ...it, product: dbProd || it?.product || {} };
+      });
+
       const dealerSettingsForOrder = await loadDealerSettingsUnified();
       const perKeyRateForOrder = Math.max(0, Number(dealerSettingsForOrder.cashbackRedeemPerKey ?? 50));
       const requestedCbAmt = Math.max(0, Math.round(Number(cashbackAmountUsed || 0) * 100) / 100);
       const strictOrderCb = computeCartStrictCashbackRedemption({
-        items: Array.isArray(cart) ? cart : [],
+        items: authCartForOrder,
         availableCashback: requestedCbAmt,
         orderTotal: Number(subtotal || total || amount || 0),
         defaultPerKeyRate: perKeyRateForOrder
       });
       const cappedCbAmt = strictOrderCb.amount;
 
-      // Authoritative Prepaid Balance check for 2% Prepaid Order Discount & wallet deduction
-      const emailKey = String(customerEmail || req.user?.email || "").toLowerCase().trim();
-      const uidKey = String(req.user?.id || req.user?.userId || "").trim();
-      const storeForWallet = await loadUnifiedStoreDb();
       const matchedReseller = storeForWallet.db.resellers.find(
         (r: any) =>
           (emailKey && String(r.email || "").toLowerCase().trim() === emailKey) ||
@@ -7670,6 +7693,7 @@ app.use(async (req, res, next) => {
           "Discount (%)": mrpDiscPct,
           "Bulk Offer Tiers": tiers,
           "Cash Back Use / Key (Rs)": cbPerKey,
+          "CB Mode": getProductCashbackMode(p) === "flat" ? "Flat" : "Per Key",
           "Net Price After CB (Rs)": netAfterCb,
           [`Dealer CB Earned (${dealerPct}%) (Rs)`]: dealerCbEarn,
           [`Prepaid Discount (${prepaidPct}%) (Rs)`]: prepaidDisc
@@ -8110,6 +8134,7 @@ app.use(async (req, res, next) => {
         price: number;
         originalPrice: number;
         cashbackRedeemPerKey: number;
+        cashbackMode: "per_key" | "flat";
         stock: number;
         specs: Record<string, string>;
         bulkTiers?: any[];
@@ -8177,6 +8202,9 @@ app.use(async (req, res, next) => {
               .filter(Boolean)
           : existing.bulkTiers;
 
+        const rawMode = String(raw?.cashbackMode ?? existing.cashbackMode ?? "per_key").toLowerCase().trim();
+        const cashbackMode: "per_key" | "flat" = rawMode === "flat" ? "flat" : "per_key";
+
         sanitizedUpdates.push({
           id,
           name,
@@ -8185,6 +8213,7 @@ app.use(async (req, res, next) => {
           price: Math.round(priceNum * 100) / 100,
           originalPrice: Math.round(mrpNum * 100) / 100,
           cashbackRedeemPerKey: Math.round(cbNum * 100) / 100,
+          cashbackMode,
           stock: Math.floor(stockNum),
           specs: nextSpecs,
           bulkTiers: nextBulkTiers
@@ -8207,6 +8236,7 @@ app.use(async (req, res, next) => {
           price: u.price,
           originalPrice: u.originalPrice,
           cashbackRedeemPerKey: u.cashbackRedeemPerKey,
+          cashbackMode: u.cashbackMode,
           stock: u.stock,
           specs: u.specs,
           bulkTiers: u.bulkTiers

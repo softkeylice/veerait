@@ -222,6 +222,7 @@ const MYSQL_TABLE_DDL: string[] = [
     \`seo_description\` TEXT,
     \`seo_keywords\` TEXT,
     \`cashback_redeem_per_key\` DECIMAL(10,2) DEFAULT NULL,
+    \`cashback_mode\` VARCHAR(16) NOT NULL DEFAULT 'per_key',
     PRIMARY KEY (\`id\`),
     UNIQUE KEY \`uq_products_seq_id\` (\`seq_id\`),
     KEY \`idx_products_brand_category\` (\`brand_category\`),
@@ -464,6 +465,21 @@ export async function ensureMysqlTables(): Promise<void> {
       console.warn("[MYSQL] Could not ensure cashback_redeem_per_key column:", err?.message || err);
     }
   }
+  try {
+    const [modeCols] = await pool.query<RowDataPacket[]>(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND COLUMN_NAME = 'cashback_mode'`
+    );
+    if (!Array.isArray(modeCols) || modeCols.length === 0) {
+      await pool.query(
+        "ALTER TABLE `products` ADD COLUMN `cashback_mode` VARCHAR(16) NOT NULL DEFAULT 'per_key'"
+      );
+    }
+  } catch (err: any) {
+    if (err?.code !== "ER_DUP_FIELDNAME") {
+      console.warn("[MYSQL] Could not ensure cashback_mode column:", err?.message || err);
+    }
+  }
 }
 
 export async function readUsersFromMysql(): Promise<any[]> {
@@ -654,7 +670,8 @@ export async function readStoreDbFromMysql(): Promise<MysqlStoreDbState> {
       cashbackRedeemPerKey:
         r.cashback_redeem_per_key !== null && r.cashback_redeem_per_key !== undefined
           ? Number(r.cashback_redeem_per_key)
-          : undefined
+          : undefined,
+      cashbackMode: String(r.cashback_mode || "").toLowerCase().trim() === "flat" ? "flat" : "per_key"
     })),
     categories: categoryRows.map((r) => ({
       id: r.id,
@@ -888,8 +905,8 @@ export async function upsertProducts(conn: PoolConnection, products: any[]) {
         \`price\`, \`original_price\`, \`image\`, \`images_json\`, \`rating\`, \`reviews_count\`,
         \`stock\`, \`specs_json\`, \`features_json\`, \`bulk_tiers_json\`, \`installer_url\`,
         \`license_required\`, \`b2b_only\`, \`featured\`, \`weight\`, \`dimensions\`,
-        \`seo_title\`, \`seo_description\`, \`seo_keywords\`, \`cashback_redeem_per_key\`
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        \`seo_title\`, \`seo_description\`, \`seo_keywords\`, \`cashback_redeem_per_key\`, \`cashback_mode\`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         \`name\`=VALUES(\`name\`), \`description\`=VALUES(\`description\`), \`long_description\`=VALUES(\`long_description\`),
         \`category\`=VALUES(\`category\`), \`brand_category\`=VALUES(\`brand_category\`),
@@ -902,7 +919,8 @@ export async function upsertProducts(conn: PoolConnection, products: any[]) {
         \`b2b_only\`=VALUES(\`b2b_only\`), \`featured\`=VALUES(\`featured\`),
         \`weight\`=VALUES(\`weight\`), \`dimensions\`=VALUES(\`dimensions\`),
         \`seo_title\`=VALUES(\`seo_title\`), \`seo_description\`=VALUES(\`seo_description\`),
-        \`seo_keywords\`=VALUES(\`seo_keywords\`), \`cashback_redeem_per_key\`=VALUES(\`cashback_redeem_per_key\`)`,
+        \`seo_keywords\`=VALUES(\`seo_keywords\`), \`cashback_redeem_per_key\`=VALUES(\`cashback_redeem_per_key\`),
+        \`cashback_mode\`=VALUES(\`cashback_mode\`)`,
       [
         p.id,
         p.name,
@@ -931,7 +949,8 @@ export async function upsertProducts(conn: PoolConnection, products: any[]) {
         p.seoKeywords || null,
         p.cashbackRedeemPerKey !== undefined && p.cashbackRedeemPerKey !== null && p.cashbackRedeemPerKey !== ""
           ? Math.max(0, Number(p.cashbackRedeemPerKey) || 0)
-          : null
+          : null,
+        String(p.cashbackMode || "").toLowerCase().trim() === "flat" ? "flat" : "per_key"
       ]
     );
   }
@@ -986,6 +1005,7 @@ export async function bulkUpdateProductsSheetInMysql(updates: Array<{
   price: number;
   originalPrice: number;
   cashbackRedeemPerKey: number;
+  cashbackMode: "per_key" | "flat";
   stock: number;
   specs: Record<string, string>;
   bulkTiers?: any[];
@@ -1010,6 +1030,7 @@ export async function bulkUpdateProductsSheetInMysql(updates: Array<{
              \`price\` = ?,
              \`original_price\` = ?,
              \`cashback_redeem_per_key\` = ?,
+             \`cashback_mode\` = ?,
              \`stock\` = ?,
              \`specs_json\` = ?,
              \`bulk_tiers_json\` = ?
@@ -1021,6 +1042,7 @@ export async function bulkUpdateProductsSheetInMysql(updates: Array<{
           Number(u.price || 0),
           Number(u.originalPrice || 0),
           Math.max(0, Number(u.cashbackRedeemPerKey || 0)),
+          u.cashbackMode === "flat" ? "flat" : "per_key",
           Math.max(0, Math.floor(Number(u.stock || 0))),
           JSON.stringify(u.specs || {}),
           Array.isArray(u.bulkTiers) ? JSON.stringify(u.bulkTiers) : null,
