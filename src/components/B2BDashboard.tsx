@@ -191,7 +191,7 @@ export default function B2BDashboard({
     }
     const bestUnit = Math.min(partnerUnit, bulkUnit);
     const savePct = retail > 0 ? Math.round(((retail - bestUnit) / retail) * 1000) / 10 : 0;
-    const source = bulkUnit < partnerUnit ? `Bulk (${qty}u)` : `B2B ${dealerPct}% Off`;
+    const source = bulkUnit < partnerUnit ? `Bulk (${qty}u)` : dealerPct > 0 ? `B2B ${dealerPct}% Off` : 'Standard Rate';
     return { dealerUnit: bestUnit, source, savePct };
   };
 
@@ -248,7 +248,7 @@ export default function B2BDashboard({
                 </span>
                 {activeReseller ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Active • {dealerPct}% Wholesale + {activeReseller.commissionRate}% Commission
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Active • {dealerPct > 0 ? `${dealerPct}% Wholesale + ` : ''}{activeReseller.commissionRate}% Commission
                   </span>
                 ) : anyReseller?.status === 'pending' ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-black uppercase tracking-wider">
@@ -534,7 +534,9 @@ export default function B2BDashboard({
               <div>
                 <h2 className="text-base font-black text-slate-900">B2B Wholesale Dealer Rate Sheet</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Retail price vs B2B Dealer rate (auto {dealerPct}% off ya better bulk slab). Quantity badha kar live margin check karein.
+                  {dealerPct > 0
+                    ? `Retail price vs B2B Dealer rate (auto ${dealerPct}% off ya better bulk slab). Quantity badha kar live margin check karein.`
+                    : 'Retail price vs Bulk slab rates. Quantity badha kar live margin check karein.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -750,7 +752,9 @@ export default function B2BDashboard({
                 <Zap className="w-5 h-5 text-amber-500" /> B2B Dealer ke Fayde
               </h2>
               <ul className="space-y-3 text-xs text-slate-700">
-                <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Auto {dealerPct}% Dealer Discount:</strong> Verified B2B login par retail price se seedha {dealerPct}% kam rate ya bulk slab ka lowest rate automatically milta hai.</span></li>
+                {dealerPct > 0 && (
+                  <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Auto {dealerPct}% Dealer Discount:</strong> Verified B2B login par retail price se seedha {dealerPct}% kam rate ya bulk slab ka lowest rate automatically milta hai.</span></li>
+                )}
                 {prepaidPct > 0 && (
                   <li className="flex items-start gap-2.5"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Extra {prepaidPct}% Prepaid Order Discount:</strong> Har prepaid online software order par checkout me extra <strong>{prepaidPct}% discount</strong> milta hai.</span></li>
                 )}
@@ -775,7 +779,7 @@ export default function B2BDashboard({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {[
-                      ['Software Pricing', 'Standard / Unit Slab', `${dealerPct}% Off or Best Bulk Slab`],
+                      ['Software Pricing', 'Standard / Unit Slab', dealerPct > 0 ? `${dealerPct}% Off or Best Bulk Slab` : 'Best Bulk Slab Rates'],
                       ['Prepaid Order Discount', prepaidPct > 0 ? `${prepaidPct}% Extra Prepaid Off` : '—', prepaidPct > 0 ? `${prepaidPct}% Extra Prepaid Off` : '—'],
                       ['Wallet Cashback (Store Credit)', '—', maxCashbackPct > 0 ? `Up to +${maxCashbackPct}% Extra Bonus` : '—'],
                       ['Wallet Redemption', 'At Checkout', 'At Checkout (No Bank Payout)'],

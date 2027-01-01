@@ -7650,7 +7650,7 @@ app.use(async (req, res, next) => {
   // Helper: build the Cash Back & Discount Excel (.xlsx) Buffer dynamically from live products
   async function buildCashbackExcelBuffer(products: any[], dealerSettings: any): Promise<Buffer> {
     const XLSX = await import("xlsx");
-    const dealerPct = Number(dealerSettings?.dealerDiscountPct ?? 20);
+    const dealerPct = Number(dealerSettings?.dealerDiscountPct ?? 0);
     const prepaidPct = dealerSettings?.prepaidDiscountEnabled ? Number(dealerSettings?.prepaidDiscountPct ?? 2) : 0;
     const fallbackCb = Number(dealerSettings?.cashbackRedeemPerKey ?? 50);
 
@@ -7833,6 +7833,27 @@ app.use(async (req, res, next) => {
           }
         } catch (cbErr) {
           console.warn("[AUTO-SEED MYSQL] Cashback backfill warning:", cbErr);
+        }
+
+        // One-time migration: disable legacy 20% Dealer CB slab in MySQL dealer_program_settings
+        try {
+          const dealerCbRemoved = await readAppSettingFromMysql<boolean>("dealer_cb_20_removed_v1");
+          if (!dealerCbRemoved) {
+            const currentMysqlSettings = await loadDealerSettingsUnified();
+            if (Number(currentMysqlSettings.dealerDiscountPct || 0) !== 0) {
+              const updatedSettings = sanitizeDealerSettings({
+                ...currentMysqlSettings,
+                dealerDiscountPct: 0,
+                updatedAt: new Date().toISOString()
+              });
+              await saveAppSettingToMysql("dealer_program_settings", updatedSettings);
+              writeDealerSettingsLocal(updatedSettings);
+              console.log("[AUTO-SEED MYSQL] Removed legacy 20% Dealer CB slab (dealerDiscountPct set to 0).");
+            }
+            await saveAppSettingToMysql("dealer_cb_20_removed_v1", true);
+          }
+        } catch (dErr) {
+          console.warn("[AUTO-SEED MYSQL] Dealer CB 20% removal warning:", dErr);
         }
 
         // Hydrate all settings, payments, webhooks & users from Hostinger MySQL into local mirror
@@ -8054,7 +8075,7 @@ app.use(async (req, res, next) => {
       const nextSettings = applyPolicy
         ? writeDealerSettingsLocal({
             ...currentSettings,
-            dealerDiscountPct: 20,
+            dealerDiscountPct: 0,
             prepaidDiscountEnabled: true,
             prepaidDiscountPct: 2,
             cashbackRedeemPerKey: 50

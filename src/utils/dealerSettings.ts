@@ -1,7 +1,7 @@
 import { CashbackSlab, DealerSettings } from '../types';
 
 export const DEFAULT_DEALER_SETTINGS: DealerSettings = {
-  dealerDiscountPct: 20,
+  dealerDiscountPct: 0,
   prepaidDiscountPct: 2,
   prepaidDiscountEnabled: true,
   minWalletTopup: 1,

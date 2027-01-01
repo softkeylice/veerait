@@ -244,7 +244,9 @@ export default function CashbackWalletStatement({
                   {formatRs(totalEarned)}
                 </p>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  Dealer discount ({dealerSettings.dealerDiscountPct}%) saved here on paid orders
+                  {dealerSettings.dealerDiscountPct > 0
+                    ? `Dealer discount (${dealerSettings.dealerDiscountPct}%) saved here on paid orders`
+                    : 'Cash Back earned & redeemed on eligible orders'}
                 </p>
               </div>
               <div className="bg-white border border-slate-200/80 rounded-2xl px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">

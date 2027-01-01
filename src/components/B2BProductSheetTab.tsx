@@ -130,7 +130,7 @@ export default function B2BProductSheetTab({
   addNotification
 }: B2BProductSheetTabProps) {
   const fallbackCb = Number(dealerSettings?.cashbackRedeemPerKey ?? 50);
-  const dealerPct = Number(dealerSettings?.dealerDiscountPct ?? 20);
+  const dealerPct = Number(dealerSettings?.dealerDiscountPct ?? 0);
   const prepaidPct = dealerSettings?.prepaidDiscountEnabled ? Number(dealerSettings?.prepaidDiscountPct ?? 2) : 0;
 
   const [drafts, setDrafts] = useState<Record<string, SheetDraftRow>>({});

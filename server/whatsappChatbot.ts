@@ -519,7 +519,7 @@ export async function handleInboundWhatsAppChatbotMessage(
     const lines = [
       `Dealer Discount & Cashback Slabs`,
       ``,
-      `Auto Dealer Discount: ${settings.dealerDiscountPct}%`,
+      ...(settings.dealerDiscountPct > 0 ? [`Auto Dealer Discount: ${settings.dealerDiscountPct}%`] : []),
       `Prepaid Order Discount: ${
         settings.prepaidDiscountEnabled ? `${settings.prepaidDiscountPct}% ON` : "Currently OFF"
       }`,
