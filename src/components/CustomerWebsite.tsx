@@ -7165,45 +7165,47 @@ export default function CustomerWebsite({
                     </div>
                   )}
 
-                  {/* Wallet Discount Row (Calculated strictly from Admin CB Sheet Amount & CB Mode) */}
+                  {/* Wallet Discount Row (Clean single-line Image 2 format from Admin CB Sheet) */}
                   {(() => {
                     const cbEntry = bp.cashbackBreakdown[0];
-                    const totalWalletDisc = Math.round(
-                      ((useCashbackBalance ? bp.cashbackDeduction : 0) +
-                        (useWalletBalance ? bp.walletDeduction : 0)) * 100
-                    ) / 100;
-                    const cbModeLabel = cbEntry
-                      ? cbEntry.cappedAt100
-                        ? `Flat ₹100 (capped)`
-                        : cbEntry.mode === 'flat'
-                          ? `Flat ₹${cbEntry.maxAmount.toLocaleString('en-IN')}`
-                          : `₹${cbEntry.perKeyRate}×${cbEntry.quantity} = ₹${cbEntry.maxAmount.toLocaleString('en-IN')}`
-                      : '';
                     const cbApplied = useCashbackBalance && bp.cashbackDeduction > 0;
-                    const cbReason = !user
-                      ? 'Sign in to use'
-                      : !useCashbackBalance
-                        ? 'CB off'
-                        : `Bal: ₹${fmt(availableCashback)}`;
+                    const prepaidApplied = useWalletBalance && bp.walletDeduction > 0;
+                    const cbDisplayAmt = cbApplied
+                      ? bp.cashbackDeduction
+                      : cbEntry
+                        ? cbEntry.maxAmount
+                        : 0;
                     const cbTooltip = cbEntry
-                      ? `CB Sheet: ₹${cbEntry.perKeyRate} (${cbEntry.cappedAt100 ? 'Cap ₹100 applied' : cbEntry.mode === 'flat' ? 'Flat' : cbEntry.mode === 'cap_100' ? 'Cap ₹100' : 'Per Key'}) • Eligible: ₹${fmtPlain(cbEntry.maxAmount)} • CB Bal: ₹${fmt(availableCashback)}`
+                      ? `CB Sheet: ₹${cbEntry.perKeyRate} (${cbEntry.cappedAt100 ? 'Cap ₹100 applied' : cbEntry.mode === 'flat' ? 'Flat' : cbEntry.mode === 'cap_100' ? 'Cap ₹100' : 'Per Key'}) • Eligible: ₹${fmtPlain(cbEntry.maxAmount)} • CB Bal: ₹${fmt(availableCashback)}${!cbApplied ? ' (Not deducted — insufficient CB balance / unchecked)' : ' (Applied)'}`
                       : `CB Bal: ₹${fmt(availableCashback)}`;
                     return (
-                      <div className="py-3.5 flex items-center justify-between gap-3" title={cbTooltip}>
-                        <div className="min-w-0">
-                          <span className="block text-[13px] font-semibold text-[#15803d]">
+                      <>
+                        <div className="py-3.5 flex items-center justify-between gap-3" title={cbTooltip}>
+                          <span className="text-[13px] font-semibold text-[#15803d]">
                             Wallet Discount
                           </span>
-                          {cbEntry && !cbApplied && (
-                            <span className="block text-[10.5px] font-semibold text-amber-800 leading-tight mt-0.5">
-                              CB: {cbModeLabel} • {cbReason}
-                            </span>
-                          )}
+                          <span
+                            className={`text-[14px] font-bold tabular-nums whitespace-nowrap ${
+                              cbApplied || !cbEntry ? 'text-[#15803d]' : 'text-slate-500'
+                            }`}
+                          >
+                            {cbApplied || !cbEntry
+                              ? `- Rs. ${fmtPlain(cbDisplayAmt)}`
+                              : `Rs. ${fmtPlain(cbDisplayAmt)}`}
+                          </span>
                         </div>
-                        <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
-                          - Rs. {fmtPlain(totalWalletDisc)}
-                        </span>
-                      </div>
+
+                        {prepaidApplied && (
+                          <div className="py-3 flex items-center justify-between gap-3">
+                            <span className="text-[13px] font-semibold text-[#15803d]">
+                              Prepaid Wallet
+                            </span>
+                            <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                              - Rs. {fmtPlain(bp.walletDeduction)}
+                            </span>
+                          </div>
+                        )}
+                      </>
                     );
                   })()}
 
