@@ -18,6 +18,8 @@ import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
 import MyOrdersView from './MyOrdersView';
 import { getOrderDisplayNumber, getOrderInvoiceNumber, isOrderValidPaid } from '../utils/orderStatus';
 import { formatKeyForWhatsApp } from '../utils/comboKeys';
+// @ts-ignore
+import veeraLogoBw from '../assets/images/veera_logo_bw.png';
 
 interface CustomerDashboardProps {
   orders: Order[];
@@ -2217,14 +2219,16 @@ export default function CustomerDashboard({
               <div className="p-8 md:p-12 space-y-8" id="invoice-paper">
                 
                 {/* Header company logo and meta */}
-                <div className="flex justify-between items-start">
+                <div className="flex justify-between items-start gap-4">
                   <div className="space-y-1.5">
-                    <h1 className="text-xl sm:text-2xl font-black tracking-tight text-blue-600 flex items-center gap-2">
-                      <Key className="w-6 h-6 text-blue-600" />
-                      Veera Computers
-                    </h1>
-                    <p className="text-xs text-slate-500 font-bold">Digital Activation Keys & Softwares</p>
-                    <p className="text-xs text-slate-500 leading-relaxed font-mono font-medium">GSTIN: 27BQIPS8843L1ZX<br />P. No. 1-11-42, Krishna Mandir, Bansipura, Mama Chowk, Jalna, Maharashtra - 431203</p>
+                    <img
+                      src={veeraLogoBw}
+                      alt="Veera Computers"
+                      referrerPolicy="no-referrer"
+                      className="w-28 sm:w-36 h-auto object-contain block mb-1.5 grayscale contrast-125"
+                    />
+                    <p className="text-xs text-slate-700 font-bold">Digital Activation Keys &amp; Softwares</p>
+                    <p className="text-xs text-slate-600 leading-relaxed font-mono font-medium">GSTIN: 27BQIPS8843L1ZX<br />P. No. 1-11-42, Krishna Mandir, Bansipura, Mama Chowk, Jalna, Maharashtra - 431203</p>
                   </div>
 
                   <div className="text-right space-y-1.5">

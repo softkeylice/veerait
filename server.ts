@@ -956,12 +956,16 @@ async function dispatchOrderNotifications(order: any) {
         secure: smtpSecure,
         auth: { user: smtpUser, pass: smtpPassword }
       });
+      const invoiceLogoBwPath = path.resolve(process.cwd(), "public/assets/veera_logo_bw.png");
+      const hasInvoiceLogoBw = fs.existsSync(invoiceLogoBwPath);
       const htmlInvoice = `
         <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; padding: 30px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff; color: #334155;">
-          <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px; margin-bottom: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px; margin-bottom: 20px;">
             <div>
-              <h1 style="color: #2563eb; margin: 0; font-size: 22px; font-weight: 800;">SHRI SAPTASHRUNGI ENTERPRISES</h1>
-              <p style="font-size: 11px; color: #64748b; margin: 5px 0 0 0;">Digital Activation Keys & Softwares</p>
+              ${hasInvoiceLogoBw
+                ? `<img src="cid:veera-invoice-logo-bw" alt="Veera Computers" style="width: 135px; height: auto; display: block; margin-bottom: 8px; filter: grayscale(100%) contrast(125%);" />`
+                : `<h1 style="color: #0f172a; margin: 0; font-size: 22px; font-weight: 800;">Veera Computers</h1>`}
+              <p style="font-size: 11px; color: #475569; margin: 4px 0 0 0; font-weight: 600;">Digital Activation Keys &amp; Softwares</p>
               <p style="font-size: 10px; color: #64748b; margin: 2px 0 0 0; font-family: monospace;">GSTIN: 27BQIPS8843L1ZX</p>
             </div>
             <div style="text-align: right;">
@@ -1057,10 +1061,13 @@ async function dispatchOrderNotifications(order: any) {
         </div>
       `;
       await transporter.sendMail({
-        from: `"Shri Saptashrungi Enterprises" <${smtpUser}>`,
+        from: `"Veera Computers" <${smtpUser}>`,
         to: customerEmail,
-        subject: `🛒 Shri Saptashrungi Enterprises Payment Confirmed - Order: ${orderId}`,
-        html: htmlInvoice
+        subject: `🛒 Veera Computers Payment Confirmed - Order: ${orderId}`,
+        html: htmlInvoice,
+        attachments: hasInvoiceLogoBw
+          ? [{ filename: "veera_logo_bw.png", path: invoiceLogoBwPath, cid: "veera-invoice-logo-bw" }]
+          : []
       });
       results.email = "sent";
     } catch (err) {
@@ -10099,11 +10106,15 @@ app.use(async (req, res, next) => {
           const igst = isIntrastate ? 0 : totalGst;
           const invoiceNumberLabel = resolveInvoiceNumber(order);
 
+          const invoiceLogoBwPath2 = path.resolve(process.cwd(), "public/assets/veera_logo_bw.png");
+          const hasInvoiceLogoBw2 = fs.existsSync(invoiceLogoBwPath2);
           const htmlInvoice = `
             <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; padding: 30px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff; color: #334155;">
               <div style="text-align: center; margin-bottom: 25px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px;">
-                <h1 style="color: #2563eb; margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.5px;">SHRI SAPTASHRUNGI ENTERPRISES</h1>
-                <p style="color: #64748b; font-size: 12px; margin: 5px 0 0 0; text-transform: uppercase; font-weight: 600;">Transaction Invoice Receipt</p>
+                ${hasInvoiceLogoBw2
+                  ? `<img src="cid:veera-invoice-logo-bw" alt="Veera Computers" style="width: 150px; height: auto; display: block; margin: 0 auto 10px auto; filter: grayscale(100%) contrast(125%);" />`
+                  : `<h1 style="color: #0f172a; margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.5px;">Veera Computers</h1>`}
+                <p style="color: #475569; font-size: 12px; margin: 4px 0 0 0; text-transform: uppercase; font-weight: 600;">Transaction Invoice Receipt</p>
                 <p style="font-size: 10px; color: #64748b; margin: 4px 0 0 0; font-family: monospace;">GSTIN: 27BQIPS8843L1ZX</p>
               </div>
 
@@ -10178,11 +10189,14 @@ app.use(async (req, res, next) => {
           `;
 
           await transporter.sendMail({
-            from: `"Shri Saptashrungi Enterprises" <${smtpUser}>`,
+            from: `"Veera Computers" <${smtpUser}>`,
             to: customerEmail,
-            subject: `Shri Saptashrungi Enterprises Tax Invoice #${invoiceNumberLabel} (Order ${orderId})`,
+            subject: `Veera Computers Tax Invoice #${invoiceNumberLabel} (Order ${orderId})`,
             text: `Thank you for your order! Invoice No: ${invoiceNumberLabel}. Order ID: ${orderId}. Total Amount: ${amount}. Your license keys have been dispatched successfully.`,
-            html: htmlInvoice
+            html: htmlInvoice,
+            attachments: hasInvoiceLogoBw2
+              ? [{ filename: "veera_logo_bw.png", path: invoiceLogoBwPath2, cid: "veera-invoice-logo-bw" }]
+              : []
           });
 
           console.log(`[SMTP-NOTIFY] Real SMTP Invoice email successfully delivered to ${customerEmail}.`);
