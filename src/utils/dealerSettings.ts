@@ -268,12 +268,12 @@ export function computeStrictCashbackRedemption(params: {
  */
 export const PCDEALS_PRODUCT_CASHBACK_MAP: Record<string, number> = {
   // Super Saver Combos
-  'vc-super-saver-combo-win10-pro-key-office-prof-plus-2019': 300,
-  'vc-super-saver-combo-windows-11-pro-office-prof-plus-2019': 300,
-  'vc-super-saver-combo-win-10-pro-key-office-prof-plus-21-online-activation': 150,
-  'vc-super-saver-combo-window-11-pro-office-prof-plus-21-online-activation': 150,
-  'vc-super-saver-combo-win10-pro-key-office-prof-plus-21-phone-activation': 150,
-  'vc-super-saver-combo-windows-11-pro-office-prof-plus-21-phone-activation': 150,
+  'vc-super-saver-combo-win10-pro-key-office-prof-plus-2019': 100,
+  'vc-super-saver-combo-windows-11-pro-office-prof-plus-2019': 100,
+  'vc-super-saver-combo-win-10-pro-key-office-prof-plus-21-online-activation': 100,
+  'vc-super-saver-combo-window-11-pro-office-prof-plus-21-online-activation': 100,
+  'vc-super-saver-combo-win10-pro-key-office-prof-plus-21-phone-activation': 100,
+  'vc-super-saver-combo-windows-11-pro-office-prof-plus-21-phone-activation': 100,
   'vc-super-saver-combo-quick-heal-pro-windows-10-pro-key': 40,
   'vc-super-saver-combo-quick-heal-total-sec-win10-pro-key': 100,
   'vc-super-saver-combo-k7-total-security-windows-10-pro': 50,
@@ -284,18 +284,18 @@ export const PCDEALS_PRODUCT_CASHBACK_MAP: Record<string, number> = {
   'vc-windows-windows-11-pro-lifetime-validity': 50,
 
   // Windows Server
-  'vc-windows-server-windows-server-2025-data-center-lifetime': 400,
-  'vc-windows-server-windows-server-2022-data-center-lifetime-validity': 400,
-  'vc-windows-server-windows-server-2019-data-center-lifetime-key': 400,
-  'vc-windows-server-windows-server-2016-data-center-lifetime-key': 300,
-  'vc-windows-server-windows-server-2012-r2-data-center-lifetime': 300,
-  'vc-windows-server-50-users-cal-license': 300,
+  'vc-windows-server-windows-server-2025-data-center-lifetime': 100,
+  'vc-windows-server-windows-server-2022-data-center-lifetime-validity': 100,
+  'vc-windows-server-windows-server-2019-data-center-lifetime-key': 100,
+  'vc-windows-server-windows-server-2016-data-center-lifetime-key': 100,
+  'vc-windows-server-windows-server-2012-r2-data-center-lifetime': 100,
+  'vc-windows-server-50-users-cal-license': 100,
 
   // MS Visio & Visual Studio
-  'vc-ms-visio-visio-professional-2019-lifetime-validity': 150,
-  'vc-ms-visio-visio-professional-2021-lifetime-validity': 200,
-  'vc-ms-visual-studio-visual-studio-2019-professional-lifetime-validity': 300,
-  'vc-ms-visual-studio-visual-studio-2022-professional-lifetime-validity': 300,
+  'vc-ms-visio-visio-professional-2019-lifetime-validity': 100,
+  'vc-ms-visio-visio-professional-2021-lifetime-validity': 100,
+  'vc-ms-visual-studio-visual-studio-2019-professional-lifetime-validity': 100,
+  'vc-ms-visual-studio-visual-studio-2022-professional-lifetime-validity': 100,
 
   // Quick Heal Pro
   'vc-quick-heal-quick-heal-pro-1-user-1-year': 20,
@@ -320,16 +320,16 @@ export const PCDEALS_PRODUCT_CASHBACK_MAP: Record<string, number> = {
   'vc-quick-heal-quick-heal-total-security-1-user-3-years': 50,
   'vc-quick-heal-quick-heal-total-security-2-users-3-years': 80,
   'vc-quick-heal-quick-heal-total-security-3-users-3-years': 100,
-  'vc-quick-heal-quick-heal-total-security-5-users-3-years': 200,
-  'vc-quick-heal-quick-heal-total-security-10-users-3-years': 200,
+  'vc-quick-heal-quick-heal-total-security-5-users-3-years': 100,
+  'vc-quick-heal-quick-heal-total-security-10-users-3-years': 100,
   'vc-quick-heal-quick-heal-total-upgrade-renewal-1-pc-1-year': 40,
   'vc-quick-heal-quick-heal-total-upgrade-renewal-1-pc-3-years': 50,
   'vc-quick-heal-quick-heal-total-upgrade-renewal-2-pcs-1-year-single-key': 50,
   'vc-quick-heal-quick-heal-total-upgrade-renewal-2-pcs-3-years-single-ke': 80,
   'vc-quick-heal-quick-heal-total-upgrade-renewal-5-pcs-1-year-single-key': 100,
-  'vc-quick-heal-quick-heal-total-upgrade-renewal-5-pcs-3-years-single-ke': 150,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-5-pcs-3-years-single-ke': 100,
   'vc-quick-heal-quick-heal-total-upgrade-renewal-10-pcs-1-year-single-ke': 100,
-  'vc-quick-heal-quick-heal-total-upgrade-renewal-10-pcs-3-years-single-k': 150,
+  'vc-quick-heal-quick-heal-total-upgrade-renewal-10-pcs-3-years-single-k': 100,
 
   // Quick Heal Internet Security
   'vc-quick-heal-quick-heal-internet-security-1-user-1-year': 25,
@@ -458,9 +458,7 @@ export function getProductCashbackPerKey(product: any, fallbackRate: number = 50
 
   // Combos
   if ((name.includes('win') || name.includes('window')) && name.includes('office')) {
-    if (name.includes('2019')) return 300;
-    if (name.includes('2021') || name.includes('21')) return 150;
-    return 150;
+    return 100;
   }
   if ((name.includes('win') || name.includes('window')) && (name.includes('quick heal') || name.includes('k7') || name.includes('np '))) {
     if (name.includes('quick heal') && name.includes('total')) return 100;
@@ -468,23 +466,12 @@ export function getProductCashbackPerKey(product: any, fallbackRate: number = 50
     return 50;
   }
 
-  // Microsoft Server / Dev / Productivity
-  if (name.includes('windows server')) {
-    if (name.includes('data center') || name.includes('datacenter')) {
-      return (name.includes('2016') || name.includes('2012')) ? 300 : 400;
-    }
-    if (name.includes('cal')) return 300;
-    return 300;
-  }
-  if (name.includes('project')) return 300;
-  if (name.includes('visual studio')) return 300;
-  if (name.includes('visio')) return name.includes('2021') ? 200 : 150;
-  if (name.includes('office')) {
-    if (name.includes('2024') || name.includes('home & business')) return 200;
-    if (name.includes('2019')) return 150;
-    if (name.includes('2021') || name.includes('365')) return 100;
-    return 100;
-  }
+  // Microsoft Server / Dev / Productivity (max Rs. 100 Wallet Discount)
+  if (name.includes('windows server')) return 100;
+  if (name.includes('project')) return 100;
+  if (name.includes('visual studio')) return 100;
+  if (name.includes('visio')) return 100;
+  if (name.includes('office')) return 100;
   if (name.includes('windows 10') || name.includes('windows 11') || name.includes('win 10') || name.includes('win 11')) {
     return 50;
   }
@@ -495,8 +482,8 @@ export function getProductCashbackPerKey(product: any, fallbackRate: number = 50
     if (name.includes('mobile')) return 15;
     if (name.includes('server')) return is3Yr ? 100 : (isRenewal ? 40 : 50);
     if (name.includes('total')) {
-      if (is10U) return is3Yr ? (isRenewal ? 150 : 200) : 100;
-      if (is5U) return is3Yr ? (isRenewal ? 150 : 200) : 100;
+      if (is10U) return 100;
+      if (is5U) return 100;
       if (is3U) return 100;
       if (is2U) return is3Yr ? 80 : 50;
       return is3Yr ? 50 : 40;
@@ -784,9 +771,9 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
     } else if (!forceCashback && hasExplicitCb) {
       targetCb = Math.round(Number(prod.cashbackRedeemPerKey) * 100) / 100;
     } else {
-      // Compute strictly from pcdealsindia.com map / catalog / name matcher
+      // Compute strictly from pcdealsindia.com map / catalog / name matcher (max Rs. 100 Wallet Discount)
       const refProd = { ...prod, cashbackRedeemPerKey: catRef?.cashbackRedeemPerKey };
-      targetCb = getProductCashbackPerKey(refProd, fallbackRate);
+      targetCb = Math.min(CASHBACK_CAP_AMOUNT, getProductCashbackPerKey(refProd, fallbackRate));
       // Never set a cashback redemption higher than a tiny positive selling price
       const curPrice = Number(prod.price || 0);
       if (curPrice > 0 && targetCb > curPrice) {

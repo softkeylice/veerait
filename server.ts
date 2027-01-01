@@ -7797,7 +7797,7 @@ app.use(async (req, res, next) => {
         // Backfill cashback_redeem_per_key & one-time Flat vs Per Key cashback_mode preset on existing MySQL rows
         try {
           const mysqlDb = await readStoreDbFromMysql();
-          const presetApplied = await readAppSettingFromMysql<boolean>("cb_mode_preset_v2_applied");
+          const presetApplied = await readAppSettingFromMysql<boolean>("wallet_disc_cap100_v3_applied");
           const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
 
           if (!presetApplied) {
@@ -7809,8 +7809,9 @@ app.use(async (req, res, next) => {
             );
             const updatedRows = await syncProductCashbackAndDiscountsInMysql(enrichedAll.products);
             await saveAppSettingToMysql("cb_mode_preset_v2_applied", true);
+            await saveAppSettingToMysql("wallet_disc_cap100_v3_applied", true);
             console.log(
-              `[AUTO-SEED MYSQL] Applied ₹100-cap wallet discount preset on ${updatedRows} software products (${enrichedAll.cap100Count} Cap ₹100, ${enrichedAll.flatCount} Flat, ${enrichedAll.perKeyCount} Per Key).`
+              `[AUTO-SEED MYSQL] Applied max ₹100 Wallet Discount preset on ${updatedRows} software products (${enrichedAll.cap100Count} Cap ₹100, ${enrichedAll.flatCount} Flat, ${enrichedAll.perKeyCount} Per Key).`
             );
           } else {
             const needsBackfill = mysqlDb.products.filter(

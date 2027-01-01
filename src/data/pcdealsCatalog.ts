@@ -216,8 +216,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 999
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-super-saver-combo-windows-11-pro-office-prof-plus-2019",
@@ -263,8 +263,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 999
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-super-saver-combo-win-10-pro-key-office-prof-plus-21-online-activation",
@@ -320,8 +320,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1399
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-super-saver-combo-window-11-pro-office-prof-plus-21-online-activation",
@@ -377,8 +377,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1399
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-super-saver-combo-win10-pro-key-office-prof-plus-21-phone-activation",
@@ -429,8 +429,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 749
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-super-saver-combo-windows-11-pro-office-prof-plus-21-phone-activation",
@@ -486,8 +486,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 725
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-super-saver-combo-quick-heal-pro-windows-10-pro-key",
@@ -1003,8 +1003,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1499
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-office-office-prof-plus-2019-online-activation-lifetime",
@@ -1055,8 +1055,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 749
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-office-office-prof-plus-2021-online-activation-lifetime",
@@ -1285,8 +1285,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 18990
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-office-office-365-windows-mac-android-ipad-5-devices-1-year",
@@ -1332,8 +1332,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 499
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-office-microsoft-office-365-family-6-devices-1-year",
@@ -1406,8 +1406,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 999
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-ms-projects-microsoft-project-professional-2021-key",
@@ -1443,8 +1443,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1199
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2025-standard-lifetime-key",
@@ -1480,8 +1480,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1999
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2022-standard-lifetime-key",
@@ -1517,8 +1517,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1899
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2019-standard-lifetime-key",
@@ -1559,8 +1559,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1499
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2016-standard-lifetime-key",
@@ -1596,8 +1596,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1199
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2012-r2-standard-lifetime-key",
@@ -1633,8 +1633,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1490
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2025-data-center-lifetime",
@@ -1670,8 +1670,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 2199
       }
     ],
-    "cashbackRedeemPerKey": 400,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2022-data-center-lifetime-validity",
@@ -1707,8 +1707,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1999
       }
     ],
-    "cashbackRedeemPerKey": 400,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2019-data-center-lifetime-key",
@@ -1744,8 +1744,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1699
       }
     ],
-    "cashbackRedeemPerKey": 400,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2016-data-center-lifetime-key",
@@ -1781,8 +1781,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1299
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-windows-server-2012-r2-data-center-lifetime",
@@ -1818,8 +1818,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1550
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-server-50-users-cal-license",
@@ -1855,8 +1855,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 4999
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-ms-visio-visio-professional-2019-lifetime-validity",
@@ -1892,8 +1892,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1199
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-ms-visio-visio-professional-2021-lifetime-validity",
@@ -1929,8 +1929,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1499
       }
     ],
-    "cashbackRedeemPerKey": 200,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-ms-visual-studio-visual-studio-2019-professional-lifetime-validity",
@@ -1966,8 +1966,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1499
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-ms-visual-studio-visual-studio-2022-professional-lifetime-validity",
@@ -2003,8 +2003,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 1599
       }
     ],
-    "cashbackRedeemPerKey": 300,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-1-user-1-year",
@@ -2901,8 +2901,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 5999
       }
     ],
-    "cashbackRedeemPerKey": 200,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-10-users-3-years",
@@ -2939,8 +2939,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 8899
       }
     ],
-    "cashbackRedeemPerKey": 200,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-1-pc-1-year",
@@ -3177,8 +3177,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 5399
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-10-pcs-1-year-single-ke",
@@ -3253,8 +3253,8 @@ export const CATALOG_PRODUCTS: Product[] = [
         "price": 8499
       }
     ],
-    "cashbackRedeemPerKey": 150,
-    "cashbackMode": "flat"
+    "cashbackRedeemPerKey": 100,
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-1-user-1-year",

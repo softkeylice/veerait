@@ -6832,7 +6832,7 @@ export default function CustomerWebsite({
                   <div className="space-y-1.5 text-xs text-slate-500 border-t border-slate-200 pt-4">
                     <div className="flex justify-between">
                       <span>Subtotal</span>
-                      <span className="font-semibold text-slate-800">₹{subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      <span className="font-semibold text-slate-800">₹{Math.max(0, subtotal - instantBulkDiscount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
                     {activeReseller && dealerCashbackToEarn > 0 && (
                       <div className="bg-amber-50/90 border border-amber-200 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-amber-900 font-bold text-[11px]">
@@ -6843,14 +6843,6 @@ export default function CustomerWebsite({
                         <span className="font-mono text-emerald-700 whitespace-nowrap">
                           +₹{dealerCashbackToEarn.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
-                      </div>
-                    )}
-                    {!activeReseller && bulkAndWholesaleDiscount > 0 && (
-                      <div className="flex justify-between text-emerald-600 font-semibold">
-                        <span className="flex items-center gap-1">
-                          <Layers className="w-3.5 h-3.5" /> Bulk Quantity Discount
-                        </span>
-                        <span>-₹{bulkAndWholesaleDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                     )}
                     {appliedCoupon && (
@@ -7059,7 +7051,8 @@ export default function CustomerWebsite({
         const unitBasePrice = Number(buyNowProduct.price || 0);
         const fmt = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const fmtPlain = (n: number) => Number(n || 0).toFixed(2);
-        const unitPriceDisplay = buyNowQty > 0 ? bp.subtotal / buyNowQty : unitBasePrice;
+        const effectiveSubtotal = Math.max(0, Math.round((bp.subtotal - bp.instantBulkDiscount) * 100) / 100);
+        const unitPriceDisplay = buyNowQty > 0 ? effectiveSubtotal / buyNowQty : unitBasePrice;
 
         const handleSecurePay = () => {
           if (!user) {
@@ -7123,27 +7116,15 @@ export default function CustomerWebsite({
 
                 {/* Clean Inner Summary Card (Matches Screenshot Exactly) */}
                 <div className="bg-white border border-slate-200 rounded-2xl px-4 py-1 shadow-[0_4px_14px_rgba(15,23,42,0.05)] divide-y divide-slate-100">
-                  {/* Subtotal Row */}
+                  {/* Subtotal Row (Uses effective pack unit price directly — no Bulk Discount row) */}
                   <div className="py-3.5 flex items-center justify-between gap-3">
                     <span className="text-[13px] font-semibold text-slate-700 leading-snug text-center flex-1 pr-2">
                       Subtotal ({buyNowQty} × {fmtPlain(unitPriceDisplay)})
                     </span>
                     <span className="text-[14px] font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                      Rs. {fmtPlain(bp.subtotal)}
+                      Rs. {fmtPlain(effectiveSubtotal)}
                     </span>
                   </div>
-
-                  {/* Active instant discount rows (kept only when > 0 so math stays exact) */}
-                  {!activeReseller && bp.instantBulkDiscount > 0 && (
-                    <div className="py-3 flex items-center justify-between gap-3">
-                      <span className="text-[13px] font-semibold text-[#15803d]">
-                        Bulk Discount
-                      </span>
-                      <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
-                        - Rs. {fmtPlain(bp.instantBulkDiscount)}
-                      </span>
-                    </div>
-                  )}
 
                   {bp.couponDiscountAmount > 0 && appliedCoupon && (
                     <div className="py-3 flex items-center justify-between gap-3">
