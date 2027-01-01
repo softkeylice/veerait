@@ -4101,14 +4101,15 @@ app.use(async (req, res, next) => {
 
       const dealerSettingsForOrder = await loadDealerSettingsUnified();
       const perKeyRateForOrder = Math.max(0, Number(dealerSettingsForOrder.cashbackRedeemPerKey ?? 50));
-      const requestedCbAmt = Math.max(0, Math.round(Number(cashbackAmountUsed || 0) * 100) / 100);
-      const strictOrderCb = computeCartStrictCashbackRedemption({
+      const orderSubtotalForCb = Math.max(0, Number(subtotal || total || amount || 0));
+      const sheetOrderCb = computeCartStrictCashbackRedemption({
         items: authCartForOrder,
-        availableCashback: requestedCbAmt,
-        orderTotal: Number(subtotal || total || amount || 0),
+        availableCashback: Number.MAX_SAFE_INTEGER,
+        orderTotal: orderSubtotalForCb,
         defaultPerKeyRate: perKeyRateForOrder
       });
-      const cappedCbAmt = strictOrderCb.amount;
+      const serverWalletDiscount = Math.max(0, Math.round(sheetOrderCb.maxByItems * 100) / 100);
+      const cappedCbAmt = 0; // Never debit existing CB balance — Wallet Discount is deducted from Subtotal & credited to CB Wallet after Razorpay payment succeeds!
 
       const matchedReseller = storeForWallet.db.resellers.find(
         (r: any) =>
@@ -4160,7 +4161,7 @@ app.use(async (req, res, next) => {
         b2bReferralCode: b2bReferralCode || undefined,
         walletAmountUsed: cappedWalletAmt > 0 ? cappedWalletAmt : undefined,
         cashbackAmountUsed: cappedCbAmt > 0 ? cappedCbAmt : undefined,
-        cashbackEarned: Number(cashbackEarned || 0) > 0 ? Math.round(Number(cashbackEarned) * 100) / 100 : undefined,
+        cashbackEarned: serverWalletDiscount > 0 ? serverWalletDiscount : undefined,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
@@ -4263,7 +4264,24 @@ app.use(async (req, res, next) => {
         await savePaymentsToSupabase(payments);
 
         const compiled = await fulfillOrderOnBackend(razorpay_order_id, razorpay_payment_id, payment);
-        return res.json({ success: true, verified: true, simulation: true, order: compiled });
+        let simCbTx: any = undefined;
+        try {
+          if (compiled?.paymentStatus === "paid") {
+            const cbEarnedRes = await applyServerDealerCashbackCredit(
+              payment.customerEmail,
+              "",
+              compiled,
+              payment.cart || []
+            );
+            if (cbEarnedRes?.creditedAmount && cbEarnedRes.creditedAmount > 0) {
+              (compiled as any).cashbackEarned = cbEarnedRes.creditedAmount;
+              simCbTx = cbEarnedRes.transaction;
+            }
+          }
+        } catch (cbErr) {
+          console.error("[RAZORPAY SIM VERIFY CASHBACK SYNC ERR]", cbErr);
+        }
+        return res.json({ success: true, verified: true, simulation: true, order: compiled, cashbackTransaction: simCbTx });
       }
 
       if (!keySecret) {
@@ -4299,6 +4317,7 @@ app.use(async (req, res, next) => {
         await savePaymentsToSupabase(payments);
 
         const compiled = await fulfillOrderOnBackend(razorpay_order_id, razorpay_payment_id, payment);
+        let liveCbTx: any = undefined;
         try {
           if (compiled?.paymentStatus === "paid") {
             const cbUsed = Number((compiled as any).cashbackAmountUsed || payment.cashbackAmountUsed || 0);
@@ -4315,9 +4334,15 @@ app.use(async (req, res, next) => {
             if (wlUsed > 0) {
               await applyServerWalletDeduction(payment.customerEmail, "", wlUsed, compiled.id);
             }
-            const cbEarnedRes = await applyServerDealerCashbackCredit(payment.customerEmail, "", compiled);
+            const cbEarnedRes = await applyServerDealerCashbackCredit(
+              payment.customerEmail,
+              "",
+              compiled,
+              payment.cart || []
+            );
             if (cbEarnedRes?.creditedAmount && cbEarnedRes.creditedAmount > 0) {
               (compiled as any).cashbackEarned = cbEarnedRes.creditedAmount;
+              liveCbTx = cbEarnedRes.transaction;
             }
           } else if (compiled?.paymentStatus === "failed") {
             await applyServerWalletRefund(payment.customerEmail, "", compiled.id, (compiled as any).cancelReason || "Order cancelled");
@@ -4326,7 +4351,7 @@ app.use(async (req, res, next) => {
         } catch (cbErr) {
           console.error("[RAZORPAY VERIFY CASHBACK SYNC ERR]", cbErr);
         }
-        return res.json({ success: true, verified: true, simulation: false, order: compiled });
+        return res.json({ success: true, verified: true, simulation: false, order: compiled, cashbackTransaction: liveCbTx });
       } else {
         payment.status = "failed";
         payment.errorMessage = "Signature verification failed.";
@@ -8837,6 +8862,7 @@ app.use(async (req, res, next) => {
         walletDeducted: walletResult?.deducted,
         walletRefunded: refundResult?.refundedAmount,
         cashbackEarned: cashbackCreditResult?.creditedAmount || 0,
+        cashbackTransaction: cashbackCreditResult?.transaction,
         cashbackDeducted: cashbackDebitResult?.deducted || 0,
         cashbackRefunded: cashbackRefundResult?.refundedAmount || 0
       });
@@ -9097,11 +9123,12 @@ app.use(async (req, res, next) => {
     };
   }
 
-  // Helper: Idempotently save Dealer Discount into Cash Back Wallet when a Dealer's order is genuinely PAID
+  // Helper: Idempotently credit Wallet Discount (from Admin CB Sheet) + any active Dealer % into Cash Back Wallet when an order is genuinely PAID
   async function applyServerDealerCashbackCredit(
     emailRaw: string,
     userIdRaw: string,
-    orderObj: any
+    orderObj: any,
+    fallbackItems?: any[]
   ): Promise<{
     ok: boolean;
     credited?: boolean;
@@ -9116,11 +9143,11 @@ app.use(async (req, res, next) => {
     const { db } = await loadUnifiedStoreDb();
     const reseller = db.resellers.find(
       (r: any) =>
-        r.status === "active" &&
-        ((userId && String(r.userId || "") === userId) ||
-          (email && String(r.email || "").toLowerCase().trim() === email))
+        (userId && String(r.userId || "") === userId) ||
+        (email && String(r.email || "").toLowerCase().trim() === email)
     );
-    if (!reseller) return { ok: true, credited: false, creditedAmount: 0 };
+    const ownerId = String(reseller?.userId || userId || email).trim();
+    if (!ownerId) return { ok: true, credited: false, creditedAmount: 0 };
 
     const txId = `tx-cb-earn-${orderId}`;
     const existingTx = db.walletTransactions.find((t: any) => String(t.id || "") === txId);
@@ -9129,24 +9156,48 @@ app.use(async (req, res, next) => {
     }
 
     const dealerSettings = await loadDealerSettingsUnified();
-    const dealerPct = Math.max(0, Number(dealerSettings.dealerDiscountPct || 0));
-    if (dealerPct <= 0) return { ok: true, credited: false, creditedAmount: 0 };
+    const defaultPerKeyRate = Math.max(0, Number(dealerSettings.cashbackRedeemPerKey ?? 50));
+    const orderSubtotal = Number(orderObj?.subtotal || orderObj?.total || 0);
 
-    const orderSubtotal = Number(orderObj?.subtotal || 0);
-    if (!Number.isFinite(orderSubtotal) || orderSubtotal <= 0) return { ok: true, credited: false, creditedAmount: 0 };
+    // 1. Authoritatively compute Product Wallet Discount from DB Admin CB Sheet (CB Amt + CB Mode)
+    const productsById = new Map<string, any>();
+    for (const p of (Array.isArray(db.products) ? db.products : [])) {
+      if (p?.id) productsById.set(String(p.id), p);
+    }
+    const rawItems = Array.isArray(orderObj?.items) && orderObj.items.length > 0
+      ? orderObj.items
+      : (Array.isArray(fallbackItems) ? fallbackItems : []);
+    const authItems = rawItems.map((it: any) => {
+      const pid = String(it?.product?.id || "");
+      const dbProd = pid ? productsById.get(pid) : undefined;
+      return { ...it, product: dbProd || it?.product || {} };
+    });
+    const sheetCb = computeCartStrictCashbackRedemption({
+      items: authItems,
+      availableCashback: Number.MAX_SAFE_INTEGER,
+      orderTotal: Math.max(0, orderSubtotal),
+      defaultPerKeyRate
+    });
+    const walletDiscountCredit = Math.max(0, Math.round(sheetCb.maxByItems * 100) / 100);
 
-    const cashbackAmt = Math.round(orderSubtotal * (dealerPct / 100) * 100) / 100;
-    if (cashbackAmt <= 0) return { ok: true, credited: false, creditedAmount: 0 };
+    // 2. Optional legacy Dealer % (currently 0% — only applied if Admin re-enables it)
+    const dealerPct = reseller?.status === "active" ? Math.max(0, Number(dealerSettings.dealerDiscountPct || 0)) : 0;
+    const dealerPctCredit = dealerPct > 0 && orderSubtotal > 0
+      ? Math.round(orderSubtotal * (dealerPct / 100) * 100) / 100
+      : 0;
+
+    const totalCashbackAmt = Math.round((walletDiscountCredit + dealerPctCredit) * 100) / 100;
+    if (totalCashbackAmt <= 0) return { ok: true, credited: false, creditedAmount: 0 };
 
     const creditTx = {
       id: txId,
-      resellerId: reseller.userId,
+      resellerId: ownerId,
       type: "cashback",
-      amount: cashbackAmt,
-      cashbackBonus: cashbackAmt,
+      amount: totalCashbackAmt,
+      cashbackBonus: totalCashbackAmt,
       status: "completed",
       orderId,
-      description: `CashBack earned (Dealer Discount ${dealerPct}%) on Order #${orderId}`,
+      description: `Wallet Discount Cash Back credited on Order #${orderId}`,
       createdAt: new Date().toISOString()
     };
 
@@ -9156,7 +9207,7 @@ app.use(async (req, res, next) => {
       await insertWalletTransactionInMysql(creditTx);
     }
 
-    return { ok: true, credited: true, creditedAmount: cashbackAmt, transaction: creditTx };
+    return { ok: true, credited: true, creditedAmount: totalCashbackAmt, transaction: creditTx };
   }
 
   // Helper: Idempotently refund Cash Back Wallet debit when an order is cancelled/failed

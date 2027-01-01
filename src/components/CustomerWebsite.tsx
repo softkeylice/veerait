@@ -672,22 +672,26 @@ export default function CustomerWebsite({
     if (itemsSubtotal - itemsDiscount < 0) itemsDiscount = itemsSubtotal;
     const itemsTotal = Math.max(0, Math.round((itemsSubtotal - itemsDiscount) * 100) / 100);
 
+    // Product Wallet Discount strictly from Admin CB & Discount Sheet (CB Amt + CB Mode).
+    // Subtracted directly from Subtotal AND credited into Cash Back Wallet after Razorpay payment succeeds!
     const strictCb = computeCartStrictCashbackRedemption({
       items,
-      availableCashback,
+      availableCashback: Number.MAX_SAFE_INTEGER,
       orderTotal: itemsTotal,
       defaultPerKeyRate: cashbackRedeemPerKey
     });
     const itemsSoftwareKeys = strictCb.totalKeys;
     const itemsMaxCashback = strictCb.maxByItems;
     const itemsUsableCashbackKeys = strictCb.usableKeys;
-    const itemsUsableCashbackAmount = strictCb.amount;
-    const itemsCashbackDeduction = useCashbackBalance ? strictCb.amount : 0;
+    const itemsUsableCashbackAmount = strictCb.maxByItems;
+    const itemsCashbackDeduction = 0; // Do NOT debit existing CB balance — Wallet Discount is credited after paid order!
+    const itemsWalletDiscountFromSheet = Math.max(0, Math.round(strictCb.maxByItems * 100) / 100);
+    const itemsTotalCashbackToCredit = Math.round((itemsDealerCashbackToEarn + itemsWalletDiscountFromSheet) * 100) / 100;
     const itemsCashbackUniformRate = strictCb.uniformRate;
     const itemsCashbackUniformMode = strictCb.uniformMode;
     const itemsCashbackBreakdown = strictCb.itemsBreakdown;
 
-    const itemsRemainingAfterCashback = Math.max(0, Math.round((itemsTotal - itemsCashbackDeduction) * 100) / 100);
+    const itemsRemainingAfterCashback = Math.max(0, Math.round((itemsTotal - itemsWalletDiscountFromSheet) * 100) / 100);
     const itemsWalletDeduction = (useWalletBalance && availableWallet > 0)
       ? Math.round(Math.min(availableWallet, itemsRemainingAfterCashback) * 100) / 100
       : 0;
@@ -697,7 +701,7 @@ export default function CustomerWebsite({
     return {
       subtotal: itemsSubtotal,
       bulkAndWholesaleDiscount: itemsBulkAndWholesale,
-      dealerCashbackToEarn: itemsDealerCashbackToEarn,
+      dealerCashbackToEarn: itemsTotalCashbackToCredit,
       instantBulkDiscount: itemsInstantBulkDiscount,
       couponDiscountAmount: itemsCouponDiscount,
       referralDiscountAmount: itemsReferralDiscount,
@@ -712,6 +716,7 @@ export default function CustomerWebsite({
       usableCashbackKeys: itemsUsableCashbackKeys,
       usableCashbackAmount: itemsUsableCashbackAmount,
       cashbackDeduction: itemsCashbackDeduction,
+      walletDiscountFromSheet: itemsWalletDiscountFromSheet,
       cashbackUniformRate: itemsCashbackUniformRate,
       cashbackUniformMode: itemsCashbackUniformMode,
       cashbackBreakdown: itemsCashbackBreakdown,
@@ -1463,6 +1468,10 @@ export default function CustomerWebsite({
         }
 
         const finalizedWalletOrder: Order = syncData?.order || walletOrder;
+        if (syncData?.cashbackTransaction && setWalletTransactions) {
+          const tx = syncData.cashbackTransaction;
+          setWalletTransactions(prev => prev.some(t => t.id === tx.id) ? prev : [tx, ...prev]);
+        }
         if (typeof syncData?.walletBalance === 'number' && activeReseller && setResellers) {
           setResellers(prev => prev.map(r =>
             r.email.toLowerCase() === activeReseller.email.toLowerCase()
@@ -1509,9 +1518,9 @@ export default function CustomerWebsite({
           shippingCity,
           shippingPin,
           couponCode: appliedCoupon?.code || undefined,
-          discount: activeDiscount + activeWalletDeduction + activeCashbackDeduction,
+          discount: activeDiscount + activeWalletDeduction + activePricing.walletDiscountFromSheet,
           walletAmountUsed: activeWalletDeduction > 0 ? activeWalletDeduction : undefined,
-          cashbackAmountUsed: activeCashbackDeduction > 0 ? activeCashbackDeduction : undefined,
+          cashbackAmountUsed: undefined,
           cashbackEarned: activeDealerCashbackToEarn > 0 ? activeDealerCashbackToEarn : undefined,
           prepaidDiscountClaimed: activePricing.prepaidDiscountAmount > 0 ? activePricing.prepaidDiscountAmount : undefined,
           prepaidDiscountBase: Math.max(
@@ -1721,6 +1730,10 @@ export default function CustomerWebsite({
       });
       const verifyData = await verifyRes.json();
       if (verifyRes.ok && verifyData.success) {
+        if (verifyData.cashbackTransaction && setWalletTransactions) {
+          const tx = verifyData.cashbackTransaction;
+          setWalletTransactions(prev => prev.some(t => t.id === tx.id) ? prev : [tx, ...prev]);
+        }
         setRazorpaySuccessOrder(verifyData.order);
         setRazorpayStep('success');
         addNotification('Payment Confirmed', `Payment of ₹${netPayable.toFixed(2)} received via Razorpay (${methodUsed}).`, 'success');
@@ -1800,6 +1813,10 @@ export default function CustomerWebsite({
             const verifyData = await verifyRes.json();
             if (verifyRes.ok && verifyData.success && verifyData.order) {
               if (verifyData.order.paymentStatus === 'paid') {
+                if (verifyData.cashbackTransaction && setWalletTransactions) {
+                  const tx = verifyData.cashbackTransaction;
+                  setWalletTransactions(prev => prev.some(t => t.id === tx.id) ? prev : [tx, ...prev]);
+                }
                 setRazorpaySuccessOrder(verifyData.order);
                 setRazorpayStep('success');
                 await createSuccessfulOrder(paymentResponse.razorpay_payment_id, 'Razorpay Secure', 'paid', verifyData.order);
@@ -6863,84 +6880,13 @@ export default function CustomerWebsite({
                       </div>
                     )}
 
-                    {availableCashback > 0 && maxCashbackForCart > 0 && (
-                      cartUsableCashbackKeys > 0 ? (
-                        <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-2.5 my-1.5 space-y-1">
-                          <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800">
-                            <input
-                              type="checkbox"
-                              checked={useCashbackBalance}
-                              onChange={(e) => setUseCashbackBalance(e.target.checked)}
-                              className="w-4 h-4 text-amber-600 border-slate-300 rounded focus:ring-amber-500 cursor-pointer shrink-0"
-                            />
-                            <span className="flex items-center gap-1 text-amber-950 font-bold">
-                              <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                              {cartCashbackUniformRate !== null
-                                ? `Use Cash Back (${cartUsableCashbackKeys} × ₹${cartCashbackUniformRate} = ₹${cartUsableCashbackAmount.toLocaleString('en-IN')})`
-                                : `Use Cash Back (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''} = ₹${cartUsableCashbackAmount.toLocaleString('en-IN')})`}
-                            </span>
-                            <span className="text-amber-700 font-mono ml-auto text-[10px] font-bold whitespace-nowrap">
-                              Avail: ₹{availableCashback.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </span>
-                          </label>
-                          {useCashbackBalance && cashbackDeduction > 0 && (
-                            <div className="space-y-0.5 pl-6">
-                              <div className="flex items-center justify-between text-[10px] font-semibold text-amber-800">
-                                <span>Using: -₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({cartUsableCashbackKeys}/{cartSoftwareKeys} key{cartSoftwareKeys > 1 ? 's' : ''})</span>
-                                <span className="font-mono">Remaining: ₹{Math.max(0, availableCashback - cashbackDeduction).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                              </div>
-                              {cartCashbackUniformRate === null && (
-                                <div className="text-[9.5px] text-amber-700 font-medium leading-snug">
-                                  {cartCashbackBreakdown
-                                    .filter(b => b.usableKeys > 0)
-                                    .map(b => `${b.productName}: ${b.usableKeys}×₹${b.perKeyRate}`)
-                                    .join(' • ')}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="bg-white border border-amber-200/80 rounded-xl p-2.5 my-1.5 flex items-center justify-between gap-2 text-[11px]">
-                          <span className="flex items-center gap-1.5 font-bold text-amber-900">
-                            <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                            <span>Cash Back Wallet</span>
-                          </span>
-                          <span className="text-right font-mono text-[10px] text-slate-600">
-                            ₹{availableCashback.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            <span className="block text-[9.5px] text-amber-700 font-bold">
-                              {cartCashbackUniformRate !== null
-                                ? `Min ₹${cartCashbackUniformRate}/key required`
-                                : 'Insufficient for whole-key CB'}
-                            </span>
-                          </span>
-                        </div>
-                      )
-                    )}
-
-                    {activeReseller && maxCashbackForCart > 0 && !(availableCashback > 0 && maxCashbackForCart > 0) && (
-                      <div className="bg-amber-50/70 border border-amber-200/90 rounded-xl px-2.5 py-2 my-1.5 flex items-center justify-between gap-2 text-[11px]">
-                        <span className="flex items-center gap-1.5 font-bold text-amber-950">
-                          <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                          <span>
-                            Product CB Eligible
-                            <span className="block text-[9.5px] font-semibold text-amber-800">
-                              {cartCashbackUniformMode === 'cap_100'
-                                ? 'Flat ₹100 (capped)'
-                                : cartCashbackUniformMode === 'flat' && cartCashbackUniformRate !== null
-                                  ? `Flat ₹${cartCashbackUniformRate}`
-                                  : cartCashbackUniformRate !== null
-                                    ? `₹${cartCashbackUniformRate}/key`
-                                    : 'Product-wise CB rules'}
-                            </span>
-                          </span>
+                    {maxCashbackForCart > 0 && (
+                      <div className="flex justify-between text-[#15803d] font-bold text-xs">
+                        <span className="flex items-center gap-1">
+                          <Coins className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>Wallet Discount</span>
                         </span>
-                        <span className="text-right font-mono font-bold text-amber-900 whitespace-nowrap">
-                          ₹{maxCashbackForCart.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          <span className="block text-[9.5px] font-semibold text-slate-600">
-                            Bal: ₹{availableCashback.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        </span>
+                        <span>-₹{maxCashbackForCart.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                     )}
 
@@ -6982,21 +6928,7 @@ export default function CustomerWebsite({
                       )
                     )}
 
-                    {useCashbackBalance && cashbackDeduction > 0 && (
-                      <div className="flex justify-between text-amber-700 font-extrabold text-xs">
-                        <span className="flex items-center gap-1">
-                          <Coins className="w-3.5 h-3.5 text-amber-600" />
-                          {cartCashbackUniformMode === 'cap_100'
-                            ? `Cash Back Used (Flat ₹100 cap)`
-                            : cartCashbackUniformMode === 'flat' && cartCashbackUniformRate !== null
-                              ? `Cash Back Used (Flat Rs. ${cartCashbackUniformRate})`
-                              : cartCashbackUniformRate !== null
-                                ? `Cash Back Used (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''} × ₹${cartCashbackUniformRate})`
-                                : `Cash Back Used (${cartUsableCashbackKeys} item${cartUsableCashbackKeys > 1 ? 's' : ''})`}
-                        </span>
-                        <span>-₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      </div>
-                    )}
+
 
                     {useWalletBalance && walletDeduction > 0 && (
                       <div className="flex justify-between text-emerald-600 font-extrabold text-xs">
@@ -7165,33 +7097,22 @@ export default function CustomerWebsite({
                     </div>
                   )}
 
-                  {/* Wallet Discount Row (Clean single-line Image 2 format from Admin CB Sheet) */}
+                  {/* Wallet Discount Row (Deducted from Subtotal & credited to Cash Back Wallet after Razorpay payment) */}
                   {(() => {
                     const cbEntry = bp.cashbackBreakdown[0];
-                    const cbApplied = useCashbackBalance && bp.cashbackDeduction > 0;
                     const prepaidApplied = useWalletBalance && bp.walletDeduction > 0;
-                    const cbDisplayAmt = cbApplied
-                      ? bp.cashbackDeduction
-                      : cbEntry
-                        ? cbEntry.maxAmount
-                        : 0;
+                    const walletDiscountAmt = Math.max(0, Number(bp.walletDiscountFromSheet || 0));
                     const cbTooltip = cbEntry
-                      ? `CB Sheet: ₹${cbEntry.perKeyRate} (${cbEntry.cappedAt100 ? 'Cap ₹100 applied' : cbEntry.mode === 'flat' ? 'Flat' : cbEntry.mode === 'cap_100' ? 'Cap ₹100' : 'Per Key'}) • Eligible: ₹${fmtPlain(cbEntry.maxAmount)} • CB Bal: ₹${fmt(availableCashback)}${!cbApplied ? ' (Not deducted — insufficient CB balance / unchecked)' : ' (Applied)'}`
-                      : `CB Bal: ₹${fmt(availableCashback)}`;
+                      ? `CB Sheet: ₹${cbEntry.perKeyRate} (${cbEntry.cappedAt100 ? 'Cap ₹100 applied' : cbEntry.mode === 'flat' ? 'Flat' : cbEntry.mode === 'cap_100' ? 'Cap ₹100' : 'Per Key'}) • Deducted from Subtotal & credited to Cash Back Wallet after payment`
+                      : `Wallet Discount credited to Cash Back Wallet after payment`;
                     return (
                       <>
                         <div className="py-3.5 flex items-center justify-between gap-3" title={cbTooltip}>
                           <span className="text-[13px] font-semibold text-[#15803d]">
                             Wallet Discount
                           </span>
-                          <span
-                            className={`text-[14px] font-bold tabular-nums whitespace-nowrap ${
-                              cbApplied || !cbEntry ? 'text-[#15803d]' : 'text-slate-500'
-                            }`}
-                          >
-                            {cbApplied || !cbEntry
-                              ? `- Rs. ${fmtPlain(cbDisplayAmt)}`
-                              : `Rs. ${fmtPlain(cbDisplayAmt)}`}
+                          <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                            - Rs. {fmtPlain(walletDiscountAmt)}
                           </span>
                         </div>
 
