@@ -7172,14 +7172,34 @@ export default function CustomerWebsite({
                       ((useCashbackBalance ? bp.cashbackDeduction : 0) +
                         (useWalletBalance ? bp.walletDeduction : 0)) * 100
                     ) / 100;
+                    const cbModeLabel = cbEntry
+                      ? cbEntry.cappedAt100
+                        ? `Flat ₹100 (capped)`
+                        : cbEntry.mode === 'flat'
+                          ? `Flat ₹${cbEntry.maxAmount.toLocaleString('en-IN')}`
+                          : `₹${cbEntry.perKeyRate}×${cbEntry.quantity} = ₹${cbEntry.maxAmount.toLocaleString('en-IN')}`
+                      : '';
+                    const cbApplied = useCashbackBalance && bp.cashbackDeduction > 0;
+                    const cbReason = !user
+                      ? 'Sign in to use'
+                      : !useCashbackBalance
+                        ? 'CB off'
+                        : `Bal: ₹${fmt(availableCashback)}`;
                     const cbTooltip = cbEntry
                       ? `CB Sheet: ₹${cbEntry.perKeyRate} (${cbEntry.cappedAt100 ? 'Cap ₹100 applied' : cbEntry.mode === 'flat' ? 'Flat' : cbEntry.mode === 'cap_100' ? 'Cap ₹100' : 'Per Key'}) • Eligible: ₹${fmtPlain(cbEntry.maxAmount)} • CB Bal: ₹${fmt(availableCashback)}`
                       : `CB Bal: ₹${fmt(availableCashback)}`;
                     return (
                       <div className="py-3.5 flex items-center justify-between gap-3" title={cbTooltip}>
-                        <span className="text-[13px] font-semibold text-[#15803d]">
-                          Wallet Discount
-                        </span>
+                        <div className="min-w-0">
+                          <span className="block text-[13px] font-semibold text-[#15803d]">
+                            Wallet Discount
+                          </span>
+                          {cbEntry && !cbApplied && (
+                            <span className="block text-[10.5px] font-semibold text-amber-800 leading-tight mt-0.5">
+                              CB: {cbModeLabel} • {cbReason}
+                            </span>
+                          )}
+                        </div>
                         <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
                           - Rs. {fmtPlain(totalWalletDisc)}
                         </span>
