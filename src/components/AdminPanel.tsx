@@ -30,6 +30,14 @@ import { isDummyOrTestOrder, isRealPaidSale } from '../utils/salesFilter';
 import { INITIAL_CATEGORIES } from '../data/initialData';
 import { resolvePosterImage } from '../data/softwarePosterAssets';
 import { getOrderDisplayNumber } from '../utils/orderStatus';
+import {
+  isComboProduct,
+  getComboPartLabels,
+  formatComboKeyPair,
+  parseComboKeyPair,
+  keyPoolContainsToken,
+  formatKeyForWhatsApp
+} from '../utils/comboKeys';
 
 interface AdminPanelProps {
   products: Product[];
@@ -429,10 +437,16 @@ export default function AdminPanel({
   };
 
   // --- Software License Key Management System States & Logic ---
-  const [importMethodTab, setImportMethodTab] = useState<'single' | 'csv' | 'excel'>('single');
+  const [importMethodTab, setImportMethodTab] = useState<'single' | 'combo' | 'csv' | 'excel'>('single');
   const [singleKey, setSingleKey] = useState('');
   const [singleKeyProductSelect, setSingleKeyProductSelect] = useState('');
   const [singleKeyStatus, setSingleKeyStatus] = useState<'available' | 'sold'>('available');
+  const [comboKey1, setComboKey1] = useState('');
+  const [comboKey2, setComboKey2] = useState('');
+  const [comboBulkProductSelect, setComboBulkProductSelect] = useState('');
+  const [comboBulkList1, setComboBulkList1] = useState('');
+  const [comboBulkList2, setComboBulkList2] = useState('');
+  const [comboBulkStatus, setComboBulkStatus] = useState<'available' | 'sold'>('available');
   const [csvTextInput, setCsvTextInput] = useState('');
   const [parsedKeysPreview, setParsedKeysPreview] = useState<Omit<LicenseKey, 'id' | 'productName'>[]>([]);
   const [autoSaveExcelImport, setAutoSaveExcelImport] = useState(true);
@@ -1409,62 +1423,149 @@ export default function AdminPanel({
     }
   };
 
-  // Single Key addition form submit
-  const handleAddSingleKey = (e: React.FormEvent) => {
+  // Single Key (or Super Saver Combo Double-Key Pair) addition form submit
+  const handleAddSingleKey = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const softwareProducts = products.filter(p => p.category === 'software');
+    const selectedId = singleKeyProductSelect || softwareProducts[0]?.id || '';
+    const matchedProduct = products.find(p => p.id === selectedId);
+    if (!matchedProduct) {
+      addNotification('Select Product', 'Please select a target software product first.', 'warning');
+      return;
+    }
+
+    // Super Saver Combo: pair 2 activation keys as 1 stock unit so both go together on WhatsApp
+    if (isComboProduct(matchedProduct)) {
+      const k1 = comboKey1.trim();
+      const k2 = comboKey2.trim();
+      const [label1, label2] = getComboPartLabels(matchedProduct);
+      if (!k1 || !k2) {
+        addNotification(
+          'Both Combo Keys Required',
+          `Please enter both "${label1}" key and "${label2}" key.`,
+          'warning'
+        );
+        return;
+      }
+      if (k1.toLowerCase() === k2.toLowerCase()) {
+        addNotification('Duplicate Keys', 'Key 1 and Key 2 cannot be identical.', 'warning');
+        return;
+      }
+      if (licenseKeys.some(k => keyPoolContainsToken(k.key, k1) || keyPoolContainsToken(k.key, k2))) {
+        addNotification('Duplicate Key', 'One of these combo keys already exists in the pool.', 'warning');
+        return;
+      }
+
+      const pairedKey = formatComboKeyPair(label1, k1, label2, k2);
+      await commitLicenseKeyRecords(
+        [{ productId: matchedProduct.id, key: pairedKey, status: singleKeyStatus }],
+        'combo-single',
+        { fileName: `${matchedProduct.name} (2-Key Combo)` }
+      );
+      setComboKey1('');
+      setComboKey2('');
+      return;
+    }
+
     if (!singleKey.trim()) {
       addNotification('Field Required', 'Please enter a valid license key string.', 'warning');
       return;
     }
 
-    const matchedProduct = products.find(p => p.id === singleKeyProductSelect);
-    if (!matchedProduct) return;
-
     // Check if key already exists
-    if (licenseKeys.some(k => k.key.trim().toLowerCase() === singleKey.trim().toLowerCase())) {
+    if (licenseKeys.some(k => keyPoolContainsToken(k.key, singleKey.trim()))) {
       addNotification('Duplicate Key', 'This license key already exists in the pool.', 'warning');
       return;
     }
 
-    const newKeyId = `lk-single-${Date.now()}`;
-    const newKeyObj: LicenseKey = {
-      id: newKeyId,
-      productId: singleKeyProductSelect,
-      productName: matchedProduct.name,
-      key: singleKey.trim(),
-      status: singleKeyStatus,
-      assignedAt: singleKeyStatus === 'sold' ? new Date().toISOString() : undefined,
-      assignedToEmail: singleKeyStatus === 'sold' ? 'manual-admin-assignment@gmail.com' : undefined,
-      assignedOrderId: singleKeyStatus === 'sold' ? `ORD-MANUAL-${Date.now().toString().substring(8)}` : undefined
-    };
+    await commitLicenseKeyRecords(
+      [{ productId: matchedProduct.id, key: singleKey.trim(), status: singleKeyStatus }],
+      'single',
+      { fileName: `${matchedProduct.name} (Single Key)` }
+    );
+    setSingleKey('');
+  };
 
-    setLicenseKeys(prevKeys => [...prevKeys, newKeyObj]);
+  // Bulk Super Saver Combo Double-Key Pair import (2 side-by-side lists OR KEY1 | KEY2 lines)
+  const handleAddComboBulkKeys = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const comboProducts = products.filter(p => p.category === 'software' && isComboProduct(p));
+    const fallbackSoftware = products.filter(p => p.category === 'software');
+    const selectedId = comboBulkProductSelect || comboProducts[0]?.id || fallbackSoftware[0]?.id || '';
+    const matchedProduct = products.find(p => p.id === selectedId);
+    if (!matchedProduct) {
+      addNotification('Select Combo Product', 'Please select a Super Saver Combo product.', 'warning');
+      return;
+    }
+    const [label1, label2] = getComboPartLabels(matchedProduct);
+    const list1 = comboBulkList1.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const list2 = comboBulkList2.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
 
-    // Create history entry
-    const newHistory: LicenseHistoryEntry = {
-      id: `lh-single-${Date.now()}`,
-      keyId: newKeyId,
-      keyString: newKeyObj.key,
-      productId: newKeyObj.productId,
-      productName: newKeyObj.productName,
-      action: 'Created',
-      details: `Single license key created manually with initial status ${singleKeyStatus}.`,
-      timestamp: new Date().toISOString()
-    };
-    setLicenseHistory(prevHistory => [newHistory, ...prevHistory]);
-
-    // Update product stock if status is available
-    if (singleKeyStatus === 'available') {
-      setProducts(prevProducts => prevProducts.map(p => {
-        if (p.id === singleKeyProductSelect) {
-          return { ...p, stock: p.stock + 1 };
-        }
-        return p;
-      }));
+    if (list1.length === 0) {
+      addNotification('Keys Required', 'Paste Key 1 list (and Key 2 list), or paste "KEY1 | KEY2" lines in Key 1 box.', 'warning');
+      return;
     }
 
-    setSingleKey('');
-    addNotification('Key Saved', `Manual license token registered under "${matchedProduct.name}".`, 'success');
+    const pairs: Array<{ key1: string; key2: string }> = [];
+    if (list2.length === 0 && list1.every(line => line.includes('|') || line.includes('\t') || line.includes(','))) {
+      for (const line of list1) {
+        const parts = line.split(/[|\t,]/).map(s => s.trim()).filter(Boolean);
+        if (parts.length < 2) {
+          addNotification('Invalid Pair Line', `Could not find 2 keys in line: "${line}"`, 'error');
+          return;
+        }
+        pairs.push({ key1: parts[0], key2: parts[1] });
+      }
+    } else {
+      if (list1.length !== list2.length) {
+        addNotification(
+          'Key Count Mismatch',
+          `${label1}: ${list1.length} key(s) vs ${label2}: ${list2.length} key(s). Both lists must have the same count!`,
+          'error'
+        );
+        return;
+      }
+      for (let i = 0; i < list1.length; i++) {
+        pairs.push({ key1: list1[i], key2: list2[i] });
+      }
+    }
+
+    const existingDupes: string[] = [];
+    const seen = new Set<string>();
+    const rows: Array<{ productId: string; key: string; status: 'available' | 'sold' }> = [];
+    for (const pair of pairs) {
+      const k1Low = pair.key1.toLowerCase();
+      const k2Low = pair.key2.toLowerCase();
+      if (
+        k1Low === k2Low ||
+        seen.has(k1Low) ||
+        seen.has(k2Low) ||
+        licenseKeys.some(k => keyPoolContainsToken(k.key, pair.key1) || keyPoolContainsToken(k.key, pair.key2))
+      ) {
+        existingDupes.push(`${pair.key1} | ${pair.key2}`);
+        continue;
+      }
+      seen.add(k1Low);
+      seen.add(k2Low);
+      rows.push({
+        productId: matchedProduct.id,
+        key: formatComboKeyPair(label1, pair.key1, label2, pair.key2),
+        status: comboBulkStatus
+      });
+    }
+
+    if (rows.length === 0) {
+      addNotification('No New Pairs', 'All entered combo keys were duplicates or already in the pool.', 'warning');
+      return;
+    }
+
+    await commitLicenseKeyRecords(rows, 'combo-bulk', {
+      fileName: `${matchedProduct.name} (${rows.length} Combo Pairs)`,
+      skippedDuplicates: existingDupes.length
+    });
+    setComboBulkList1('');
+    setComboBulkList2('');
   };
 
   // Shared helper to persist bulk parsed license keys (server batch -> Supabase -> localStorage)
@@ -5278,84 +5379,271 @@ export default function AdminPanel({
                     </h4>
                     
                     {/* Method Tabs toggles */}
-                    <div className="flex bg-slate-100 p-1 rounded-xl text-[10px] font-bold">
+                    <div className="flex flex-wrap bg-slate-100 p-1 rounded-xl text-[10px] font-bold gap-0.5">
                       <button
+                        type="button"
                         onClick={() => { setImportMethodTab('single'); setParsedKeysPreview([]); }}
-                        className={`px-2.5 py-1 rounded-lg transition-all ${
+                        className={`px-2 py-1 rounded-lg transition-all cursor-pointer ${
                           importMethodTab === 'single' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'
                         }`}
                       >
                         Single Key
                       </button>
                       <button
+                        type="button"
+                        onClick={() => { setImportMethodTab('combo'); setParsedKeysPreview([]); }}
+                        className={`px-2 py-1 rounded-lg transition-all cursor-pointer ${
+                          importMethodTab === 'combo' ? 'bg-amber-500 text-white shadow-sm' : 'text-amber-700 hover:text-amber-900'
+                        }`}
+                      >
+                        Combo (2 Keys)
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => { setImportMethodTab('csv'); setParsedKeysPreview([]); }}
-                        className={`px-2.5 py-1 rounded-lg transition-all ${
+                        className={`px-2 py-1 rounded-lg transition-all cursor-pointer ${
                           importMethodTab === 'csv' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'
                         }`}
                       >
-                        CSV Import
+                        CSV
                       </button>
                       <button
+                        type="button"
                         onClick={() => { setImportMethodTab('excel'); setParsedKeysPreview([]); }}
-                        className={`px-2.5 py-1 rounded-lg transition-all ${
+                        className={`px-2 py-1 rounded-lg transition-all cursor-pointer ${
                           importMethodTab === 'excel' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'
                         }`}
                       >
-                        Excel Import
+                        Excel
                       </button>
                     </div>
                   </div>
 
-                  {/* 1. SINGLE KEY IMPORT FORM */}
-                  {importMethodTab === 'single' && (
-                    <form onSubmit={handleAddSingleKey} className="space-y-4 text-left">
-                      <div>
-                        <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-450 mb-1.5 font-mono">Target Software Product</label>
-                        <select
-                          required
-                          value={singleKeyProductSelect}
-                          onChange={(e) => setSingleKeyProductSelect(e.target.value)}
-                          className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold focus:outline-none focus:border-blue-600"
+                  {/* 1. SINGLE KEY (OR AUTO COMBO DOUBLE-KEY) IMPORT FORM */}
+                  {importMethodTab === 'single' && (() => {
+                    const softwareProducts = products.filter(p => p.category === 'software');
+                    const selectedSingleId = singleKeyProductSelect || softwareProducts[0]?.id || '';
+                    const selectedSingleProd = softwareProducts.find(p => p.id === selectedSingleId);
+                    const comboActive = isComboProduct(selectedSingleProd);
+                    const [cLabel1, cLabel2] = getComboPartLabels(selectedSingleProd);
+                    const previewPair = comboActive && comboKey1.trim() && comboKey2.trim()
+                      ? formatKeyForWhatsApp(formatComboKeyPair(cLabel1, comboKey1.trim(), cLabel2, comboKey2.trim()))
+                      : '';
+                    return (
+                      <form onSubmit={handleAddSingleKey} className="space-y-4 text-left">
+                        <div>
+                          <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-450 mb-1.5 font-mono">Target Software Product</label>
+                          <select
+                            required
+                            value={selectedSingleId}
+                            onChange={(e) => {
+                              setSingleKeyProductSelect(e.target.value);
+                              setComboKey1('');
+                              setComboKey2('');
+                            }}
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold focus:outline-none focus:border-blue-600"
+                          >
+                            {softwareProducts.map(p => (
+                              <option key={p.id} value={p.id}>
+                                {isComboProduct(p) ? `[COMBO 2-KEY] ${p.name}` : p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {comboActive ? (
+                          <div className="space-y-3 bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                                Super Saver Combo — Double Key Mode
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-bold">
+                                2 Keys = 1 Unit
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-amber-900/80 leading-snug">
+                              Dono software ki alag-alag key daalein. Customer ko WhatsApp par <strong>dono keys ek saath</strong> milengi.
+                            </p>
+                            <div>
+                              <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-600 mb-1 font-mono">
+                                Key 1 — {cLabel1}
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={comboKey1}
+                                onChange={(e) => setComboKey1(e.target.value)}
+                                placeholder={`Enter ${cLabel1} key`}
+                                className="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs text-slate-900 placeholder-slate-400 font-mono focus:outline-none focus:border-amber-600"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-600 mb-1 font-mono">
+                                Key 2 — {cLabel2}
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={comboKey2}
+                                onChange={(e) => setComboKey2(e.target.value)}
+                                placeholder={`Enter ${cLabel2} key`}
+                                className="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs text-slate-900 placeholder-slate-400 font-mono focus:outline-none focus:border-amber-600"
+                              />
+                            </div>
+                            {previewPair && (
+                              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+                                <span className="block text-[9px] uppercase font-bold text-emerald-700 mb-0.5">WhatsApp Delivery Preview</span>
+                                <span className="block text-[10.5px] font-mono text-emerald-900 break-all">{previewPair}</span>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-450 mb-1.5 font-mono">License Code String</label>
+                            <input
+                              type="text"
+                              required
+                              value={singleKey}
+                              onChange={(e) => setSingleKey(e.target.value)}
+                              placeholder="e.g. W269N-WFGWX-YVC9B-4J6C9-T83GX"
+                              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 font-mono focus:outline-none focus:border-blue-600"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-450 mb-1.5 font-mono">Initial Status</label>
+                          <select
+                            value={singleKeyStatus}
+                            onChange={(e) => setSingleKeyStatus(e.target.value as any)}
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold focus:outline-none focus:border-blue-600"
+                          >
+                            <option value="available">Available (In pool, ready for sale)</option>
+                            <option value="sold">Sold (Pre-assigned or archived)</option>
+                          </select>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={isImportingKeys}
+                          className={`w-full py-3 text-white font-bold rounded-xl text-xs shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                            comboActive
+                              ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-100'
+                              : 'bg-blue-600 hover:bg-blue-700 shadow-blue-100'
+                          }`}
                         >
-                          {products.filter(p => p.category === 'software').map(p => (
-                            <option key={p.id} value={p.id}>{p.name}</option>
-                          ))}
-                        </select>
-                      </div>
+                          <Save className="w-4 h-4" />
+                          {isImportingKeys
+                            ? 'Saving to Database...'
+                            : comboActive
+                              ? 'Save Combo Double Key (2 Keys = 1 Unit)'
+                              : 'Save Single Key to Pool'}
+                        </button>
+                      </form>
+                    );
+                  })()}
 
-                      <div>
-                        <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-450 mb-1.5 font-mono">License Code String</label>
-                        <input
-                          type="text"
-                          required
-                          value={singleKey}
-                          onChange={(e) => setSingleKey(e.target.value)}
-                          placeholder="e.g. W269N-WFGWX-YVC9B-4J6C9-T83GX"
-                          className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 font-mono focus:outline-none focus:border-blue-600"
-                        />
-                      </div>
+                  {/* 1.5. SUPER SAVER COMBO BULK DOUBLE-KEY IMPORT FORM */}
+                  {importMethodTab === 'combo' && (() => {
+                    const comboProducts = products.filter(p => p.category === 'software' && isComboProduct(p));
+                    const availableList = comboProducts.length > 0 ? comboProducts : products.filter(p => p.category === 'software');
+                    const selectedComboId = comboBulkProductSelect || availableList[0]?.id || '';
+                    const selectedComboProd = availableList.find(p => p.id === selectedComboId);
+                    const [cLabel1, cLabel2] = getComboPartLabels(selectedComboProd);
+                    const lines1 = comboBulkList1.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                    const lines2 = comboBulkList2.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                    const isInlinePairMode = lines2.length === 0 && lines1.length > 0 && lines1.every(l => l.includes('|') || l.includes('\t') || l.includes(','));
+                    const countMatch = isInlinePairMode || (lines1.length > 0 && lines1.length === lines2.length);
+                    const readyPairs = isInlinePairMode ? lines1.length : (countMatch ? lines1.length : 0);
+                    return (
+                      <form onSubmit={handleAddComboBulkKeys} className="space-y-4 text-left">
+                        <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-3 text-[11px] text-amber-900 leading-relaxed">
+                          <strong className="block text-amber-800 mb-0.5">Super Saver Combo — Double Key Bulk Upload</strong>
+                          Dono boxes me barabar number ki keys (ek line me ek key) paste karein—ya Box 1 me <code className="bg-white/80 px-1 rounded">KEY1 | KEY2</code> paste karein. Payment hote hi <strong>dono keys saath me WhatsApp</strong> par jayengi.
+                        </div>
 
-                      <div>
-                        <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-450 mb-1.5 font-mono">Initial Status</label>
-                        <select
-                          value={singleKeyStatus}
-                          onChange={(e) => setSingleKeyStatus(e.target.value as any)}
-                          className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold focus:outline-none focus:border-blue-600"
+                        <div>
+                          <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-450 mb-1.5 font-mono">
+                            Select Combo Product
+                          </label>
+                          <select
+                            required
+                            value={selectedComboId}
+                            onChange={(e) => setComboBulkProductSelect(e.target.value)}
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold focus:outline-none focus:border-amber-500"
+                          >
+                            {availableList.map(p => (
+                              <option key={p.id} value={p.id}>{p.name}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="flex items-center justify-between text-[10px] uppercase font-bold tracking-wider text-slate-600 mb-1 font-mono">
+                              <span className="truncate pr-1">Key 1: {cLabel1}</span>
+                              <span className="text-amber-700 shrink-0">{lines1.length}</span>
+                            </label>
+                            <textarea
+                              value={comboBulkList1}
+                              onChange={(e) => setComboBulkList1(e.target.value)}
+                              placeholder={`One key per line:\nKEY1-AAA\nKEY1-BBB\n\nor KEY1 | KEY2`}
+                              rows={6}
+                              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-800 placeholder-slate-400 font-mono resize-none focus:outline-none focus:border-amber-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="flex items-center justify-between text-[10px] uppercase font-bold tracking-wider text-slate-600 mb-1 font-mono">
+                              <span className="truncate pr-1">Key 2: {cLabel2}</span>
+                              <span className="text-amber-700 shrink-0">{lines2.length}</span>
+                            </label>
+                            <textarea
+                              value={comboBulkList2}
+                              onChange={(e) => setComboBulkList2(e.target.value)}
+                              placeholder={`One key per line:\nKEY2-111\nKEY2-222\n\n(Optional if | used)`}
+                              rows={6}
+                              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-800 placeholder-slate-400 font-mono resize-none focus:outline-none focus:border-amber-500"
+                            />
+                          </div>
+                        </div>
+
+                        {(lines1.length > 0 || lines2.length > 0) && (
+                          <div className={`px-3 py-2 rounded-xl text-[11px] font-bold border ${
+                            countMatch
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}>
+                            {countMatch
+                              ? `Ready: ${readyPairs} Combo Double-Key Pair(s) (${readyPairs * 2} total keys = ${readyPairs} stock units)`
+                              : `Mismatch: Key 1 has ${lines1.length} line(s), Key 2 has ${lines2.length} line(s). Please match counts!`}
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-450 mb-1.5 font-mono">Initial Status</label>
+                          <select
+                            value={comboBulkStatus}
+                            onChange={(e) => setComboBulkStatus(e.target.value as any)}
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold focus:outline-none focus:border-amber-500"
+                          >
+                            <option value="available">Available (In pool, ready for sale)</option>
+                            <option value="sold">Sold (Pre-assigned or archived)</option>
+                          </select>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={isImportingKeys || !countMatch || readyPairs === 0}
+                          className="w-full py-3 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs shadow-md shadow-amber-100 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <option value="available">Available (In pool, ready for sale)</option>
-                          <option value="sold">Sold (Pre-assigned or archived)</option>
-                        </select>
-                      </div>
-
-                      <button
-                        type="submit"
-                        className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-md shadow-blue-100 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Save className="w-4 h-4" />
-                        Save Single Key to Pool
-                      </button>
-                    </form>
-                  )}
+                          <Save className="w-4 h-4" />
+                          {isImportingKeys
+                            ? 'Saving Combo Pairs...'
+                            : `Save ${readyPairs || ''} Combo Pair(s) to Hostinger MySQL`}
+                        </button>
+                      </form>
+                    );
+                  })()}
 
                   {/* 2. BULK CSV IMPORT FORM */}
                   {importMethodTab === 'csv' && (
@@ -5767,20 +6055,39 @@ export default function AdminPanel({
                             })
                             .map(keyObj => (
                               <tr key={keyObj.id} className="hover:bg-slate-50/80 group">
-                                <td className="py-3 pr-2 font-mono text-blue-600 font-bold max-w-[160px] truncate" title={keyObj.key}>
-                                  <div className="flex items-center gap-1">
-                                    <button
-                                      onClick={() => {
-                                        navigator.clipboard.writeText(keyObj.key);
-                                        addNotification('Copied', 'License key copied to clipboard!', 'info');
-                                      }}
-                                      className="p-1 text-slate-400 hover:text-slate-600 bg-slate-100 group-hover:bg-slate-200 rounded transition-all"
-                                      title="Copy code to clipboard"
-                                    >
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                    <span className="truncate">{keyObj.key}</span>
-                                  </div>
+                                <td className="py-3 pr-2 font-mono text-blue-600 font-bold max-w-[200px]" title={keyObj.key}>
+                                  {(() => {
+                                    const comboPair = parseComboKeyPair(keyObj.key);
+                                    return (
+                                      <div className="flex items-start gap-1.5">
+                                        <button
+                                          onClick={() => {
+                                            navigator.clipboard.writeText(keyObj.key);
+                                            addNotification('Copied', comboPair ? 'Both combo keys copied!' : 'License key copied to clipboard!', 'info');
+                                          }}
+                                          className="p-1 text-slate-400 hover:text-slate-600 bg-slate-100 group-hover:bg-slate-200 rounded transition-all shrink-0 mt-0.5"
+                                          title="Copy code to clipboard"
+                                        >
+                                          <Copy className="w-3 h-3" />
+                                        </button>
+                                        {comboPair ? (
+                                          <div className="min-w-0 space-y-0.5">
+                                            <span className="inline-block px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[8px] font-bold uppercase tracking-wide">
+                                              Combo 2-Key
+                                            </span>
+                                            <div className="text-[10px] text-slate-800 truncate" title={`${comboPair.label1}: ${comboPair.key1}`}>
+                                              <span className="text-slate-500">{comboPair.label1}:</span> {comboPair.key1}
+                                            </div>
+                                            <div className="text-[10px] text-slate-800 truncate" title={`${comboPair.label2}: ${comboPair.key2}`}>
+                                              <span className="text-slate-500">{comboPair.label2}:</span> {comboPair.key2}
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <span className="truncate">{keyObj.key}</span>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
                                 </td>
                                 {(() => {
                                   const displayProductName =

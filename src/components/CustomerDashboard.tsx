@@ -17,6 +17,7 @@ import { Order, Product, B2BReseller, WalletTransaction, DealerSettings } from '
 import { DEFAULT_DEALER_SETTINGS } from '../utils/dealerSettings';
 import MyOrdersView from './MyOrdersView';
 import { getOrderDisplayNumber, getOrderInvoiceNumber, isOrderValidPaid } from '../utils/orderStatus';
+import { formatKeyForWhatsApp } from '../utils/comboKeys';
 
 interface CustomerDashboardProps {
   orders: Order[];
@@ -1734,8 +1735,11 @@ export default function CustomerDashboard({
                           const productsList = orderObj.items.map((it: any) => `${it.product?.name || "Product"} (x${it.quantity})`).join(", ");
                           const keysList = orderObj.items
                             .filter((it: any) => it.assignedKeys && it.assignedKeys.length > 0)
-                            .map((it: any) => `${it.product?.name || "Product"}: ${it.assignedKeys.join(", ")}`)
-                            .join("\n") || "No software keys in this order (Hardware items pending dispatch)";
+                            .map((it: any) => {
+                              const formatted = it.assignedKeys.map((k: any) => formatKeyForWhatsApp(String(k || ''))).join(', ');
+                              return `${it.product?.name || 'Product'}: ${formatted}`;
+                            })
+                            .join('\n') || 'No software keys in this order (Hardware items pending dispatch)';
                           const formattedPhone = (user?.phone || '').replace(/\D/g, '');
                           const cleanedPhone = formattedPhone.startsWith('91') && formattedPhone.length > 10 ? formattedPhone : `91${formattedPhone}`;
                           const waText = `🛒 *Veera Computers Order Confirmation!*\n\n*Order ID:* ${orderObj.id}\n*Products:* ${productsList}\n*Total Paid:* ₹${orderObj.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\n\n*Your License Key(s):*\n${keysList}\n\nThank you for shopping with us! If you need support, visit your Customer Dashboard.`;

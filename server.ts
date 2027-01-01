@@ -23,6 +23,7 @@ import {
   getTemplatesFromCache
 } from "./src/lib/whatsapp";
 import { isDummyOrTestOrder } from "./src/utils/salesFilter";
+import { formatKeyForWhatsApp } from "./src/utils/comboKeys";
 import {
   isMysqlConfigured,
   testMysqlConnection,
@@ -775,7 +776,10 @@ async function dispatchOrderNotifications(order: any) {
   
   const keysList = orderItems
     .filter((it: any) => it.assignedKeys && it.assignedKeys.length > 0)
-    .map((it: any) => `${it.product?.name || "Product"}: ${it.assignedKeys.join(", ")}`)
+    .map((it: any) => {
+      const formatted = it.assignedKeys.map((k: any) => formatKeyForWhatsApp(String(k || ""))).join(", ");
+      return `${it.product?.name || "Product"}: ${formatted}`;
+    })
     .join("\n") || "No software keys in this order (Hardware items pending dispatch)";
 
   // A. WhatsApp dispatch using template engine - SINGLE CONSOLIDATED MESSAGE
@@ -9896,7 +9900,10 @@ app.use(async (req, res, next) => {
     // Format license keys block
     const keysList = orderItems
       .filter((it: any) => it.assignedKeys && it.assignedKeys.length > 0)
-      .map((it: any) => `${it.product?.name || "Product"}: ${it.assignedKeys.join(", ")}`)
+      .map((it: any) => {
+        const formatted = it.assignedKeys.map((k: any) => formatKeyForWhatsApp(String(k || ""))).join(", ");
+        return `${it.product?.name || "Product"}: ${formatted}`;
+      })
       .join("\n") || "No software keys in this order (Hardware items pending dispatch)";
 
     // A. WhatsApp dispatch
