@@ -921,3 +921,33 @@ export function computePrepaidDiscountEligibility(params: {
   };
 }
 
+/**
+ * Resolves the authoritative unit price for a given product and quantity
+ * strictly from the Admin Panel CB & Discount Sheet (`bulkTiers`).
+ * If a tier with `quantity <= qty` exists, the highest matching tier's price is returned.
+ */
+export function getProductUnitPriceForQty(
+  product: { price?: number; bulkTiers?: Array<{ quantity: number; discountPercentage?: number; price?: number }> } | null | undefined,
+  quantity: number
+): number {
+  const basePrice = Math.max(0, Number(product?.price || 0));
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  if (!product || !Array.isArray(product.bulkTiers) || product.bulkTiers.length === 0) {
+    return basePrice;
+  }
+  const qualifiedTier = [...product.bulkTiers]
+    .filter(t => t && Number.isFinite(Number(t.quantity)) && qty >= Number(t.quantity))
+    .sort((a, b) => Number(b.quantity) - Number(a.quantity))[0];
+  if (!qualifiedTier) return basePrice;
+
+  const rawTierPrice = qualifiedTier.price;
+  const parsedTierPrice = Number(rawTierPrice);
+  if (rawTierPrice !== undefined && rawTierPrice !== null && Number.isFinite(parsedTierPrice) && parsedTierPrice > 0) {
+    return Math.round(parsedTierPrice * 100) / 100;
+  }
+  const pct = Number(qualifiedTier.discountPercentage || 0);
+  if (Number.isFinite(pct) && pct > 0 && pct < 100) {
+    return Math.round(basePrice * (1 - pct / 100));
+  }
+  return basePrice;
+}

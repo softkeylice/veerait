@@ -14,7 +14,8 @@ import {
   getProductCashbackPerKey,
   getProductCashbackMode,
   computeCartStrictCashbackRedemption,
-  computePrepaidDiscountEligibility
+  computePrepaidDiscountEligibility,
+  getProductUnitPriceForQty
 } from '../utils/dealerSettings';
 import CategoryGrid from './CategoryGrid';
 import SoftwarePromoCarousel from './SoftwarePromoCarousel';
@@ -192,7 +193,9 @@ export default function CustomerWebsite({
       else if (qty >= 2) discountPercentage = 5;
     }
 
-    const unitPrice = customPrice !== undefined ? customPrice : Math.round(basePrice * (1 - discountPercentage / 100));
+    const unitPrice = (product.bulkTiers && product.bulkTiers.length > 0)
+      ? getProductUnitPriceForQty(product, qty)
+      : (customPrice !== undefined ? customPrice : Math.round(basePrice * (1 - discountPercentage / 100)));
     const totalOriginal = basePrice * qty;
     const totalActual = unitPrice * qty;
     const savings = Math.max(0, totalOriginal - totalActual);
@@ -601,41 +604,24 @@ export default function CustomerWebsite({
       return liveProd ? { ...it, product: liveProd } : it;
     });
     const itemsSubtotal = items.reduce((acc, item) => acc + (Number(item.product?.price || 0) * Math.max(1, Number(item.quantity || 1))), 0);
-    const itemsBulkAndWholesale = items.reduce((acc, item) => {
+
+    // Qty-based pricing strictly from Admin CB & Discount Sheet (bulkTiers) — applies equally to BOTH Customers & Dealers!
+    const itemsBulkTierDiscount = items.reduce((acc, item) => {
       const qty = Math.max(1, Number(item.quantity || 1));
       const basePrice = Number(item.product?.price || 0);
-      let itemDiscount = 0;
-
-      // 1. Check if they qualify for any product-specific bulk tiers
-      if (item.product?.bulkTiers && item.product.bulkTiers.length > 0) {
-        const qualifiedTier = [...item.product.bulkTiers]
-          .filter(tier => qty >= tier.quantity)
-          .sort((a, b) => b.quantity - a.quantity)[0];
-
-        if (qualifiedTier) {
-          if (qualifiedTier.price !== undefined) {
-            itemDiscount = Math.max(0, (basePrice - qualifiedTier.price) * qty);
-          } else {
-            itemDiscount = (basePrice * qty) * (qualifiedTier.discountPercentage / 100);
-          }
-        }
-      }
-
-      // 2. If they are a verified active B2B reseller, they get at least Admin-configured wholesale discount
-      if (activeReseller && dealerSettings.dealerDiscountPct > 0) {
-        const resellerDiscount = (basePrice * qty) * (dealerSettings.dealerDiscountPct / 100);
-        itemDiscount = Math.max(itemDiscount, resellerDiscount);
-      }
-
-      return acc + itemDiscount;
+      const effectiveUnitPrice = getProductUnitPriceForQty(item.product, qty);
+      return acc + Math.max(0, Math.round((basePrice - effectiveUnitPrice) * qty * 100) / 100);
     }, 0);
+    const itemsEffectiveAfterBulk = Math.max(0, Math.round((itemsSubtotal - itemsBulkTierDiscount) * 100) / 100);
 
-    // Exact Dealer Rule:
-    // When an active Dealer orders, their Dealer/Wholesale Discount is SAVED into Cash Back Wallet (not subtracted from checkout invoice).
-    const itemsDealerCashbackToEarn = activeReseller
-      ? Math.max(0, Math.round(itemsBulkAndWholesale * 100) / 100)
+    // Optional legacy Dealer % slab (currently 0% — only applied if Admin explicitly enables it)
+    const itemsDealerPctToEarn = (activeReseller && dealerSettings.dealerDiscountPct > 0)
+      ? Math.max(0, Math.round(itemsEffectiveAfterBulk * (dealerSettings.dealerDiscountPct / 100) * 100) / 100)
       : 0;
-    const itemsInstantBulkDiscount = activeReseller ? 0 : itemsBulkAndWholesale;
+
+    const itemsBulkAndWholesale = Math.round((itemsBulkTierDiscount + itemsDealerPctToEarn) * 100) / 100;
+    const itemsDealerCashbackToEarn = itemsDealerPctToEarn;
+    const itemsInstantBulkDiscount = itemsBulkTierDiscount;
 
     let itemsCouponDiscount = 0;
     let itemsDiscount = itemsInstantBulkDiscount;
@@ -6781,7 +6767,9 @@ export default function CustomerWebsite({
                       />
                       <div className="flex-1 min-w-0">
                         <h4 className="text-xs font-bold text-slate-900 truncate">{item.product.name}</h4>
-                        <p className="text-[10px] text-blue-600 font-mono mt-0.5">₹{item.product.price.toLocaleString('en-IN', { minimumFractionDigits: 2 })} each</p>
+                        <p className="text-[10px] text-blue-600 font-mono mt-0.5">
+                          ₹{getProductUnitPriceForQty(products.find(p => p.id === item.product.id) || item.product, item.quantity).toLocaleString('en-IN', { minimumFractionDigits: 2 })} each
+                        </p>
                         
                         <div className="flex items-center justify-between mt-2">
                           <div className="flex items-center bg-white border border-slate-200 rounded-lg">
@@ -6856,7 +6844,7 @@ export default function CustomerWebsite({
                       <span>Subtotal</span>
                       <span className="font-semibold text-slate-800">₹{Math.max(0, subtotal - instantBulkDiscount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
-                    {activeReseller && dealerCashbackToEarn > 0 && (
+                    {activeReseller && dealerSettings.dealerDiscountPct > 0 && dealerCashbackToEarn > 0 && (
                       <div className="bg-amber-50/90 border border-amber-200 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-amber-900 font-bold text-[11px]">
                         <span className="flex items-center gap-1.5">
                           <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />

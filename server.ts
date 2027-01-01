@@ -58,6 +58,7 @@ import {
   countSoftwareKeysInItems,
   computeCartStrictCashbackRedemption,
   getProductCashbackPerKey,
+  getProductUnitPriceForQty,
   getProductCashbackMode,
   applyPcdealsCashbackAndDiscounts,
   computePrepaidDiscountEligibility
@@ -4101,7 +4102,15 @@ app.use(async (req, res, next) => {
 
       const dealerSettingsForOrder = await loadDealerSettingsUnified();
       const perKeyRateForOrder = Math.max(0, Number(dealerSettingsForOrder.cashbackRedeemPerKey ?? 50));
-      const orderSubtotalForCb = Math.max(0, Number(subtotal || total || amount || 0));
+      const sheetSubtotalFromDb = Math.round(
+        authCartForOrder.reduce((sum: number, it: any) => {
+          const qty = Math.max(1, Math.floor(Number(it?.quantity || 1)));
+          return sum + getProductUnitPriceForQty(it?.product, qty) * qty;
+        }, 0) * 100
+      ) / 100;
+      const orderSubtotalForCb = sheetSubtotalFromDb > 0
+        ? sheetSubtotalFromDb
+        : Math.max(0, Number(subtotal || total || amount || 0));
       const sheetOrderCb = computeCartStrictCashbackRedemption({
         items: authCartForOrder,
         availableCashback: Number.MAX_SAFE_INTEGER,
