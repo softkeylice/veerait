@@ -398,10 +398,43 @@ export const PCDEALS_PRODUCT_CASHBACK_MAP: Record<string, number> = {
 
 export type CashbackDiscountMode = 'per_key' | 'flat';
 
+/** Default mode based on category/product structure: Flat for Combos/Server/Enterprise/Dev bundles, Per Key for single software keys. */
+export function getDefaultCashbackModeForProduct(product: any): CashbackDiscountMode {
+  if (!product) return 'per_key';
+  const cat = String(product.category || 'software').toLowerCase();
+  if (cat === 'hardware') return 'per_key';
+
+  const brandCat = String(product.brandCategory || product.specs?.Category || '').toLowerCase().trim();
+  const name = String(product.name || '').toLowerCase().trim();
+
+  // Super Saver Combos (e.g. Win + Office, Antivirus + Win) -> Flat once per order
+  if (brandCat.includes('combo') || (name.includes('+') && (name.includes('win') || name.includes('office') || name.includes('quick heal') || name.includes('k7') || name.includes('np ')))) {
+    return 'flat';
+  }
+  // Enterprise / Server / Developer suites -> Flat once per order
+  if (
+    brandCat.includes('windows server') ||
+    brandCat.includes('ms project') ||
+    brandCat.includes('ms visio') ||
+    brandCat.includes('ms visual studio') ||
+    name.includes('windows server') ||
+    name.includes('cal license') ||
+    name.includes('project professional') ||
+    name.includes('visio professional') ||
+    name.includes('visual studio')
+  ) {
+    return 'flat';
+  }
+
+  return 'per_key';
+}
+
 /** Resolve whether a product uses 'per_key' (qty × rate) or 'flat' (once regardless of qty) wallet/cashback discount. */
 export function getProductCashbackMode(product: any): CashbackDiscountMode {
   const raw = String(product?.cashbackMode ?? product?.cashback_mode ?? '').toLowerCase().trim();
-  return raw === 'flat' ? 'flat' : 'per_key';
+  if (raw === 'flat') return 'flat';
+  if (raw === 'per_key') return 'per_key';
+  return getDefaultCashbackModeForProduct(product);
 }
 
 /** Resolve exact Cash Back wallet amount redeemable per single key (or flat amount) for a given product. */
@@ -669,15 +702,18 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
   products: T[],
   catalogProducts: any[] = [],
   fallbackRate: number = 50,
-  options: { forceCashback?: boolean; fillMissingDiscounts?: boolean } = {}
+  options: { forceCashback?: boolean; fillMissingDiscounts?: boolean; forceMode?: boolean } = {}
 ): {
   products: T[];
   updatedCount: number;
   totalSoftware: number;
+  flatCount: number;
+  perKeyCount: number;
   rateSummary: Array<{ rate: number; count: number }>;
 } {
   const forceCashback = options.forceCashback !== false;
   const fillMissingDiscounts = options.fillMissingDiscounts !== false;
+  const forceMode = options.forceMode === true;
 
   const catalogById = new Map<string, any>();
   const catalogByName = new Map<string, any>();
@@ -688,6 +724,8 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
 
   let updatedCount = 0;
   let totalSoftware = 0;
+  let flatCount = 0;
+  let perKeyCount = 0;
   const rateCounts = new Map<number, number>();
 
   const nextProducts = (Array.isArray(products) ? products : []).map((prod) => {
@@ -731,11 +769,25 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
       changed = true;
     }
 
-    // Preserve admin-configured cashbackMode ('flat' vs 'per_key'), defaulting to 'per_key'
-    const normalizedMode: CashbackDiscountMode = getProductCashbackMode(prod);
-    if (prod.cashbackMode !== normalizedMode) {
-      updated.cashbackMode = normalizedMode;
+    // Set cashbackMode ('flat' vs 'per_key') from preset when forced or unset; otherwise preserve Admin's choice
+    const rawExplicitMode = String(prod?.cashbackMode ?? prod?.cashback_mode ?? '').toLowerCase().trim();
+    const hasExplicitMode = rawExplicitMode === 'flat' || rawExplicitMode === 'per_key';
+    const refMode =
+      catRef && (catRef.cashbackMode === 'flat' || catRef.cashbackMode === 'per_key')
+        ? (catRef.cashbackMode as CashbackDiscountMode)
+        : getDefaultCashbackModeForProduct(prod);
+    const targetMode: CashbackDiscountMode = isSample
+      ? 'per_key'
+      : forceMode || !hasExplicitMode
+        ? refMode
+        : (rawExplicitMode as CashbackDiscountMode);
+
+    if (prod.cashbackMode !== targetMode) {
+      updated.cashbackMode = targetMode;
+      changed = true;
     }
+    if (targetMode === 'flat') flatCount += 1;
+    else perKeyCount += 1;
 
     if (fillMissingDiscounts && catRef && !isSample) {
       const curPrice = Number(updated.price || 0);
@@ -766,7 +818,7 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
     .map(([rate, count]) => ({ rate, count }))
     .sort((a, b) => a.rate - b.rate);
 
-  return { products: nextProducts, updatedCount, totalSoftware, rateSummary };
+  return { products: nextProducts, updatedCount, totalSoftware, flatCount, perKeyCount, rateSummary };
 }
 
 /**

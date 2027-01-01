@@ -7791,26 +7791,42 @@ app.use(async (req, res, next) => {
         console.log(
           `[AUTO-SEED MYSQL] Ready: ensured 11 tables (seq_id from 1) & inserted ${res.insertedCategories} categories & ${res.insertedProducts} software products into Hostinger MySQL.`
         );
-        // Backfill cashback_redeem_per_key for existing MySQL rows that still have NULL
+        // Backfill cashback_redeem_per_key & one-time Flat vs Per Key cashback_mode preset on existing MySQL rows
         try {
           const mysqlDb = await readStoreDbFromMysql();
-          const needsBackfill = mysqlDb.products.filter(
-            (p: any) =>
-              String(p?.category || "software").toLowerCase() !== "hardware" &&
-              (p.cashbackRedeemPerKey === undefined || p.cashbackRedeemPerKey === null)
-          );
-          if (needsBackfill.length > 0) {
-            const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
-            const enriched = applyPcdealsCashbackAndDiscounts(
-              needsBackfill,
+          const presetApplied = await readAppSettingFromMysql<boolean>("cb_mode_preset_v1_applied");
+          const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
+
+          if (!presetApplied) {
+            const enrichedAll = applyPcdealsCashbackAndDiscounts(
+              mysqlDb.products,
               CATALOG_PRODUCTS,
               fallbackCb,
-              { forceCashback: true, fillMissingDiscounts: true }
+              { forceCashback: true, fillMissingDiscounts: true, forceMode: true }
             );
-            const updatedRows = await syncProductCashbackAndDiscountsInMysql(enriched.products);
+            const updatedRows = await syncProductCashbackAndDiscountsInMysql(enrichedAll.products);
+            await saveAppSettingToMysql("cb_mode_preset_v1_applied", true);
             console.log(
-              `[AUTO-SEED MYSQL] Backfilled pcdealsindia cashback_redeem_per_key on ${updatedRows} existing MySQL software products.`
+              `[AUTO-SEED MYSQL] Applied Flat/Per-Key wallet discount preset on ${updatedRows} software products (${enrichedAll.flatCount} Flat, ${enrichedAll.perKeyCount} Per Key).`
             );
+          } else {
+            const needsBackfill = mysqlDb.products.filter(
+              (p: any) =>
+                String(p?.category || "software").toLowerCase() !== "hardware" &&
+                (p.cashbackRedeemPerKey === undefined || p.cashbackRedeemPerKey === null)
+            );
+            if (needsBackfill.length > 0) {
+              const enriched = applyPcdealsCashbackAndDiscounts(
+                needsBackfill,
+                CATALOG_PRODUCTS,
+                fallbackCb,
+                { forceCashback: true, fillMissingDiscounts: true }
+              );
+              const updatedRows = await syncProductCashbackAndDiscountsInMysql(enriched.products);
+              console.log(
+                `[AUTO-SEED MYSQL] Backfilled pcdealsindia cashback_redeem_per_key on ${updatedRows} existing MySQL software products.`
+              );
+            }
           }
         } catch (cbErr) {
           console.warn("[AUTO-SEED MYSQL] Cashback backfill warning:", cbErr);
@@ -8050,7 +8066,7 @@ app.use(async (req, res, next) => {
         localDb.products || [],
         CATALOG_PRODUCTS,
         fallbackCb,
-        { forceCashback: true, fillMissingDiscounts }
+        { forceCashback: true, fillMissingDiscounts, forceMode: true }
       );
       writeStoreDb({ ...localDb, products: localResult.products });
 
@@ -8065,9 +8081,10 @@ app.use(async (req, res, next) => {
           mysqlDb.products || [],
           CATALOG_PRODUCTS,
           fallbackCb,
-          { forceCashback: true, fillMissingDiscounts }
+          { forceCashback: true, fillMissingDiscounts, forceMode: true }
         );
         mysqlUpdatedRows = await syncProductCashbackAndDiscountsInMysql(mysqlResult.products);
+        await saveAppSettingToMysql("cb_mode_preset_v1_applied", true);
         if (applyPolicy) {
           await saveAppSettingToMysql("dealer_program_settings", nextSettings);
         }

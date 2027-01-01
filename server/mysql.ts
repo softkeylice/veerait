@@ -970,14 +970,17 @@ export async function syncProductCashbackAndDiscountsInMysql(products: any[]): P
         p.cashbackRedeemPerKey !== undefined && p.cashbackRedeemPerKey !== null && p.cashbackRedeemPerKey !== ""
           ? Math.max(0, Number(p.cashbackRedeemPerKey) || 0)
           : null;
+      const modeVal = String(p.cashbackMode || "").toLowerCase().trim() === "flat" ? "flat" : "per_key";
       const [res]: any = await conn.execute(
         `UPDATE \`products\`
          SET \`cashback_redeem_per_key\` = ?,
+             \`cashback_mode\` = ?,
              \`original_price\` = CASE WHEN ? > \`price\` THEN ? ELSE \`original_price\` END,
              \`bulk_tiers_json\` = CASE WHEN (\`bulk_tiers_json\` IS NULL OR \`bulk_tiers_json\` = '' OR \`bulk_tiers_json\` = '[]') AND ? IS NOT NULL THEN ? ELSE \`bulk_tiers_json\` END
          WHERE \`id\` = ?`,
         [
           cbVal,
+          modeVal,
           Number(p.originalPrice || 0),
           Number(p.originalPrice || 0),
           Array.isArray(p.bulkTiers) && p.bulkTiers.length > 0 ? "yes" : null,
