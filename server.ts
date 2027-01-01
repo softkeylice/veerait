@@ -7794,43 +7794,26 @@ app.use(async (req, res, next) => {
         console.log(
           `[AUTO-SEED MYSQL] Ready: ensured 11 tables (seq_id from 1) & inserted ${res.insertedCategories} categories & ${res.insertedProducts} software products into Hostinger MySQL.`
         );
-        // Backfill cashback_redeem_per_key & one-time Flat vs Per Key cashback_mode preset on existing MySQL rows
+        // Backfill ONLY products where cashback_redeem_per_key is NULL — never overwrite Admin's saved CB Amt or CB Mode!
         try {
           const mysqlDb = await readStoreDbFromMysql();
-          const presetApplied = await readAppSettingFromMysql<boolean>("wallet_disc_cap100_v3_applied");
           const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
-
-          if (!presetApplied) {
-            const enrichedAll = applyPcdealsCashbackAndDiscounts(
-              mysqlDb.products,
+          const needsBackfill = mysqlDb.products.filter(
+            (p: any) =>
+              String(p?.category || "software").toLowerCase() !== "hardware" &&
+              (p.cashbackRedeemPerKey === undefined || p.cashbackRedeemPerKey === null)
+          );
+          if (needsBackfill.length > 0) {
+            const enriched = applyPcdealsCashbackAndDiscounts(
+              needsBackfill,
               CATALOG_PRODUCTS,
               fallbackCb,
-              { forceCashback: true, fillMissingDiscounts: true, forceMode: true }
+              { forceCashback: true, fillMissingDiscounts: true }
             );
-            const updatedRows = await syncProductCashbackAndDiscountsInMysql(enrichedAll.products);
-            await saveAppSettingToMysql("cb_mode_preset_v2_applied", true);
-            await saveAppSettingToMysql("wallet_disc_cap100_v3_applied", true);
+            const updatedRows = await syncProductCashbackAndDiscountsInMysql(enriched.products);
             console.log(
-              `[AUTO-SEED MYSQL] Applied max ₹100 Wallet Discount preset on ${updatedRows} software products (${enrichedAll.cap100Count} Cap ₹100, ${enrichedAll.flatCount} Flat, ${enrichedAll.perKeyCount} Per Key).`
+              `[AUTO-SEED MYSQL] Backfilled missing cashback_redeem_per_key on ${updatedRows} software products (preserved all existing Admin CB Sheet rows).`
             );
-          } else {
-            const needsBackfill = mysqlDb.products.filter(
-              (p: any) =>
-                String(p?.category || "software").toLowerCase() !== "hardware" &&
-                (p.cashbackRedeemPerKey === undefined || p.cashbackRedeemPerKey === null)
-            );
-            if (needsBackfill.length > 0) {
-              const enriched = applyPcdealsCashbackAndDiscounts(
-                needsBackfill,
-                CATALOG_PRODUCTS,
-                fallbackCb,
-                { forceCashback: true, fillMissingDiscounts: true }
-              );
-              const updatedRows = await syncProductCashbackAndDiscountsInMysql(enriched.products);
-              console.log(
-                `[AUTO-SEED MYSQL] Backfilled pcdealsindia cashback_redeem_per_key on ${updatedRows} existing MySQL software products.`
-              );
-            }
           }
         } catch (cbErr) {
           console.warn("[AUTO-SEED MYSQL] Cashback backfill warning:", cbErr);

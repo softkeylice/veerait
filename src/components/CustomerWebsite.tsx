@@ -594,7 +594,12 @@ export default function CustomerWebsite({
   const prepaidDiscountRate = dealerSettings.prepaidDiscountEnabled ? dealerSettings.prepaidDiscountPct : 0;
 
   // Shared pricing calculator used identically by Cart Drawer, Buy Now Modal & Checkout Submission
-  const calculatePricingForItems = (items: { product: Product; quantity: number }[]) => {
+  // Always resolves each product from live `products` so Admin CB Sheet edits (CB Amt & CB Mode) apply immediately.
+  const calculatePricingForItems = (rawItems: { product: Product; quantity: number }[]) => {
+    const items = rawItems.map((it) => {
+      const liveProd = it?.product?.id ? products.find(p => p.id === it.product.id) : undefined;
+      return liveProd ? { ...it, product: liveProd } : it;
+    });
     const itemsSubtotal = items.reduce((acc, item) => acc + (Number(item.product?.price || 0) * Math.max(1, Number(item.quantity || 1))), 0);
     const itemsBulkAndWholesale = items.reduce((acc, item) => {
       const qty = Math.max(1, Number(item.quantity || 1));
@@ -7046,9 +7051,10 @@ export default function CustomerWebsite({
 
       {/* 4.5. High-fidelity Interactive Order Summary Dialog Box */}
       {isBuyNowModalOpen && buyNowProduct && (() => {
-        const buyNowItems = [{ product: buyNowProduct, quantity: buyNowQty }];
+        const liveBuyNowProduct = products.find(p => p.id === buyNowProduct.id) || buyNowProduct;
+        const buyNowItems = [{ product: liveBuyNowProduct, quantity: buyNowQty }];
         const bp = calculatePricingForItems(buyNowItems);
-        const unitBasePrice = Number(buyNowProduct.price || 0);
+        const unitBasePrice = Number(liveBuyNowProduct.price || 0);
         const fmt = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const fmtPlain = (n: number) => Number(n || 0).toFixed(2);
         const effectiveSubtotal = Math.max(0, Math.round((bp.subtotal - bp.instantBulkDiscount) * 100) / 100);
@@ -7057,7 +7063,7 @@ export default function CustomerWebsite({
         const handleSecurePay = () => {
           if (!user) {
             if (setPendingProduct && setIsAuthOpen) {
-              setPendingProduct(buyNowProduct);
+              setPendingProduct(liveBuyNowProduct);
               setIsAuthOpen(true);
               addNotification('Authentication Required', 'Please sign in or register to complete your purchase.', 'info');
             } else {
@@ -7066,7 +7072,7 @@ export default function CustomerWebsite({
             return;
           }
 
-          if (buyNowProduct.stock <= 0) {
+          if (liveBuyNowProduct.stock <= 0) {
             addNotification('Out of Stock', 'This item is currently unavailable.', 'warning');
             return;
           }
@@ -7159,14 +7165,18 @@ export default function CustomerWebsite({
                     </div>
                   )}
 
-                  {/* Wallet Discount Row (Total applied Cash Back + Prepaid Wallet deduction) */}
+                  {/* Wallet Discount Row (Calculated strictly from Admin CB Sheet Amount & CB Mode) */}
                   {(() => {
+                    const cbEntry = bp.cashbackBreakdown[0];
                     const totalWalletDisc = Math.round(
                       ((useCashbackBalance ? bp.cashbackDeduction : 0) +
                         (useWalletBalance ? bp.walletDeduction : 0)) * 100
                     ) / 100;
+                    const cbTooltip = cbEntry
+                      ? `CB Sheet: ₹${cbEntry.perKeyRate} (${cbEntry.cappedAt100 ? 'Cap ₹100 applied' : cbEntry.mode === 'flat' ? 'Flat' : cbEntry.mode === 'cap_100' ? 'Cap ₹100' : 'Per Key'}) • Eligible: ₹${fmtPlain(cbEntry.maxAmount)} • CB Bal: ₹${fmt(availableCashback)}`
+                      : `CB Bal: ₹${fmt(availableCashback)}`;
                     return (
-                      <div className="py-3.5 flex items-center justify-between gap-3">
+                      <div className="py-3.5 flex items-center justify-between gap-3" title={cbTooltip}>
                         <span className="text-[13px] font-semibold text-[#15803d]">
                           Wallet Discount
                         </span>
