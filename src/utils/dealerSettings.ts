@@ -396,45 +396,33 @@ export const PCDEALS_PRODUCT_CASHBACK_MAP: Record<string, number> = {
   'vc-sample-software-2': 0
 };
 
-export type CashbackDiscountMode = 'per_key' | 'flat';
+export type CashbackDiscountMode = 'per_key' | 'flat' | 'cap_100';
 
-/** Default mode based on category/product structure: Flat for Combos/Server/Enterprise/Dev bundles, Per Key for single software keys. */
-export function getDefaultCashbackModeForProduct(product: any): CashbackDiscountMode {
+export const CASHBACK_CAP_AMOUNT = 100;
+
+/**
+ * Default Wallet / Cash Back mode rule:
+ * - CB Amt == 0 -> 'per_key'
+ * - 0 < CB Amt <= ₹100 -> 'cap_100' (qty × CB Amt if <= ₹100, else Flat ₹100)
+ * - CB Amt > ₹100 -> 'flat' (once per product regardless of qty)
+ */
+export function getDefaultCashbackModeForProduct(product: any, fallbackRate: number = 50): CashbackDiscountMode {
   if (!product) return 'per_key';
   const cat = String(product.category || 'software').toLowerCase();
   if (cat === 'hardware') return 'per_key';
-
-  const brandCat = String(product.brandCategory || product.specs?.Category || '').toLowerCase().trim();
-  const name = String(product.name || '').toLowerCase().trim();
-
-  // Super Saver Combos (e.g. Win + Office, Antivirus + Win) -> Flat once per order
-  if (brandCat.includes('combo') || (name.includes('+') && (name.includes('win') || name.includes('office') || name.includes('quick heal') || name.includes('k7') || name.includes('np ')))) {
-    return 'flat';
-  }
-  // Enterprise / Server / Developer suites -> Flat once per order
-  if (
-    brandCat.includes('windows server') ||
-    brandCat.includes('ms project') ||
-    brandCat.includes('ms visio') ||
-    brandCat.includes('ms visual studio') ||
-    name.includes('windows server') ||
-    name.includes('cal license') ||
-    name.includes('project professional') ||
-    name.includes('visio professional') ||
-    name.includes('visual studio')
-  ) {
-    return 'flat';
-  }
-
-  return 'per_key';
+  const rate = getProductCashbackPerKey(product, fallbackRate);
+  if (rate <= 0) return 'per_key';
+  if (rate > CASHBACK_CAP_AMOUNT) return 'flat';
+  return 'cap_100';
 }
 
-/** Resolve whether a product uses 'per_key' (qty × rate) or 'flat' (once regardless of qty) wallet/cashback discount. */
-export function getProductCashbackMode(product: any): CashbackDiscountMode {
+/** Resolve whether a product uses 'per_key', 'flat', or 'cap_100' wallet/cashback discount. */
+export function getProductCashbackMode(product: any, fallbackRate: number = 50): CashbackDiscountMode {
   const raw = String(product?.cashbackMode ?? product?.cashback_mode ?? '').toLowerCase().trim();
   if (raw === 'flat') return 'flat';
+  if (raw === 'cap_100') return 'cap_100';
   if (raw === 'per_key') return 'per_key';
-  return getDefaultCashbackModeForProduct(product);
+  return getDefaultCashbackModeForProduct(product, fallbackRate);
 }
 
 /** Resolve exact Cash Back wallet amount redeemable per single key (or flat amount) for a given product. */
@@ -584,6 +572,7 @@ export interface CashbackItemAllocation {
   quantity: number;
   perKeyRate: number;
   mode: CashbackDiscountMode;
+  cappedAt100: boolean;
   usableKeys: number;
   usedAmount: number;
   maxAmount: number;
@@ -591,8 +580,9 @@ export interface CashbackItemAllocation {
 
 /**
  * Product-wise strict Cash Back / Wallet Discount redemption calculator.
- * - For 'per_key' products: each software key can redeem its exact per-product rate (qty × rate).
- * - For 'flat' products: product can redeem its rate ONCE regardless of quantity (max 1 × rate).
+ * - 'per_key': each software key can redeem its rate (qty × rate).
+ * - 'flat': product can redeem its rate ONCE regardless of quantity (max 1 × rate).
+ * - 'cap_100': if (qty × rate) <= ₹100, redeem per key (qty × rate); if (qty × rate) > ₹100, Flat ₹100!
  * Allocates highest-rate items first so the buyer gets maximum valid savings.
  */
 export function computeCartStrictCashbackRedemption(params: {
@@ -611,18 +601,20 @@ export function computeCartStrictCashbackRedemption(params: {
   uniformMode: CashbackDiscountMode | null;
   hasFlatItem: boolean;
   hasPerKeyItem: boolean;
+  hasCappedItem: boolean;
 } {
   const defaultRate = Math.max(0, Number(params.defaultPerKeyRate ?? 50));
   const availableCashback = Math.max(0, Math.round(Number(params.availableCashback || 0) * 100) / 100);
   const orderTotal = Math.max(0, Math.round(Number(params.orderTotal || 0) * 100) / 100);
   const rawItems = Array.isArray(params.items) ? params.items : [];
 
-  const entries: CashbackItemAllocation[] = [];
+  const entries: Array<CashbackItemAllocation & { effectiveUnitRate: number; maxUnits: number }> = [];
   let totalKeys = 0;
   let maxByItems = 0;
   const distinctRates = new Set<number>();
   let hasFlatItem = false;
   let hasPerKeyItem = false;
+  let hasCappedItem = false;
 
   for (const it of rawItems) {
     const prod = it?.product || {};
@@ -631,40 +623,70 @@ export function computeCartStrictCashbackRedemption(params: {
     if (qty <= 0) continue;
     const rate = getProductCashbackPerKey(prod, defaultRate);
     if (rate <= 0) continue;
-    const mode = getProductCashbackMode(prod);
-    if (mode === 'flat') hasFlatItem = true;
-    else hasPerKeyItem = true;
-    const maxUnits = mode === 'flat' ? 1 : qty;
+    const mode = getProductCashbackMode(prod, defaultRate);
+
+    let cappedAt100 = false;
+    let maxUnits = qty;
+    let effectiveUnitRate = rate;
+    let maxAmount = Math.round(qty * rate * 100) / 100;
+
+    if (mode === 'flat') {
+      hasFlatItem = true;
+      maxUnits = 1;
+      effectiveUnitRate = rate;
+      maxAmount = Math.round(rate * 100) / 100;
+    } else if (mode === 'cap_100') {
+      const rawTotal = Math.round(qty * rate * 100) / 100;
+      if (rawTotal > CASHBACK_CAP_AMOUNT) {
+        // Above ₹100 total -> Flat ₹100 cap!
+        cappedAt100 = true;
+        hasCappedItem = true;
+        hasFlatItem = true;
+        maxUnits = 1;
+        effectiveUnitRate = CASHBACK_CAP_AMOUNT;
+        maxAmount = CASHBACK_CAP_AMOUNT;
+      } else {
+        // Within ₹100 total -> Per key (qty × rate)
+        hasPerKeyItem = true;
+        maxUnits = qty;
+        effectiveUnitRate = rate;
+        maxAmount = rawTotal;
+      }
+    } else {
+      hasPerKeyItem = true;
+    }
+
     totalKeys += qty;
-    const maxAmount = Math.round(maxUnits * rate * 100) / 100;
     maxByItems = Math.round((maxByItems + maxAmount) * 100) / 100;
-    distinctRates.add(rate);
+    distinctRates.add(effectiveUnitRate);
     entries.push({
       productId: String(prod.id || ''),
       productName: String(prod.name || 'Software'),
       quantity: qty,
       perKeyRate: rate,
       mode,
+      cappedAt100,
       usableKeys: 0,
       usedAmount: 0,
-      maxAmount
+      maxAmount,
+      effectiveUnitRate,
+      maxUnits
     });
   }
 
-  // Allocate greedily (highest rate first for optimal fit)
+  // Allocate greedily (highest effective unit rate first for optimal fit)
   let remainingBudget = Math.min(availableCashback, orderTotal);
   const EPS = 1e-6;
   const orderedIndices = entries
-    .map((entry, idx) => ({ idx, rate: entry.perKeyRate }))
+    .map((entry, idx) => ({ idx, rate: entry.effectiveUnitRate }))
     .sort((a, b) => b.rate - a.rate);
 
   let usableKeys = 0;
   let totalUsed = 0;
   for (const { idx, rate } of orderedIndices) {
     const entry = entries[idx];
-    const maxUnits = entry.mode === 'flat' ? 1 : entry.quantity;
     const affordable = Math.floor((remainingBudget + EPS) / rate);
-    const take = Math.max(0, Math.min(maxUnits, affordable));
+    const take = Math.max(0, Math.min(entry.maxUnits, affordable));
     if (take > 0) {
       const usedAmt = Math.round(take * rate * 100) / 100;
       entry.usableKeys = take;
@@ -677,11 +699,16 @@ export function computeCartStrictCashbackRedemption(params: {
 
   const remainingAfter = Math.max(0, Math.round((availableCashback - totalUsed) * 100) / 100);
   const uniformRate = distinctRates.size === 1 ? Array.from(distinctRates)[0] : null;
-  const uniformMode: CashbackDiscountMode | null =
-    hasFlatItem && !hasPerKeyItem ? 'flat' : hasPerKeyItem && !hasFlatItem ? 'per_key' : null;
+  const uniformMode: CashbackDiscountMode | null = hasCappedItem && !hasPerKeyItem && entries.every(e => e.cappedAt100)
+    ? 'cap_100'
+    : hasFlatItem && !hasPerKeyItem
+      ? 'flat'
+      : hasPerKeyItem && !hasFlatItem
+        ? 'per_key'
+        : null;
 
   return {
-    itemsBreakdown: entries,
+    itemsBreakdown: entries.map(({ effectiveUnitRate: _er, maxUnits: _mu, ...rest }) => rest),
     totalKeys,
     maxByItems,
     usableKeys,
@@ -690,7 +717,8 @@ export function computeCartStrictCashbackRedemption(params: {
     uniformRate,
     uniformMode,
     hasFlatItem,
-    hasPerKeyItem
+    hasPerKeyItem,
+    hasCappedItem
   };
 }
 
@@ -709,6 +737,7 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
   totalSoftware: number;
   flatCount: number;
   perKeyCount: number;
+  cap100Count: number;
   rateSummary: Array<{ rate: number; count: number }>;
 } {
   const forceCashback = options.forceCashback !== false;
@@ -726,6 +755,7 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
   let totalSoftware = 0;
   let flatCount = 0;
   let perKeyCount = 0;
+  let cap100Count = 0;
   const rateCounts = new Map<number, number>();
 
   const nextProducts = (Array.isArray(products) ? products : []).map((prod) => {
@@ -769,13 +799,11 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
       changed = true;
     }
 
-    // Set cashbackMode ('flat' vs 'per_key') from preset when forced or unset; otherwise preserve Admin's choice
+    // Apply ₹100 cap rule: CB == 0 -> per_key, 0 < CB <= ₹100 -> cap_100, CB > ₹100 -> flat
     const rawExplicitMode = String(prod?.cashbackMode ?? prod?.cashback_mode ?? '').toLowerCase().trim();
-    const hasExplicitMode = rawExplicitMode === 'flat' || rawExplicitMode === 'per_key';
-    const refMode =
-      catRef && (catRef.cashbackMode === 'flat' || catRef.cashbackMode === 'per_key')
-        ? (catRef.cashbackMode as CashbackDiscountMode)
-        : getDefaultCashbackModeForProduct(prod);
+    const hasExplicitMode =
+      rawExplicitMode === 'flat' || rawExplicitMode === 'per_key' || rawExplicitMode === 'cap_100';
+    const refMode = getDefaultCashbackModeForProduct(updated, fallbackRate);
     const targetMode: CashbackDiscountMode = isSample
       ? 'per_key'
       : forceMode || !hasExplicitMode
@@ -787,6 +815,7 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
       changed = true;
     }
     if (targetMode === 'flat') flatCount += 1;
+    else if (targetMode === 'cap_100') cap100Count += 1;
     else perKeyCount += 1;
 
     if (fillMissingDiscounts && catRef && !isSample) {
@@ -818,7 +847,7 @@ export function applyPcdealsCashbackAndDiscounts<T extends Record<string, any>>(
     .map(([rate, count]) => ({ rate, count }))
     .sort((a, b) => a.rate - b.rate);
 
-  return { products: nextProducts, updatedCount, totalSoftware, flatCount, perKeyCount, rateSummary };
+  return { products: nextProducts, updatedCount, totalSoftware, flatCount, perKeyCount, cap100Count, rateSummary };
 }
 
 /**

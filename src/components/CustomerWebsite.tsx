@@ -5365,13 +5365,19 @@ export default function CustomerWebsite({
                             {(() => {
                               const cbPerKey = getProductCashbackPerKey(selectedProduct, cashbackRedeemPerKey);
                               const cbMode = getProductCashbackMode(selectedProduct);
+                              const rawTotal = cbPerKey * detailQty;
+                              const capTotal = Math.min(rawTotal, 100);
                               return cbPerKey > 0 ? (
                                 <div className="inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-extrabold">
                                   <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                   <span>
                                     {cbMode === 'flat'
                                       ? `Use Cashback Wallet: Flat ₹${cbPerKey.toLocaleString('en-IN')} (any qty)`
-                                      : `Use Cashback Wallet: ₹${cbPerKey.toLocaleString('en-IN')} / key${detailQty > 1 ? ` (${detailQty} keys = ₹${(cbPerKey * detailQty).toLocaleString('en-IN')})` : ''}`}
+                                      : cbMode === 'cap_100'
+                                        ? rawTotal > 100
+                                          ? `Use Cashback Wallet: Flat ₹100 (capped at ₹100)`
+                                          : `Use Cashback Wallet: ₹${capTotal.toLocaleString('en-IN')}${detailQty > 1 ? ` (${detailQty} × ₹${cbPerKey})` : ' / key'} • Max ₹100`
+                                        : `Use Cashback Wallet: ₹${cbPerKey.toLocaleString('en-IN')} / key${detailQty > 1 ? ` (${detailQty} keys = ₹${rawTotal.toLocaleString('en-IN')})` : ''}`}
                                   </span>
                                 </div>
                               ) : null;
@@ -6957,11 +6963,13 @@ export default function CustomerWebsite({
                       <div className="flex justify-between text-amber-700 font-extrabold text-xs">
                         <span className="flex items-center gap-1">
                           <Coins className="w-3.5 h-3.5 text-amber-600" />
-                          {cartCashbackUniformMode === 'flat' && cartCashbackUniformRate !== null
-                            ? `Cash Back Used (Flat Rs. ${cartCashbackUniformRate})`
-                            : cartCashbackUniformRate !== null
-                              ? `Cash Back Used (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''} × ₹${cartCashbackUniformRate})`
-                              : `Cash Back Used (${cartUsableCashbackKeys} item${cartUsableCashbackKeys > 1 ? 's' : ''})`}
+                          {cartCashbackUniformMode === 'cap_100'
+                            ? `Cash Back Used (Flat ₹100 cap)`
+                            : cartCashbackUniformMode === 'flat' && cartCashbackUniformRate !== null
+                              ? `Cash Back Used (Flat Rs. ${cartCashbackUniformRate})`
+                              : cartCashbackUniformRate !== null
+                                ? `Cash Back Used (${cartUsableCashbackKeys} key${cartUsableCashbackKeys > 1 ? 's' : ''} × ₹${cartCashbackUniformRate})`
+                                : `Cash Back Used (${cartUsableCashbackKeys} item${cartUsableCashbackKeys > 1 ? 's' : ''})`}
                         </span>
                         <span>-₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
@@ -7327,9 +7335,11 @@ export default function CustomerWebsite({
                         {useCashbackBalance && bp.cashbackDeduction > 0 && (
                           <div className="flex items-center justify-between text-[11px] font-semibold text-amber-900 pl-6">
                             <span>
-                              {bp.cashbackUniformMode === 'flat'
-                                ? `Flat discount (any qty)`
-                                : `${bp.usableCashbackKeys}/${bp.softwareKeys} key${bp.softwareKeys > 1 ? 's' : ''} × ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey}`}
+                              {bp.cashbackUniformMode === 'cap_100'
+                                ? 'Flat ₹100 (capped)'
+                                : bp.cashbackUniformMode === 'flat'
+                                  ? 'Flat discount (any qty)'
+                                  : `${bp.usableCashbackKeys}/${bp.softwareKeys} key${bp.softwareKeys > 1 ? 's' : ''} × ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey}`}
                             </span>
                             <span className="tabular-nums">Left: ₹{fmt(Math.max(0, availableCashback - bp.cashbackDeduction))}</span>
                           </div>
@@ -7346,12 +7356,16 @@ export default function CustomerWebsite({
                           {bp.maxCashback > 0 && (
                             <span className="block text-[10.5px] text-amber-800 font-semibold">
                               {availableCashback > 0
-                                ? bp.cashbackUniformMode === 'flat'
-                                  ? `Min Flat ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey} req.`
-                                  : `Min ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey}/key req.`
-                                : bp.cashbackUniformMode === 'flat'
-                                  ? `Flat ₹${bp.maxCashback.toLocaleString('en-IN')}`
-                                  : `Max ₹${bp.maxCashback.toLocaleString('en-IN')}`}
+                                ? bp.cashbackUniformMode === 'cap_100'
+                                  ? 'Min Flat ₹100 req.'
+                                  : bp.cashbackUniformMode === 'flat'
+                                    ? `Min Flat ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey} req.`
+                                    : `Min ₹${bp.cashbackUniformRate ?? cashbackRedeemPerKey}/key req.`
+                                : bp.cashbackUniformMode === 'cap_100'
+                                  ? 'Flat ₹100 (capped)'
+                                  : bp.cashbackUniformMode === 'flat'
+                                    ? `Flat ₹${bp.maxCashback.toLocaleString('en-IN')}`
+                                    : `Max ₹${bp.maxCashback.toLocaleString('en-IN')}`}
                             </span>
                           )}
                         </span>

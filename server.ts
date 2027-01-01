@@ -7693,7 +7693,10 @@ app.use(async (req, res, next) => {
           "Discount (%)": mrpDiscPct,
           "Bulk Offer Tiers": tiers,
           "Cash Back Use / Key (Rs)": cbPerKey,
-          "CB Mode": getProductCashbackMode(p) === "flat" ? "Flat" : "Per Key",
+          "CB Mode": (() => {
+            const m = getProductCashbackMode(p);
+            return m === "flat" ? "Flat" : m === "cap_100" ? "Cap Rs.100" : "Per Key";
+          })(),
           "Net Price After CB (Rs)": netAfterCb,
           [`Dealer CB Earned (${dealerPct}%) (Rs)`]: dealerCbEarn,
           [`Prepaid Discount (${prepaidPct}%) (Rs)`]: prepaidDisc
@@ -7794,7 +7797,7 @@ app.use(async (req, res, next) => {
         // Backfill cashback_redeem_per_key & one-time Flat vs Per Key cashback_mode preset on existing MySQL rows
         try {
           const mysqlDb = await readStoreDbFromMysql();
-          const presetApplied = await readAppSettingFromMysql<boolean>("cb_mode_preset_v1_applied");
+          const presetApplied = await readAppSettingFromMysql<boolean>("cb_mode_preset_v2_applied");
           const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
 
           if (!presetApplied) {
@@ -7805,9 +7808,9 @@ app.use(async (req, res, next) => {
               { forceCashback: true, fillMissingDiscounts: true, forceMode: true }
             );
             const updatedRows = await syncProductCashbackAndDiscountsInMysql(enrichedAll.products);
-            await saveAppSettingToMysql("cb_mode_preset_v1_applied", true);
+            await saveAppSettingToMysql("cb_mode_preset_v2_applied", true);
             console.log(
-              `[AUTO-SEED MYSQL] Applied Flat/Per-Key wallet discount preset on ${updatedRows} software products (${enrichedAll.flatCount} Flat, ${enrichedAll.perKeyCount} Per Key).`
+              `[AUTO-SEED MYSQL] Applied ₹100-cap wallet discount preset on ${updatedRows} software products (${enrichedAll.cap100Count} Cap ₹100, ${enrichedAll.flatCount} Flat, ${enrichedAll.perKeyCount} Per Key).`
             );
           } else {
             const needsBackfill = mysqlDb.products.filter(
@@ -8084,7 +8087,7 @@ app.use(async (req, res, next) => {
           { forceCashback: true, fillMissingDiscounts, forceMode: true }
         );
         mysqlUpdatedRows = await syncProductCashbackAndDiscountsInMysql(mysqlResult.products);
-        await saveAppSettingToMysql("cb_mode_preset_v1_applied", true);
+        await saveAppSettingToMysql("cb_mode_preset_v2_applied", true);
         if (applyPolicy) {
           await saveAppSettingToMysql("dealer_program_settings", nextSettings);
         }
@@ -8151,7 +8154,7 @@ app.use(async (req, res, next) => {
         price: number;
         originalPrice: number;
         cashbackRedeemPerKey: number;
-        cashbackMode: "per_key" | "flat";
+        cashbackMode: "per_key" | "flat" | "cap_100";
         stock: number;
         specs: Record<string, string>;
         bulkTiers?: any[];
@@ -8220,7 +8223,8 @@ app.use(async (req, res, next) => {
           : existing.bulkTiers;
 
         const rawMode = String(raw?.cashbackMode ?? existing.cashbackMode ?? "per_key").toLowerCase().trim();
-        const cashbackMode: "per_key" | "flat" = rawMode === "flat" ? "flat" : "per_key";
+        const cashbackMode: "per_key" | "flat" | "cap_100" =
+          rawMode === "flat" ? "flat" : rawMode === "cap_100" ? "cap_100" : "per_key";
 
         sanitizedUpdates.push({
           id,

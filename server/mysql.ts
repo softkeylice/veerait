@@ -671,7 +671,10 @@ export async function readStoreDbFromMysql(): Promise<MysqlStoreDbState> {
         r.cashback_redeem_per_key !== null && r.cashback_redeem_per_key !== undefined
           ? Number(r.cashback_redeem_per_key)
           : undefined,
-      cashbackMode: String(r.cashback_mode || "").toLowerCase().trim() === "flat" ? "flat" : "per_key"
+      cashbackMode: (() => {
+        const m = String(r.cashback_mode || "").toLowerCase().trim();
+        return m === "flat" ? "flat" : m === "cap_100" ? "cap_100" : "per_key";
+      })()
     })),
     categories: categoryRows.map((r) => ({
       id: r.id,
@@ -950,7 +953,10 @@ export async function upsertProducts(conn: PoolConnection, products: any[]) {
         p.cashbackRedeemPerKey !== undefined && p.cashbackRedeemPerKey !== null && p.cashbackRedeemPerKey !== ""
           ? Math.max(0, Number(p.cashbackRedeemPerKey) || 0)
           : null,
-        String(p.cashbackMode || "").toLowerCase().trim() === "flat" ? "flat" : "per_key"
+        (() => {
+          const m = String(p.cashbackMode || "").toLowerCase().trim();
+          return m === "flat" ? "flat" : m === "cap_100" ? "cap_100" : "per_key";
+        })()
       ]
     );
   }
@@ -970,7 +976,8 @@ export async function syncProductCashbackAndDiscountsInMysql(products: any[]): P
         p.cashbackRedeemPerKey !== undefined && p.cashbackRedeemPerKey !== null && p.cashbackRedeemPerKey !== ""
           ? Math.max(0, Number(p.cashbackRedeemPerKey) || 0)
           : null;
-      const modeVal = String(p.cashbackMode || "").toLowerCase().trim() === "flat" ? "flat" : "per_key";
+      const rawM = String(p.cashbackMode || "").toLowerCase().trim();
+      const modeVal = rawM === "flat" ? "flat" : rawM === "cap_100" ? "cap_100" : "per_key";
       const [res]: any = await conn.execute(
         `UPDATE \`products\`
          SET \`cashback_redeem_per_key\` = ?,
@@ -1008,7 +1015,7 @@ export async function bulkUpdateProductsSheetInMysql(updates: Array<{
   price: number;
   originalPrice: number;
   cashbackRedeemPerKey: number;
-  cashbackMode: "per_key" | "flat";
+  cashbackMode: "per_key" | "flat" | "cap_100";
   stock: number;
   specs: Record<string, string>;
   bulkTiers?: any[];
@@ -1045,7 +1052,7 @@ export async function bulkUpdateProductsSheetInMysql(updates: Array<{
           Number(u.price || 0),
           Number(u.originalPrice || 0),
           Math.max(0, Number(u.cashbackRedeemPerKey || 0)),
-          u.cashbackMode === "flat" ? "flat" : "per_key",
+          u.cashbackMode === "flat" ? "flat" : u.cashbackMode === "cap_100" ? "cap_100" : "per_key",
           Math.max(0, Math.floor(Number(u.stock || 0))),
           JSON.stringify(u.specs || {}),
           Array.isArray(u.bulkTiers) ? JSON.stringify(u.bulkTiers) : null,

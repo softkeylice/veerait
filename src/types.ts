@@ -36,8 +36,8 @@ export interface Product {
   b2bOnly?: boolean;
   /** Exact Cash Back Wallet amount usable per single software key or flat per order (matches pcdealsindia.com product-wise model). */
   cashbackRedeemPerKey?: number;
-  /** Wallet / Cash Back discount mode: 'per_key' (qty × amount) or 'flat' (once per product regardless of qty). */
-  cashbackMode?: 'per_key' | 'flat';
+  /** Wallet / Cash Back discount mode: 'per_key' (qty × amount), 'flat' (once regardless of qty), or 'cap_100' (qty × amount up to ₹100, then Flat ₹100). */
+  cashbackMode?: 'per_key' | 'flat' | 'cap_100';
 }
 
 export interface LicenseKey {

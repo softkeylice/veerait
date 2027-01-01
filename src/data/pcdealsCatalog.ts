@@ -534,7 +534,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "flat"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-super-saver-combo-quick-heal-total-sec-win10-pro-key",
@@ -571,7 +571,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "flat"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-super-saver-combo-k7-total-security-windows-10-pro",
@@ -613,7 +613,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "flat"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-super-saver-combo-np-total-security-win10-pro-key",
@@ -655,7 +655,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "flat"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-windows-10-pro-lifetime-validity",
@@ -722,7 +722,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-windows-11-pro-lifetime-validity",
@@ -789,7 +789,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-windows-10-home-lifetime-validity",
@@ -841,7 +841,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-windows-11-home-lifetime-validity",
@@ -893,7 +893,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-windows-10-enterprise-lifetime-validity",
@@ -930,7 +930,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-windows-windows-11-enterprise-lifetime-validity",
@@ -967,7 +967,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-office-office-home-business-2024-phone-activation-windows-10-11",
@@ -1004,7 +1004,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 150,
-    "cashbackMode": "per_key"
+    "cashbackMode": "flat"
   },
   {
     "id": "vc-office-office-prof-plus-2019-online-activation-lifetime",
@@ -1056,7 +1056,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 150,
-    "cashbackMode": "per_key"
+    "cashbackMode": "flat"
   },
   {
     "id": "vc-office-office-prof-plus-2021-online-activation-lifetime",
@@ -1113,7 +1113,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-office-office-prof-plus-2021-phone-activation-lifetime",
@@ -1175,7 +1175,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-office-office-prof-plus-2021-bind-key-1-pc-lifetime",
@@ -1212,7 +1212,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-office-office-professional-plus-2016-bind-key-1-pc-lifetime",
@@ -1249,7 +1249,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-office-office-home-business-2024-1-device-windows-mac-bind-key",
@@ -1286,7 +1286,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 150,
-    "cashbackMode": "per_key"
+    "cashbackMode": "flat"
   },
   {
     "id": "vc-office-office-365-windows-mac-android-ipad-5-devices-1-year",
@@ -1333,7 +1333,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 150,
-    "cashbackMode": "per_key"
+    "cashbackMode": "flat"
   },
   {
     "id": "vc-office-microsoft-office-365-family-6-devices-1-year",
@@ -1370,7 +1370,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-ms-projects-microsoft-project-professional-2019-key",
@@ -2052,7 +2052,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 20,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-2-users-1-year",
@@ -2095,7 +2095,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 30,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-3-users-1-year",
@@ -2138,7 +2138,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 30,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-5-users-1-year",
@@ -2176,7 +2176,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-10-users-1-year",
@@ -2214,7 +2214,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-1-user-3-years",
@@ -2257,7 +2257,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 30,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-2-users-3-years",
@@ -2305,7 +2305,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-10-users-3-years",
@@ -2343,7 +2343,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-upgrade-renewal-1-pc-1-year",
@@ -2386,7 +2386,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 20,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-upgrade-renewal-1-pc-3-years",
@@ -2429,7 +2429,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 30,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-pro-upgrade-renewal-10-pcs-1-year-single-key",
@@ -2467,7 +2467,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-mobile-security-1-user-1-year",
@@ -2505,7 +2505,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 15,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-1-user-1-year",
@@ -2558,7 +2558,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-2-users-1-year",
@@ -2606,7 +2606,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-3-users-1-year",
@@ -2654,7 +2654,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-5-users-1-year",
@@ -2692,7 +2692,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-10-users-1-year",
@@ -2730,7 +2730,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-1-user-3-years",
@@ -2773,7 +2773,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-2-users-3-years",
@@ -2821,7 +2821,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 80,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-3-users-3-years",
@@ -2864,7 +2864,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-5-users-3-years",
@@ -2902,7 +2902,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 200,
-    "cashbackMode": "per_key"
+    "cashbackMode": "flat"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-security-10-users-3-years",
@@ -2940,7 +2940,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 200,
-    "cashbackMode": "per_key"
+    "cashbackMode": "flat"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-1-pc-1-year",
@@ -2983,7 +2983,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-1-pc-3-years",
@@ -3026,7 +3026,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-2-pcs-1-year-single-key",
@@ -3064,7 +3064,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-2-pcs-3-years-single-ke",
@@ -3102,7 +3102,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 80,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-5-pcs-1-year-single-key",
@@ -3140,7 +3140,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-5-pcs-3-years-single-ke",
@@ -3178,7 +3178,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 150,
-    "cashbackMode": "per_key"
+    "cashbackMode": "flat"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-10-pcs-1-year-single-ke",
@@ -3216,7 +3216,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-total-upgrade-renewal-10-pcs-3-years-single-k",
@@ -3254,7 +3254,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 150,
-    "cashbackMode": "per_key"
+    "cashbackMode": "flat"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-1-user-1-year",
@@ -3297,7 +3297,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 25,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-2-users-1-year",
@@ -3335,7 +3335,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-3-users-1-year",
@@ -3373,7 +3373,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-5-users-1-year",
@@ -3411,7 +3411,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 75,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-10-users-1-year",
@@ -3449,7 +3449,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-1-user-3-years",
@@ -3492,7 +3492,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-2-users-3-years",
@@ -3530,7 +3530,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-3-users-3-years",
@@ -3573,7 +3573,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-5-users-3-years",
@@ -3611,7 +3611,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-security-10-users-3-years",
@@ -3649,7 +3649,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-upgrade-renewal-1-pc-1-year",
@@ -3692,7 +3692,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 25,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-internet-upgrade-renewal-1-pc-3-years",
@@ -3735,7 +3735,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-server-edition-1-user-1-year",
@@ -3773,7 +3773,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-server-edition-1-user-3-years",
@@ -3811,7 +3811,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-server-upgrade-renewal-1-pc-1-year",
@@ -3849,7 +3849,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-quick-heal-quick-heal-server-upgrade-renewal-1-pc-3-years",
@@ -3887,7 +3887,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-anti-fraud-quick-heal-anti-fraud-mobile-1-device-1-year",
@@ -3934,7 +3934,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 10,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-net-protector-net-protector-z-security-1-user-1-year",
@@ -3971,7 +3971,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-net-protector-np-pro-1-user-1-year",
@@ -4018,7 +4018,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 10,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-net-protector-np-total-security-1-user-1-year",
@@ -4065,7 +4065,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 20,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-net-protector-np-total-security-1-user-3-years",
@@ -4112,7 +4112,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-k7-keys-k7-premium-1-user-1-year",
@@ -4159,7 +4159,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 15,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-k7-keys-k7-internet-security-1-user-1-year",
@@ -4211,7 +4211,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 20,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-k7-keys-k7-total-security-1-user-1-year",
@@ -4263,7 +4263,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 20,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-k7-keys-k7-total-security-1-user-3-years",
@@ -4305,7 +4305,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-k7-keys-k7-total-security-3-users-3-years",
@@ -4357,7 +4357,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 50,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-k7-keys-k7-total-security-10-users-3-years",
@@ -4394,7 +4394,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 100,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-guardian-guardian-net-secure-1-user-1-year",
@@ -4441,7 +4441,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 10,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-guardian-guardian-internet-security-1-user-1-year",
@@ -4493,7 +4493,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 10,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-guardian-guardian-total-security-1-user-1-year",
@@ -4540,7 +4540,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 15,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-antivirus-1-user-1-year",
@@ -4587,7 +4587,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 10,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-standard-1-device-1-year",
@@ -4634,7 +4634,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 10,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-internet-security-1-user-1-year",
@@ -4676,7 +4676,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 15,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-plus-1-device-1-year",
@@ -4723,7 +4723,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 10,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-total-security-1-user-1-year",
@@ -4775,7 +4775,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 20,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-premium-1-device-1-year",
@@ -4827,7 +4827,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 25,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-internet-security-1-user-3-years",
@@ -4874,7 +4874,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-plus-1-user-3-years",
@@ -4921,7 +4921,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-total-security-1-user-3-years",
@@ -4968,7 +4968,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-kaspersky-kaspersky-premium-1-device-3-years",
@@ -5015,7 +5015,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 40,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-eset-eset-nod32-1-user-1-year",
@@ -5067,7 +5067,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 15,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-eset-eset-internet-security-1-user-1-year",
@@ -5104,7 +5104,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 25,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-mcafee-mcafee-internet-security-1-user-1-year",
@@ -5151,7 +5151,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 20,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-mcafee-mcafee-total-protection-1-user-1-year",
@@ -5193,7 +5193,7 @@ export const CATALOG_PRODUCTS: Product[] = [
       }
     ],
     "cashbackRedeemPerKey": 25,
-    "cashbackMode": "per_key"
+    "cashbackMode": "cap_100"
   },
   {
     "id": "vc-sample-software-1",
