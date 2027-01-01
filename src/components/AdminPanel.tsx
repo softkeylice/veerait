@@ -3657,6 +3657,15 @@ export default function AdminPanel({
         <div className="p-4 border-t border-slate-800 text-[10px] text-slate-500 space-y-2.5 font-mono">
           <p>Logged in: <strong>softkeylice@gmail.com</strong></p>
           <p>Console Node: v1.4.2</p>
+          <a
+            href="/downloads/Veera_Computers_Admin_Panel_Tutorial_Hindi.pdf"
+            download="Veera_Computers_Admin_Panel_Tutorial_Hindi.pdf"
+            id="admin-sidebar-hindi-pdf-btn"
+            className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-400/35 font-sans text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span>हिंदी ट्यूटोरियल PDF</span>
+          </a>
           {onLogout && (
             <button
               type="button"
@@ -9384,6 +9393,31 @@ export default function AdminPanel({
         {/* SETTINGS MODULE */}
         {activeTab === 'settings' && (
           <div className="space-y-8 animate-in fade-in duration-150" id="settings-tab">
+            <div className="bg-gradient-to-r from-amber-50 via-white to-blue-50 border border-amber-200 p-5 rounded-2xl shadow-sm max-w-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Admin Panel हिंदी ट्यूटोरियल गाइड (7 Pages PDF)
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    सभी 14 टैब, Combo 2-Key, CB Sheet, Bulk Tiers, Order Summary, B&amp;W GST बिल और MySQL बैकअप की चित्रों सहित संपूर्ण हिंदी गाइड।
+                  </p>
+                </div>
+              </div>
+              <a
+                href="/downloads/Veera_Computers_Admin_Panel_Tutorial_Hindi.pdf"
+                download="Veera_Computers_Admin_Panel_Tutorial_Hindi.pdf"
+                id="admin-settings-hindi-pdf-btn"
+                className="shrink-0 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-sm"
+              >
+                <Download className="w-4 h-4" />
+                <span>PDF डाउनलोड करें</span>
+              </a>
+            </div>
+
             <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm max-w-3xl space-y-6">
               <div>
                 <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5">
