@@ -6921,6 +6921,32 @@ export default function CustomerWebsite({
                       )
                     )}
 
+                    {activeReseller && maxCashbackForCart > 0 && !(availableCashback > 0 && maxCashbackForCart > 0) && (
+                      <div className="bg-amber-50/70 border border-amber-200/90 rounded-xl px-2.5 py-2 my-1.5 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="flex items-center gap-1.5 font-bold text-amber-950">
+                          <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>
+                            Product CB Eligible
+                            <span className="block text-[9.5px] font-semibold text-amber-800">
+                              {cartCashbackUniformMode === 'cap_100'
+                                ? 'Flat ₹100 (capped)'
+                                : cartCashbackUniformMode === 'flat' && cartCashbackUniformRate !== null
+                                  ? `Flat ₹${cartCashbackUniformRate}`
+                                  : cartCashbackUniformRate !== null
+                                    ? `₹${cartCashbackUniformRate}/key`
+                                    : 'Product-wise CB rules'}
+                            </span>
+                          </span>
+                        </span>
+                        <span className="text-right font-mono font-bold text-amber-900 whitespace-nowrap">
+                          ₹{maxCashbackForCart.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          <span className="block text-[9.5px] font-semibold text-slate-600">
+                            Bal: ₹{availableCashback.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </span>
+                      </div>
+                    )}
+
                     {availableWallet > 0 && (
                       <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-2.5 my-1.5">
                         <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800">
@@ -7152,34 +7178,72 @@ export default function CustomerWebsite({
                     </div>
                   )}
 
-                  {useCashbackBalance && bp.cashbackDeduction > 0 && useWalletBalance && bp.walletDeduction > 0 && (
-                    <div className="py-3 flex items-center justify-between gap-3">
-                      <span className="text-[13px] font-semibold text-[#15803d]">
-                        Cash Back Discount
-                      </span>
-                      <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
-                        - Rs. {fmtPlain(bp.cashbackDeduction)}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Wallet Discount Row (Always shown directly above Payable Amount) */}
                   {(() => {
+                    const cbEntry = bp.cashbackBreakdown[0];
+                    const bothActive = useCashbackBalance && bp.cashbackDeduction > 0 && useWalletBalance && bp.walletDeduction > 0;
+                    const cbDetailText = cbEntry
+                      ? cbEntry.cappedAt100
+                        ? `Flat ₹100 (${cbEntry.quantity}×₹${cbEntry.perKeyRate} capped)`
+                        : cbEntry.mode === 'flat'
+                          ? `Flat ₹${cbEntry.maxAmount.toLocaleString('en-IN')}`
+                          : cbEntry.mode === 'cap_100'
+                            ? `₹${cbEntry.perKeyRate} × ${cbEntry.quantity} = ₹${cbEntry.maxAmount.toLocaleString('en-IN')} (Max ₹100)`
+                            : `₹${cbEntry.perKeyRate} × ${cbEntry.quantity} = ₹${cbEntry.maxAmount.toLocaleString('en-IN')}`
+                      : bp.maxCashback > 0
+                        ? `₹${bp.maxCashback.toLocaleString('en-IN')}`
+                        : '';
                     const walletDiscShown =
                       useWalletBalance && bp.walletDeduction > 0
                         ? bp.walletDeduction
                         : useCashbackBalance && bp.cashbackDeduction > 0
                           ? bp.cashbackDeduction
                           : 0;
+                    const showCbInfoOnWalletRow = !bothActive && bp.maxCashback > 0 && (activeReseller || (useCashbackBalance && bp.cashbackDeduction > 0));
+                    const showUnappliedReason = !bothActive && bp.maxCashback > 0 && !(useCashbackBalance && bp.cashbackDeduction > 0);
+                    const unappliedReasonText = !user
+                      ? 'Sign in to redeem'
+                      : !useCashbackBalance
+                        ? 'Unchecked'
+                        : `CB Bal: ₹${fmt(availableCashback)}`;
+
                     return (
-                      <div className="py-3 flex items-center justify-between gap-3">
-                        <span className="text-[13px] font-semibold text-[#15803d]">
-                          Wallet Discount
-                        </span>
-                        <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
-                          - Rs. {fmtPlain(walletDiscShown)}
-                        </span>
-                      </div>
+                      <>
+                        {bothActive && (
+                          <div className="py-3 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <span className="block text-[13px] font-semibold text-[#15803d]">
+                                Cash Back Discount
+                              </span>
+                              {cbDetailText && (
+                                <span className="block text-[10.5px] font-semibold text-amber-800 leading-tight mt-0.5">
+                                  CB: {cbDetailText}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                              - Rs. {fmtPlain(bp.cashbackDeduction)}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Wallet Discount Row (Always shown directly above Payable Amount) */}
+                        <div className="py-3 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="block text-[13px] font-semibold text-[#15803d]">
+                              Wallet Discount
+                            </span>
+                            {showCbInfoOnWalletRow && (
+                              <span className="block text-[10.5px] font-semibold text-amber-800 leading-tight mt-0.5">
+                                CB: {cbDetailText}
+                                {showUnappliedReason ? ` • ${unappliedReasonText}` : ''}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                            - Rs. {fmtPlain(walletDiscShown)}
+                          </span>
+                        </div>
+                      </>
                     );
                   })()}
 
@@ -7192,6 +7256,24 @@ export default function CustomerWebsite({
                       Rs. {fmtPlain(bp.netPayable)}
                     </span>
                   </div>
+
+                  {/* Dealer Cash Back Earned Row (Clearly visible inside Order Summary for Dealers) */}
+                  {activeReseller && bp.dealerCashbackToEarn > 0 && (
+                    <div className="py-2.5 flex items-center justify-between gap-3 bg-amber-50/70 -mx-4 -mb-1 px-4 rounded-b-2xl">
+                      <div className="min-w-0">
+                        <span className="flex items-center gap-1.5 text-[12px] font-bold text-amber-950">
+                          <Coins className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span>Dealer CB Earned ({dealerSettings.dealerDiscountPct}%)</span>
+                        </span>
+                        <span className="block text-[10px] font-semibold text-amber-800 pl-5 leading-tight">
+                          Added to Cash Back Wallet
+                        </span>
+                      </div>
+                      <span className="text-[13.5px] font-extrabold text-[#15803d] tabular-nums whitespace-nowrap">
+                        + Rs. {fmtPlain(bp.dealerCashbackToEarn)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Primary Bright Blue Action Button */}
