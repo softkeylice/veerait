@@ -1119,7 +1119,12 @@ export default function App() {
 
         if (dbProducts && dbProducts.length > 0) {
           mappedProducts = dbProducts
-            .filter(p => p.category === 'software' && typeof p.id === 'string' && p.id.startsWith('vc-'))
+            .filter(p =>
+              p.category === 'software' &&
+              typeof p.id === 'string' &&
+              p.id.startsWith('vc-') &&
+              !p.id.startsWith('vc-sample-software-')
+            )
             .map(p => {
               const parsedSpecs = (() => {
                 try {
@@ -1307,7 +1312,7 @@ export default function App() {
 
       // 4. Fetch Categories (Software-only canonical 8 categories)
       try {
-        const deprecatedSlugs = new Set(['operating-systems', 'office-productivity', 'security-antivirus', 'super-saver-combos']);
+        const deprecatedSlugs = new Set(['operating-systems', 'office-productivity', 'security-antivirus', 'super-saver-combos', 'sample']);
         const { data: dbCategories, error: catErr } = await supabase.from('categories').select('*');
         if (catErr) throw catErr;
         const mappedDb: Category[] = (dbCategories || [])
@@ -1517,10 +1522,22 @@ export default function App() {
         const data = await res.json();
         if (cancelled) return;
         if (Array.isArray(data.products) && data.products.length > 0) {
-          setProductsState(data.products);
+          setProductsState(
+            data.products.filter((p: any) => {
+              const id = String(p?.id || '');
+              const bc = String(p?.brandCategory || '').toLowerCase().trim();
+              return !id.startsWith('vc-sample-software-') && bc !== 'sample';
+            })
+          );
         }
         if (Array.isArray(data.categories) && data.categories.length > 0) {
-          setCategoriesState(data.categories);
+          setCategoriesState(
+            data.categories.filter((c: any) => {
+              const slug = String(c?.slug || '').toLowerCase().trim();
+              const name = String(c?.name || '').toLowerCase().trim();
+              return slug !== 'sample' && name !== 'sample';
+            })
+          );
         }
         if (Array.isArray(data.banners) && data.banners.length > 0) {
           setBannersState(data.banners);

@@ -25,6 +25,11 @@ import {
 import { isDummyOrTestOrder } from "./src/utils/salesFilter";
 import { formatKeyForWhatsApp } from "./src/utils/comboKeys";
 import {
+  generateOrderInvoicePdfBuffer,
+  getInvoicePdfFilename,
+  resolveSmtpTransportOptions
+} from "./server/invoicePdf";
+import {
   isMysqlConfigured,
   testMysqlConnection,
   ensureMysqlTables,
@@ -947,17 +952,22 @@ async function dispatchOrderNotifications(order: any) {
 
   if (smtpHost && smtpUser && smtpPassword) {
     try {
-      const envPort = process.env.SMTP_PORT || process.env.SMPT_PORT;
-      const smtpPort = envPort ? parseInt(envPort, 10) : 587;
-      const smtpSecure = process.env.SMTP_SECURE === "true" || process.env.SMPT_SECURE === "true" || smtpPort === 465;
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpSecure,
-        auth: { user: smtpUser, pass: smtpPassword }
-      });
+      const smtpCfg = resolveSmtpTransportOptions(smtpHost, smtpUser, smtpPassword);
+      const transporter = nodemailer.createTransport(smtpCfg.options);
       const invoiceLogoBwPath = path.resolve(process.cwd(), "public/assets/veera_logo_bw.png");
       const hasInvoiceLogoBw = fs.existsSync(invoiceLogoBwPath);
+      const invoiceNoLabel = resolveInvoiceNumberModuleSafe(order);
+      let pdfAttachment: { filename: string; content: Buffer; contentType: string } | null = null;
+      try {
+        const pdfBuffer = await generateOrderInvoicePdfBuffer(order, invoiceNoLabel);
+        pdfAttachment = {
+          filename: getInvoicePdfFilename(invoiceNoLabel, orderId),
+          content: pdfBuffer,
+          contentType: "application/pdf"
+        };
+      } catch (pdfErr) {
+        console.error("[BACKEND-SMTP] PDF generation failed, sending HTML invoice without PDF:", pdfErr);
+      }
       const htmlInvoice = `
         <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; padding: 30px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff; color: #334155;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px; margin-bottom: 20px;">
@@ -1055,29 +1065,36 @@ async function dispatchOrderNotifications(order: any) {
           ` : ""}
 
           <div style="border-top: 1px solid #f1f5f9; margin-top: 30px; padding-top: 15px; text-align: center; font-size: 10px; color: #94a3b8; line-height: 1.5;">
-            <p style="margin: 0;">This is a system-generated secure tax invoice from Shri Saptashrungi Enterprises.</p>
-            <p style="margin: 3px 0 0 0;">Need help? Contact support@shrisaptashrungi.com | Bansipura, Mama Chowk, Jalna, Maharashtra - 431203</p>
+            <p style="margin: 0;">This is a system-generated secure GST tax invoice from Veera Computers.</p>
+            <p style="margin: 3px 0 0 0;">Need help? Contact support@veerait.com | P. No. 1-11-42, Krishna Mandir, Bansipura, Mama Chowk, Jalna, Maharashtra - 431203</p>
           </div>
         </div>
       `;
+      const emailAttachments: Array<any> = [];
+      if (hasInvoiceLogoBw) {
+        emailAttachments.push({ filename: "veera_logo_bw.png", path: invoiceLogoBwPath, cid: "veera-invoice-logo-bw" });
+      }
+      if (pdfAttachment) {
+        emailAttachments.push(pdfAttachment);
+      }
       await transporter.sendMail({
         from: `"Veera Computers" <${smtpUser}>`,
         to: customerEmail,
-        subject: `🛒 Veera Computers Payment Confirmed - Order: ${orderId}`,
+        subject: `Veera Computers Tax Invoice #${invoiceNoLabel} - Order: ${orderId}`,
+        text: `Thank you for your order! Invoice No: ${invoiceNoLabel}. Order ID: ${orderId}. Total Paid: Rs. ${totalPaid.toFixed(2)}. Your GST Invoice PDF is attached.${keysList ? `\n\nYour License Keys:\n${keysList}` : ""}`,
         html: htmlInvoice,
-        attachments: hasInvoiceLogoBw
-          ? [{ filename: "veera_logo_bw.png", path: invoiceLogoBwPath, cid: "veera-invoice-logo-bw" }]
-          : []
+        attachments: emailAttachments
       });
+      console.log(`[BACKEND-SMTP] Sent invoice email via ${smtpHost}:${smtpCfg.port} (secure=${smtpCfg.secure}, pdf=${pdfAttachment ? `${pdfAttachment.content.length}B` : "none"}) to ${customerEmail}.`);
       results.email = "sent";
     } catch (err) {
-      console.error("[BACKEND-SMTP] Failed email dispatch:", err);
+      console.error(`[BACKEND-SMTP] Failed email dispatch via ${smtpHost}:`, err);
     }
   } else {
     console.log(`\n================================================================`);
     console.log(`[BACKEND SMTP SIMULATED SUCCESS] DISPATCH LOG`);
     console.log(`To: ${customerEmail}`);
-    console.log(`Subject: 🛒 Shri Saptashrungi Enterprises Payment Confirmed - Order: ${orderId}`);
+    console.log(`Subject: Veera Computers Payment Confirmed - Order: ${orderId}`);
     console.log(`License Key(s): ${keysList}`);
     console.log(`--- GST Breakdown ---`);
     console.log(`Taxable Base: ₹${basePrice.toFixed(2)}`);
@@ -7806,11 +7823,22 @@ app.use(async (req, res, next) => {
   async function autoSeedCatalogOnStartup() {
     try {
       const db = readStoreDb();
-      const catIds = new Set(db.categories.map((c: any) => String(c.id)));
-      const prodIds = new Set(db.products.map((p: any) => String(p.id)));
+      const isSampleCat = (c: any) =>
+        String(c?.slug || "").toLowerCase().trim() === "sample" ||
+        String(c?.name || "").toLowerCase().trim() === "sample";
+      const isSampleProd = (p: any) =>
+        String(p?.id || "").startsWith("vc-sample-software-") ||
+        String(p?.brandCategory || "").toLowerCase().trim() === "sample";
+      const cleanedExistingCats = db.categories.filter((c: any) => !isSampleCat(c));
+      const cleanedExistingProds = db.products.filter((p: any) => !isSampleProd(p));
+      const removedSamples =
+        cleanedExistingCats.length !== db.categories.length ||
+        cleanedExistingProds.length !== db.products.length;
+      const catIds = new Set(cleanedExistingCats.map((c: any) => String(c.id)));
+      const prodIds = new Set(cleanedExistingProds.map((p: any) => String(p.id)));
       const missingCats = CATALOG_CATEGORIES.filter((c) => !catIds.has(String(c.id)));
       const missingProds = CATALOG_PRODUCTS.filter((p) => !prodIds.has(String(p.id)));
-      const combinedProds = [...db.products, ...missingProds];
+      const combinedProds = [...cleanedExistingProds, ...missingProds];
       const fallbackCb = Number(readDealerSettingsLocal().cashbackRedeemPerKey ?? 50);
       const backfilled = applyPcdealsCashbackAndDiscounts(
         combinedProds,
@@ -7818,14 +7846,14 @@ app.use(async (req, res, next) => {
         fallbackCb,
         { forceCashback: false, fillMissingDiscounts: true }
       );
-      if (missingCats.length > 0 || missingProds.length > 0 || backfilled.updatedCount > 0) {
+      if (removedSamples || missingCats.length > 0 || missingProds.length > 0 || backfilled.updatedCount > 0) {
         writeStoreDb({
           ...db,
-          categories: [...db.categories, ...missingCats],
+          categories: [...cleanedExistingCats, ...missingCats],
           products: backfilled.products
         });
         console.log(
-          `[AUTO-SEED] Saved ${missingCats.length} categories, ${missingProds.length} products, and backfilled pcdealsindia cashback/discount metadata on ${backfilled.updatedCount} software products in store_db.json.`
+          `[AUTO-SEED] Saved ${missingCats.length} categories, ${missingProds.length} products, removed deprecated sample entries: ${removedSamples}, and backfilled pcdealsindia cashback/discount metadata on ${backfilled.updatedCount} software products in store_db.json.`
         );
       }
     } catch (err) {
@@ -8362,11 +8390,21 @@ app.use(async (req, res, next) => {
   // Public bootstrap: ONLY non-sensitive storefront catalog data
   app.get("/api/store/bootstrap", async (req, res) => {
     const { db, storageMode } = await loadUnifiedStoreDb();
+    const visibleProducts = (db.products || []).filter((p: any) => {
+      const id = String(p?.id || "");
+      const bc = String(p?.brandCategory || "").toLowerCase().trim();
+      return !id.startsWith("vc-sample-software-") && bc !== "sample";
+    });
+    const visibleCategories = (db.categories || []).filter((c: any) => {
+      const slug = String(c?.slug || "").toLowerCase().trim();
+      const name = String(c?.name || "").toLowerCase().trim();
+      return slug !== "sample" && name !== "sample";
+    });
     return res.json({
       storageMode,
       updatedAt: db.updatedAt,
-      products: db.products,
-      categories: db.categories,
+      products: visibleProducts,
+      categories: visibleCategories,
       banners: db.banners
     });
   });
@@ -10076,19 +10114,9 @@ app.use(async (req, res, next) => {
 
       if (smtpHost && smtpUser && smtpPassword) {
         try {
-          console.log(`[SMTP-NOTIFY] Spawning nodemailer SMTP transport on host: ${smtpHost} for buyer ${customerEmail}...`);
-          const envPort = process.env.SMTP_PORT || process.env.SMPT_PORT;
-          const smtpPort = envPort ? parseInt(envPort, 10) : 587;
-          const smtpSecure = process.env.SMTP_SECURE === "true" || process.env.SMPT_SECURE === "true" || smtpPort === 465;
-          const transporter = nodemailer.createTransport({
-            host: smtpHost,
-            port: smtpPort,
-            secure: smtpSecure,
-            auth: {
-              user: smtpUser,
-              pass: smtpPassword
-            }
-          });
+          const smtpCfg = resolveSmtpTransportOptions(smtpHost, smtpUser, smtpPassword);
+          console.log(`[SMTP-NOTIFY] Spawning nodemailer SMTP transport on ${smtpHost}:${smtpCfg.port} (secure=${smtpCfg.secure}) for buyer ${customerEmail}...`);
+          const transporter = nodemailer.createTransport(smtpCfg.options);
 
           // Real-time state-wise GST calculations (18% GST Inclusive)
           const gstRate = 0.18;
@@ -10182,24 +10210,39 @@ app.use(async (req, res, next) => {
               ` : ""}
 
               <div style="margin-top: 35px; border-top: 2px solid #f1f5f9; padding-top: 20px; text-align: center; font-size: 11px; color: #94a3b8; line-height: 1.5;">
-                <p style="margin: 0;">This email serves as an official proof-of-purchase invoice under the Centre Goods and Services Tax Act, 2017.</p>
-                <p style="margin: 2px 0;">Shri Saptashrungi Enterprises. All Rights Reserved.</p>
+                <p style="margin: 0;">This email serves as an official proof-of-purchase GST tax invoice under the CGST Act, 2017.</p>
+                <p style="margin: 2px 0;">Veera Computers | support@veerait.com | All Rights Reserved.</p>
               </div>
             </div>
           `;
+
+          const resendAttachments: Array<any> = [];
+          if (hasInvoiceLogoBw2) {
+            resendAttachments.push({ filename: "veera_logo_bw.png", path: invoiceLogoBwPath2, cid: "veera-invoice-logo-bw" });
+          }
+          let pdfSizeNote = "none";
+          try {
+            const pdfBuffer = await generateOrderInvoicePdfBuffer(order, invoiceNumberLabel);
+            resendAttachments.push({
+              filename: getInvoicePdfFilename(invoiceNumberLabel, orderId),
+              content: pdfBuffer,
+              contentType: "application/pdf"
+            });
+            pdfSizeNote = `${pdfBuffer.length}B`;
+          } catch (pdfErr) {
+            console.error(`[SMTP-NOTIFY] PDF generation failed for ${orderId}, sending HTML invoice only:`, pdfErr);
+          }
 
           await transporter.sendMail({
             from: `"Veera Computers" <${smtpUser}>`,
             to: customerEmail,
             subject: `Veera Computers Tax Invoice #${invoiceNumberLabel} (Order ${orderId})`,
-            text: `Thank you for your order! Invoice No: ${invoiceNumberLabel}. Order ID: ${orderId}. Total Amount: ${amount}. Your license keys have been dispatched successfully.`,
+            text: `Thank you for your order! Invoice No: ${invoiceNumberLabel}. Order ID: ${orderId}. Total Amount: ${amount}. Your GST Invoice PDF is attached and your license keys have been dispatched successfully.`,
             html: htmlInvoice,
-            attachments: hasInvoiceLogoBw2
-              ? [{ filename: "veera_logo_bw.png", path: invoiceLogoBwPath2, cid: "veera-invoice-logo-bw" }]
-              : []
+            attachments: resendAttachments
           });
 
-          console.log(`[SMTP-NOTIFY] Real SMTP Invoice email successfully delivered to ${customerEmail}.`);
+          console.log(`[SMTP-NOTIFY] Real SMTP Invoice email (pdf=${pdfSizeNote}) delivered via ${smtpHost}:${smtpCfg.port} to ${customerEmail}.`);
           results.email = "dispatched_successfully";
         } catch (err: any) {
           console.error(`[SMTP-NOTIFY] SMTP mailserver dispatch failed:`, err);
