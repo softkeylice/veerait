@@ -642,44 +642,47 @@ export default function CustomerWebsite({
       itemsDiscount += itemsReferralDiscount;
     }
 
-    // Extra Prepaid / Cash Order Discount (Admin-configurable, matching pcdealsindia.com model)
-    // Strictly check if Prepaid Balance (Add Money) has at least the discount amount before applying!
+    // Prepaid Wallet Rule:
+    // ONLY apply when available Prepaid Balance >= 2% (prepaidDiscountRate%) of Subtotal.
+    // Deduct exact 2% of Subtotal (never partial balance like ₹1.24 when 2% is ₹21.98).
     const prepaidDiscountCheck = computePrepaidDiscountEligibility({
-      baseAmount: Math.max(0, itemsSubtotal - itemsDiscount),
+      baseAmount: itemsSubtotal,
       prepaidDiscountPct: prepaidDiscountRate,
       availablePrepaidBalance: availableWallet,
       usePrepaidBalance: useWalletBalance
     });
-    const itemsPrepaidDiscount = prepaidDiscountCheck.appliedAmount;
-    if (itemsPrepaidDiscount > 0) {
-      itemsDiscount += itemsPrepaidDiscount;
-    }
+    const itemsPrepaidDiscount = 0; // Applied strictly as Prepaid Wallet deduction below (no double-counting)
 
     if (itemsSubtotal - itemsDiscount < 0) itemsDiscount = itemsSubtotal;
     const itemsTotal = Math.max(0, Math.round((itemsSubtotal - itemsDiscount) * 100) / 100);
 
-    // Product Wallet Discount strictly from Admin CB & Discount Sheet (CB Amt + CB Mode).
-    // Subtracted directly from Subtotal AND credited into Cash Back Wallet after Razorpay payment succeeds!
+    // Wallet Discount Rule (Cash Back Wallet):
+    // Computed from Admin CB & Discount Sheet (CB Amt + CB Mode: Cap ₹100 / Flat / Per Key).
+    // ONLY apply when available Cash Back Wallet balance >= the exact deductible discount amount!
+    // Deducted directly from the buyer's Cash Back Wallet on paid order (NOT credited back).
     const strictCb = computeCartStrictCashbackRedemption({
       items,
-      availableCashback: Number.MAX_SAFE_INTEGER,
+      availableCashback: useCashbackBalance ? availableCashback : 0,
       orderTotal: itemsTotal,
       defaultPerKeyRate: cashbackRedeemPerKey
     });
     const itemsSoftwareKeys = strictCb.totalKeys;
     const itemsMaxCashback = strictCb.maxByItems;
     const itemsUsableCashbackKeys = strictCb.usableKeys;
-    const itemsUsableCashbackAmount = strictCb.maxByItems;
-    const itemsCashbackDeduction = 0; // Do NOT debit existing CB balance — Wallet Discount is credited after paid order!
-    const itemsWalletDiscountFromSheet = Math.max(0, Math.round(strictCb.maxByItems * 100) / 100);
-    const itemsTotalCashbackToCredit = Math.round((itemsDealerCashbackToEarn + itemsWalletDiscountFromSheet) * 100) / 100;
+    const itemsUsableCashbackAmount = strictCb.amount;
+    const itemsCashbackDeduction = (useCashbackBalance && strictCb.amount > 0 && availableCashback + 1e-6 >= strictCb.amount)
+      ? Math.round(strictCb.amount * 100) / 100
+      : 0;
+    const itemsWalletDiscountFromSheet = itemsCashbackDeduction;
+    const itemsTotalCashbackToCredit = Math.round(itemsDealerCashbackToEarn * 100) / 100;
     const itemsCashbackUniformRate = strictCb.uniformRate;
     const itemsCashbackUniformMode = strictCb.uniformMode;
     const itemsCashbackBreakdown = strictCb.itemsBreakdown;
 
-    const itemsRemainingAfterCashback = Math.max(0, Math.round((itemsTotal - itemsWalletDiscountFromSheet) * 100) / 100);
-    const itemsWalletDeduction = (useWalletBalance && availableWallet > 0)
-      ? Math.round(Math.min(availableWallet, itemsRemainingAfterCashback) * 100) / 100
+    const itemsRemainingAfterCashback = Math.max(0, Math.round((itemsTotal - itemsCashbackDeduction) * 100) / 100);
+    // Deduct EXACT 2% of Subtotal from Prepaid Wallet ONLY if balance >= 2% of Subtotal
+    const itemsWalletDeduction = (useWalletBalance && prepaidDiscountCheck.eligible && prepaidDiscountCheck.appliedAmount > 0)
+      ? Math.min(prepaidDiscountCheck.appliedAmount, itemsRemainingAfterCashback)
       : 0;
 
     const itemsNetPayable = Math.max(0, Math.round((itemsRemainingAfterCashback - itemsWalletDeduction) * 100) / 100);
@@ -1504,16 +1507,12 @@ export default function CustomerWebsite({
           shippingCity,
           shippingPin,
           couponCode: appliedCoupon?.code || undefined,
-          discount: activeDiscount + activeWalletDeduction + activePricing.walletDiscountFromSheet,
+          discount: activeDiscount + activeWalletDeduction + activeCashbackDeduction,
           walletAmountUsed: activeWalletDeduction > 0 ? activeWalletDeduction : undefined,
-          cashbackAmountUsed: undefined,
+          cashbackAmountUsed: activeCashbackDeduction > 0 ? activeCashbackDeduction : undefined,
           cashbackEarned: activeDealerCashbackToEarn > 0 ? activeDealerCashbackToEarn : undefined,
-          prepaidDiscountClaimed: activePricing.prepaidDiscountAmount > 0 ? activePricing.prepaidDiscountAmount : undefined,
-          prepaidDiscountBase: Math.max(
-            0,
-            activePricing.subtotal -
-              (activePricing.instantBulkDiscount + activePricing.couponDiscountAmount + activePricing.referralDiscountAmount)
-          ),
+          prepaidDiscountClaimed: activeWalletDeduction > 0 ? activeWalletDeduction : undefined,
+          prepaidDiscountBase: activePricing.subtotal,
           subtotal: activeSubtotal,
           total: activeNetPayable,
           b2bReferralCode: isReferralApplied && appliedReferral
@@ -6868,14 +6867,23 @@ export default function CustomerWebsite({
                       </div>
                     )}
 
-                    {maxCashbackForCart > 0 && (
+                    {cashbackDeduction > 0 ? (
                       <div className="flex justify-between text-[#15803d] font-bold text-xs">
                         <span className="flex items-center gap-1">
                           <Coins className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>Wallet Discount</span>
+                          <span>Wallet Discount (Cash Back)</span>
                         </span>
-                        <span>-₹{maxCashbackForCart.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        <span>-₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
+                    ) : (
+                      maxCashbackForCart > 0 && (
+                        <div className="flex justify-between items-center gap-2 text-[10.5px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded-lg px-2 py-1 font-semibold">
+                          <span>Wallet Discount (max ₹{maxCashbackForCart.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span>
+                          <span className="shrink-0 font-bold">
+                            Avail CB: ₹{availableCashback.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      )
                     )}
 
                     {availableWallet > 0 && (
@@ -6889,7 +6897,7 @@ export default function CustomerWebsite({
                           />
                           <span className="flex items-center gap-1 text-emerald-950 font-bold">
                             <Wallet className="w-3.5 h-3.5 text-emerald-600" />
-                            Use Prepaid Balance
+                            Use Prepaid Balance ({prepaidDiscountRate}%)
                           </span>
                           <span className="text-emerald-700 font-mono ml-auto text-[10px] font-bold whitespace-nowrap">
                             Avail: ₹{availableWallet.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -6898,15 +6906,17 @@ export default function CustomerWebsite({
                       </div>
                     )}
 
-                    {prepaidDiscountAmount > 0 ? (
-                      <div className="flex justify-between text-blue-700 font-bold text-xs">
-                        <span>Prepaid Order Discount ({prepaidDiscountRate}%)</span>
-                        <span>-₹{prepaidDiscountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    {useWalletBalance && walletDeduction > 0 ? (
+                      <div className="flex justify-between text-emerald-600 font-extrabold text-xs">
+                        <span className="flex items-center gap-1">
+                          <Wallet className="w-3.5 h-3.5 text-emerald-600" /> Prepaid Wallet ({prepaidDiscountRate}%)
+                        </span>
+                        <span>-₹{walletDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                     ) : (
                       prepaidDiscountRate > 0 && prepaidDiscountCandidate > 0 && (
                         <div className="flex justify-between items-center gap-2 text-[10.5px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded-lg px-2 py-1 font-semibold">
-                          <span>Prepaid Discount ({prepaidDiscountRate}% = ₹{prepaidDiscountCandidate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span>
+                          <span>Prepaid Wallet ({prepaidDiscountRate}% = ₹{prepaidDiscountCandidate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span>
                           <span className="shrink-0 font-bold">
                             {prepaidDiscountReason === 'unchecked'
                               ? 'Enable Prepaid Balance'
@@ -6914,17 +6924,6 @@ export default function CustomerWebsite({
                           </span>
                         </div>
                       )
-                    )}
-
-
-
-                    {useWalletBalance && walletDeduction > 0 && (
-                      <div className="flex justify-between text-emerald-600 font-extrabold text-xs">
-                        <span className="flex items-center gap-1">
-                          <Wallet className="w-3.5 h-3.5 text-emerald-600" /> Prepaid Balance Used
-                        </span>
-                        <span>-₹{walletDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      </div>
                     )}
 
                     <div className="flex justify-between text-sm text-slate-900 font-bold border-t border-slate-200 pt-3">
@@ -7085,34 +7084,60 @@ export default function CustomerWebsite({
                     </div>
                   )}
 
-                  {/* Wallet Discount Row (Deducted from Subtotal & credited to Cash Back Wallet after Razorpay payment) */}
+                  {/* Wallet Discount Row (strictly deducted from Cash Back Wallet when balance is sufficient) */}
                   {(() => {
                     const cbEntry = bp.cashbackBreakdown[0];
                     const prepaidApplied = useWalletBalance && bp.walletDeduction > 0;
-                    const walletDiscountAmt = Math.max(0, Number(bp.walletDiscountFromSheet || 0));
-                    const cbTooltip = cbEntry
-                      ? `CB Sheet: ₹${cbEntry.perKeyRate} (${cbEntry.cappedAt100 ? 'Cap ₹100 applied' : cbEntry.mode === 'flat' ? 'Flat' : cbEntry.mode === 'cap_100' ? 'Cap ₹100' : 'Per Key'}) • Deducted from Subtotal & credited to Cash Back Wallet after payment`
-                      : `Wallet Discount credited to Cash Back Wallet after payment`;
+                    const walletDiscountAmt = Math.max(0, Number(bp.cashbackDeduction || 0));
+                    const maxEligibleCb = Math.max(0, Number(bp.maxCashback || 0));
+                    const cbTooltip = walletDiscountAmt > 0
+                      ? `Deducted from Cash Back Wallet (Avail: ₹${fmtPlain(availableCashback)})`
+                      : maxEligibleCb > 0
+                        ? `Requires Cash Back Wallet balance ≥ ₹${fmtPlain(cbEntry ? cbEntry.perKeyRate : maxEligibleCb)} (Avail: ₹${fmtPlain(availableCashback)})`
+                        : `Cash Back Wallet Balance: ₹${fmtPlain(availableCashback)}`;
                     return (
                       <>
                         <div className="py-3.5 flex items-center justify-between gap-3" title={cbTooltip}>
-                          <span className="text-[13px] font-semibold text-[#15803d]">
-                            Wallet Discount
-                          </span>
-                          <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
-                            - Rs. {fmtPlain(walletDiscountAmt)}
+                          <div>
+                            <span className="text-[13px] font-semibold text-[#15803d] block">
+                              Wallet Discount
+                            </span>
+                            {walletDiscountAmt === 0 && maxEligibleCb > 0 && (
+                              <span className="text-[10px] text-amber-700 font-medium block">
+                                Need ≥ Rs. {fmtPlain(cbEntry ? cbEntry.perKeyRate : maxEligibleCb)} CB bal (Avail: Rs. {fmtPlain(availableCashback)})
+                              </span>
+                            )}
+                          </div>
+                          <span className={`text-[14px] font-bold tabular-nums whitespace-nowrap ${walletDiscountAmt > 0 ? 'text-[#15803d]' : 'text-slate-400'}`}>
+                            {walletDiscountAmt > 0 ? `- Rs. ${fmtPlain(walletDiscountAmt)}` : 'Rs. 0.00'}
                           </span>
                         </div>
 
-                        {prepaidApplied && (
+                        {prepaidApplied ? (
                           <div className="py-3 flex items-center justify-between gap-3">
                             <span className="text-[13px] font-semibold text-[#15803d]">
-                              Prepaid Wallet
+                              Prepaid Wallet ({prepaidDiscountRate}%)
                             </span>
                             <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
                               - Rs. {fmtPlain(bp.walletDeduction)}
                             </span>
                           </div>
+                        ) : (
+                          prepaidDiscountRate > 0 && bp.prepaidDiscountCandidate > 0 && availableWallet > 0 && (
+                            <div className="py-2.5 flex items-center justify-between gap-3">
+                              <div>
+                                <span className="text-[12px] font-semibold text-slate-500 block">
+                                  Prepaid Wallet ({prepaidDiscountRate}%)
+                                </span>
+                                <span className="text-[10px] text-amber-700 font-medium block">
+                                  Need ≥ Rs. {fmtPlain(bp.prepaidDiscountCandidate)} bal (Avail: Rs. {fmtPlain(availableWallet)})
+                                </span>
+                              </div>
+                              <span className="text-[13px] font-bold text-slate-400 tabular-nums whitespace-nowrap">
+                                Rs. 0.00
+                              </span>
+                            </div>
+                          )
                         )}
                       </>
                     );

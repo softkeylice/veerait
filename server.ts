@@ -4139,42 +4139,52 @@ app.use(async (req, res, next) => {
       const orderSubtotalForCb = sheetSubtotalFromDb > 0
         ? sheetSubtotalFromDb
         : Math.max(0, Number(subtotal || total || amount || 0));
-      const sheetOrderCb = computeCartStrictCashbackRedemption({
-        items: authCartForOrder,
-        availableCashback: Number.MAX_SAFE_INTEGER,
-        orderTotal: orderSubtotalForCb,
-        defaultPerKeyRate: perKeyRateForOrder
-      });
-      const serverWalletDiscount = Math.max(0, Math.round(sheetOrderCb.maxByItems * 100) / 100);
-      const cappedCbAmt = 0; // Never debit existing CB balance — Wallet Discount is deducted from Subtotal & credited to CB Wallet after Razorpay payment succeeds!
-
       const matchedReseller = storeForWallet.db.resellers.find(
         (r: any) =>
           (emailKey && String(r.email || "").toLowerCase().trim() === emailKey) ||
           (uidKey && String(r.userId || "").trim() === uidKey)
       );
+      const cbOwnerIds = [matchedReseller?.userId, uidKey, emailKey].filter(Boolean) as string[];
+      const authoritativeCashbackBalance = computeCashbackBalance(
+        storeForWallet.db.walletTransactions,
+        cbOwnerIds
+      );
+      const sheetOrderCb = computeCartStrictCashbackRedemption({
+        items: authCartForOrder,
+        availableCashback: authoritativeCashbackBalance,
+        orderTotal: orderSubtotalForCb,
+        defaultPerKeyRate: perKeyRateForOrder
+      });
+      const requestedCbAmt = Math.max(0, Math.round(Number(cashbackAmountUsed || 0) * 100) / 100);
+      if (requestedCbAmt > 0 && authoritativeCashbackBalance + 1e-6 < requestedCbAmt) {
+        return res.status(400).json({
+          error: `Wallet Discount apply karne ke liye aapke Cash Back Wallet me kam se kam ₹${requestedCbAmt.toFixed(2)} hona zaroori hai (Available: ₹${authoritativeCashbackBalance.toFixed(2)}).`
+        });
+      }
+      const cappedCbAmt = requestedCbAmt > 0
+        ? Math.min(requestedCbAmt, sheetOrderCb.amount, authoritativeCashbackBalance)
+        : 0;
+
       const authoritativePrepaidBalance = Math.max(0, Math.round(Number(matchedReseller?.walletBalance || 0) * 100) / 100);
-      const requestedWalletAmt = Math.max(0, Math.round(Number(walletAmountUsed || 0) * 100) / 100);
-      const cappedWalletAmt = Math.min(requestedWalletAmt, authoritativePrepaidBalance);
       const prepaidRatePct = dealerSettingsForOrder.prepaidDiscountEnabled
         ? Number(dealerSettingsForOrder.prepaidDiscountPct || 0)
         : 0;
-      const prepaidClaimedAmt = Number(req.body?.prepaidDiscountClaimed || 0);
-      if (prepaidClaimedAmt > 0) {
-        const rawBase = Number(req.body?.prepaidDiscountBase);
-        const maxSubtotal = Math.max(0, Number(subtotal || total || amount || 0));
-        const checkBase = Number.isFinite(rawBase) && rawBase > 0 ? Math.min(rawBase, maxSubtotal || rawBase) : maxSubtotal;
+      const requestedWalletAmt = Math.max(0, Math.round(Number(walletAmountUsed || 0) * 100) / 100);
+      let cappedWalletAmt = 0;
+      if (requestedWalletAmt > 0) {
         const prepaidCheck = computePrepaidDiscountEligibility({
-          baseAmount: checkBase,
+          baseAmount: orderSubtotalForCb,
           prepaidDiscountPct: prepaidRatePct,
           availablePrepaidBalance: authoritativePrepaidBalance,
-          usePrepaidBalance: requestedWalletAmt > 0 || authoritativePrepaidBalance > 0
+          usePrepaidBalance: true
         });
         if (!prepaidCheck.eligible) {
           return res.status(400).json({
-            error: `Prepaid Order Discount (${prepaidRatePct}%) apply karne ke liye aapke Prepaid Balance me kam se kam ₹${prepaidCheck.requiredBalance.toFixed(2)} hona zaroori hai (Available: ₹${authoritativePrepaidBalance.toFixed(2)}).`
+            error: `Prepaid Wallet (${prepaidRatePct}% of Subtotal) tabhi use hoga jab aapke Prepaid Balance me kam se kam ₹${prepaidCheck.requiredBalance.toFixed(2)} ho (Available: ₹${authoritativePrepaidBalance.toFixed(2)}).`
           });
         }
+        // Strictly cap to exact 2% of Subtotal (never partial/excess)
+        cappedWalletAmt = prepaidCheck.appliedAmount;
       }
 
       const payments = await syncPaymentsFromSupabase();
@@ -4198,7 +4208,7 @@ app.use(async (req, res, next) => {
         b2bReferralCode: b2bReferralCode || undefined,
         walletAmountUsed: cappedWalletAmt > 0 ? cappedWalletAmt : undefined,
         cashbackAmountUsed: cappedCbAmt > 0 ? cappedCbAmt : undefined,
-        cashbackEarned: serverWalletDiscount > 0 ? serverWalletDiscount : undefined,
+        cashbackEarned: undefined,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
@@ -4304,6 +4314,23 @@ app.use(async (req, res, next) => {
         let simCbTx: any = undefined;
         try {
           if (compiled?.paymentStatus === "paid") {
+            const cbUsed = Number((compiled as any).cashbackAmountUsed || payment.cashbackAmountUsed || 0);
+            if (cbUsed > 0) {
+              const cbDebitRes = await applyServerCashbackDeduction(
+                payment.customerEmail,
+                "",
+                cbUsed,
+                compiled.id,
+                compiled.items || payment.cart || []
+              );
+              if (cbDebitRes?.transaction) {
+                simCbTx = cbDebitRes.transaction;
+              }
+            }
+            const wlUsed = Number((compiled as any).walletAmountUsed || payment.walletAmountUsed || 0);
+            if (wlUsed > 0) {
+              await applyServerWalletDeduction(payment.customerEmail, "", wlUsed, compiled.id);
+            }
             const cbEarnedRes = await applyServerDealerCashbackCredit(
               payment.customerEmail,
               "",
@@ -4359,13 +4386,16 @@ app.use(async (req, res, next) => {
           if (compiled?.paymentStatus === "paid") {
             const cbUsed = Number((compiled as any).cashbackAmountUsed || payment.cashbackAmountUsed || 0);
             if (cbUsed > 0) {
-              await applyServerCashbackDeduction(
+              const cbDebitRes = await applyServerCashbackDeduction(
                 payment.customerEmail,
                 "",
                 cbUsed,
                 compiled.id,
                 compiled.items || payment.cart || []
               );
+              if (cbDebitRes?.transaction) {
+                liveCbTx = cbDebitRes.transaction;
+              }
             }
             const wlUsed = Number((compiled as any).walletAmountUsed || payment.walletAmountUsed || 0);
             if (wlUsed > 0) {
@@ -9214,37 +9244,16 @@ app.use(async (req, res, next) => {
     }
 
     const dealerSettings = await loadDealerSettingsUnified();
-    const defaultPerKeyRate = Math.max(0, Number(dealerSettings.cashbackRedeemPerKey ?? 50));
     const orderSubtotal = Number(orderObj?.subtotal || orderObj?.total || 0);
 
-    // 1. Authoritatively compute Product Wallet Discount from DB Admin CB Sheet (CB Amt + CB Mode)
-    const productsById = new Map<string, any>();
-    for (const p of (Array.isArray(db.products) ? db.products : [])) {
-      if (p?.id) productsById.set(String(p.id), p);
-    }
-    const rawItems = Array.isArray(orderObj?.items) && orderObj.items.length > 0
-      ? orderObj.items
-      : (Array.isArray(fallbackItems) ? fallbackItems : []);
-    const authItems = rawItems.map((it: any) => {
-      const pid = String(it?.product?.id || "");
-      const dbProd = pid ? productsById.get(pid) : undefined;
-      return { ...it, product: dbProd || it?.product || {} };
-    });
-    const sheetCb = computeCartStrictCashbackRedemption({
-      items: authItems,
-      availableCashback: Number.MAX_SAFE_INTEGER,
-      orderTotal: Math.max(0, orderSubtotal),
-      defaultPerKeyRate
-    });
-    const walletDiscountCredit = Math.max(0, Math.round(sheetCb.maxByItems * 100) / 100);
-
-    // 2. Optional legacy Dealer % (currently 0% — only applied if Admin re-enables it)
+    // Wallet Discount is now STRICTLY deducted from the buyer's Cash Back Wallet (tx-cb-use-${orderId}),
+    // NOT credited back automatically! Only credit legacy Dealer % if Admin explicitly enables it (> 0%).
     const dealerPct = reseller?.status === "active" ? Math.max(0, Number(dealerSettings.dealerDiscountPct || 0)) : 0;
     const dealerPctCredit = dealerPct > 0 && orderSubtotal > 0
       ? Math.round(orderSubtotal * (dealerPct / 100) * 100) / 100
       : 0;
 
-    const totalCashbackAmt = Math.round((walletDiscountCredit + dealerPctCredit) * 100) / 100;
+    const totalCashbackAmt = Math.round(dealerPctCredit * 100) / 100;
     if (totalCashbackAmt <= 0) return { ok: true, credited: false, creditedAmount: 0 };
 
     const creditTx = {
@@ -9255,7 +9264,7 @@ app.use(async (req, res, next) => {
       cashbackBonus: totalCashbackAmt,
       status: "completed",
       orderId,
-      description: `Wallet Discount Cash Back credited on Order #${orderId}`,
+      description: `Dealer Cash Back (${dealerPct}%) credited on Order #${orderId}`,
       createdAt: new Date().toISOString()
     };
 

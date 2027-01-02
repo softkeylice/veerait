@@ -2192,175 +2192,188 @@ export default function CustomerDashboard({
         const invoiceItems = Array.isArray(showInvoiceModal.items) ? showInvoiceModal.items : [];
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-200 overflow-y-auto">
-            <div className="bg-white rounded-3xl w-full max-w-2xl border border-slate-350 shadow-2xl relative overflow-hidden my-8">
+          <div
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-3 sm:p-5 animate-in fade-in duration-200 overflow-hidden print:static print:bg-transparent print:p-0"
+            onClick={() => setShowInvoiceModal(null)}
+          >
+            <div
+              className="bg-white rounded-2xl w-full max-w-xl max-h-[88vh] flex flex-col border border-slate-200 shadow-2xl relative overflow-hidden print:max-w-none print:max-h-none print:rounded-none print:border-0 print:shadow-none print:overflow-visible"
+              onClick={(e) => e.stopPropagation()}
+            >
               
-              {/* Header control buttons */}
-              <div className="bg-slate-50 border-b border-slate-150 px-6 py-4 flex justify-between items-center no-print">
-                <span className="text-xs font-mono font-bold text-slate-500">Official Invoice Receipt</span>
-                <div className="flex gap-2">
+              {/* Sticky Header control buttons (always visible on screen) */}
+              <div className="shrink-0 bg-slate-50 border-b border-slate-200 px-4 sm:px-5 py-2.5 flex justify-between items-center gap-3 no-print">
+                <span className="text-xs font-mono font-bold text-slate-600 truncate">Official Invoice Receipt</span>
+                <div className="flex items-center gap-2 shrink-0">
                   <button
+                    type="button"
                     onClick={() => window.print()}
-                    className="px-3 py-1.5 bg-blue-50 text-blue-600 border border-blue-150 hover:bg-blue-100 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    Print Page
+                    Print
                   </button>
                   <button
+                    type="button"
                     onClick={() => setShowInvoiceModal(null)}
-                    className="p-1.5 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                    aria-label="Close invoice"
+                    id="invoice-modal-close-btn"
+                    className="px-2.5 py-1.5 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-3.5 h-3.5" />
+                    <span>Close</span>
                   </button>
                 </div>
               </div>
 
-              {/* Actual Invoice Paper container */}
-              <div className="p-8 md:p-12 space-y-8" id="invoice-paper">
-                
-                {/* Header company logo and meta */}
-                <div className="flex justify-between items-start gap-4">
+              {/* Scrollable Invoice Paper container */}
+              <div className="overflow-y-auto flex-1 print:overflow-visible">
+                <div className="p-4 sm:p-6 space-y-4 print:p-8 print:space-y-6" id="invoice-paper">
+                  
+                  {/* Header company logo and meta */}
+                  <div className="flex justify-between items-start gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <img
+                        src={veeraLogoBw}
+                        alt="Veera Computers"
+                        referrerPolicy="no-referrer"
+                        className="w-24 sm:w-28 h-auto object-contain block mb-1 grayscale contrast-125 print:w-32"
+                      />
+                      <p className="text-[11px] text-slate-700 font-bold">Digital Activation Keys &amp; Softwares</p>
+                      <p className="text-[10px] text-slate-600 leading-snug font-mono font-medium">GSTIN: 27BQIPS8843L1ZX<br />P. No. 1-11-42, Krishna Mandir, Bansipura, Mama Chowk, Jalna, Maharashtra - 431203</p>
+                    </div>
+
+                    <div className="text-right space-y-1 shrink-0">
+                      <span className="inline-block px-2.5 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-full font-black text-[10px] uppercase tracking-wider">
+                        PAID
+                      </span>
+                      <p className="text-xs sm:text-sm font-black text-slate-900 font-mono mt-0.5">Invoice No: {invoiceNo}</p>
+                      <p className="text-[10px] font-semibold text-slate-500 font-mono">Order No: #{getOrderDisplayNumber(showInvoiceModal, orders)}</p>
+                      <p className="text-[10px] font-semibold text-slate-600">Date: {new Date(showInvoiceModal.createdAt).toLocaleDateString('en-IN')}</p>
+                    </div>
+                  </div>
+
+                  {/* Vendor & Client Details row */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 border-y border-slate-200 py-3 text-[11px] text-slate-700">
+                    <div className="space-y-0.5">
+                      <span className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">BILLING FROM</span>
+                      <strong className="text-slate-900 font-black font-sans text-xs sm:text-sm">Veera Computers</strong>
+                      <p className="font-medium text-slate-700 leading-snug">P. No. 1-11-42, Krishna Mandir, Bansipura, Mama Chowk, Jalna, Maharashtra, 431203</p>
+                      <p className="font-semibold text-slate-700">veeracomputersjalna@gmail.com | India</p>
+                    </div>
+                    <div className="space-y-0.5">
+                      <span className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">BILLING TO</span>
+                      <strong className="text-slate-900 font-black font-sans text-xs sm:text-sm block">{showInvoiceModal.customerName}</strong>
+                      <p className="font-mono font-bold text-slate-800 break-all">{showInvoiceModal.customerEmail}</p>
+                      <p className="font-mono font-bold text-slate-800">+91 {showInvoiceModal.customerPhone}</p>
+                      <p className="font-semibold text-slate-700">{invoiceState}</p>
+                      {invoiceGstin && (
+                        <p className="text-[10px] font-black font-mono text-blue-600 mt-0.5">GSTIN: {invoiceGstin}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Invoice items table */}
                   <div className="space-y-1.5">
-                    <img
-                      src={veeraLogoBw}
-                      alt="Veera Computers"
-                      referrerPolicy="no-referrer"
-                      className="w-28 sm:w-36 h-auto object-contain block mb-1.5 grayscale contrast-125"
-                    />
-                    <p className="text-xs text-slate-700 font-bold">Digital Activation Keys &amp; Softwares</p>
-                    <p className="text-xs text-slate-600 leading-relaxed font-mono font-medium">GSTIN: 27BQIPS8843L1ZX<br />P. No. 1-11-42, Krishna Mandir, Bansipura, Mama Chowk, Jalna, Maharashtra - 431203</p>
-                  </div>
-
-                  <div className="text-right space-y-1.5">
-                    <span className="px-3 py-1 bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-full font-black text-xs uppercase tracking-wider">
-                      PAID
-                    </span>
-                    <p className="text-sm sm:text-base font-black text-slate-900 font-mono mt-1">Invoice No: {invoiceNo}</p>
-                    <p className="text-[11px] font-semibold text-slate-500 font-mono">Order No: #{getOrderDisplayNumber(showInvoiceModal, orders)}</p>
-                    <p className="text-xs font-semibold text-slate-600">Date: {new Date(showInvoiceModal.createdAt).toLocaleDateString('en-IN')}</p>
-                  </div>
-                </div>
-
-                {/* Vendor & Client Details row */}
-                <div className="grid grid-cols-2 gap-8 border-y border-slate-200 py-5 text-xs sm:text-sm text-slate-700">
-                  <div className="space-y-1">
-                    <span className="block text-xs font-black text-slate-500 uppercase tracking-wider">BILLING FROM</span>
-                    <strong className="text-slate-900 font-black font-sans text-sm sm:text-base">Veera Computers</strong>
-                    <p className="font-medium text-slate-700">P. No. 1-11-42, Krishna Mandir, Bansipura, Mama Chowk, Jalna, Maharashtra, 431203</p>
-                    <p className="font-semibold text-slate-700">veeracomputersjalna@gmail.com | India</p>
-                  </div>
-                  <div className="space-y-1">
-                    <span className="block text-xs font-black text-slate-500 uppercase tracking-wider">BILLING TO</span>
-                    <strong className="text-slate-900 font-black font-sans text-sm sm:text-base block">{showInvoiceModal.customerName}</strong>
-                    <p className="font-mono font-bold text-slate-800">{showInvoiceModal.customerEmail}</p>
-                    <p className="font-mono font-bold text-slate-800">+91 {showInvoiceModal.customerPhone}</p>
-                    <p className="mt-1 font-semibold text-slate-700">{invoiceState}</p>
-                    {invoiceGstin && (
-                      <p className="text-xs font-black font-mono text-blue-600 mt-1">GSTIN: {invoiceGstin}</p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Invoice items table */}
-                <div className="space-y-3">
-                  <span className="block text-xs font-black text-slate-500 uppercase tracking-wider">INVOICED LINE ITEMS</span>
-                  <div className="border border-slate-200 rounded-2xl overflow-hidden">
-                    <table className="w-full text-left text-xs sm:text-sm border-collapse">
-                      <thead>
-                        <tr className="bg-slate-100 border-b border-slate-200 font-black text-slate-700">
-                          <th className="p-3.5">Product Name</th>
-                          <th className="p-3.5 text-center">Qty</th>
-                          <th className="p-3.5 text-right">Rate</th>
-                          <th className="p-3.5 text-right">Total</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200 font-semibold text-slate-800">
-                        {invoiceItems.length > 0 ? invoiceItems.map((item: any, idx: number) => {
-                          const prodName = item?.product?.name || item?.name || 'Software License Product';
-                          const prodCategory = String(item?.product?.category || item?.category || 'software');
-                          const qty = Math.max(1, Number(item?.quantity || 1));
-                          const rate = Number(item?.product?.price ?? item?.price ?? (invoiceItems.length === 1 ? totalAmountPaid / qty : 0));
-                          return (
-                            <tr key={idx}>
-                              <td className="p-3.5">
-                                <p className="font-black text-slate-900 text-sm sm:text-base">{prodName}</p>
-                                <div className="flex items-center gap-1.5 mt-1">
-                                  <span className="capitalize text-xs font-mono text-slate-600 font-bold">{prodCategory} Activation License</span>
-                                  <span className="text-[10px] bg-slate-100 text-slate-700 font-mono font-bold px-1.5 py-0.5 rounded border border-slate-300">HSN/SAC: {prodCategory === "hardware" ? "8471" : "997331"}</span>
+                    <span className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">INVOICED LINE ITEMS</span>
+                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                      <table className="w-full text-left text-[11px] border-collapse">
+                        <thead>
+                          <tr className="bg-slate-100 border-b border-slate-200 font-black text-slate-700">
+                            <th className="p-2.5">Product Name</th>
+                            <th className="p-2.5 text-center">Qty</th>
+                            <th className="p-2.5 text-right">Rate</th>
+                            <th className="p-2.5 text-right">Total</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 font-semibold text-slate-800">
+                          {invoiceItems.length > 0 ? invoiceItems.map((item: any, idx: number) => {
+                            const prodName = item?.product?.name || item?.name || 'Software License Product';
+                            const prodCategory = String(item?.product?.category || item?.category || 'software');
+                            const qty = Math.max(1, Number(item?.quantity || 1));
+                            const rate = Number(item?.product?.price ?? item?.price ?? (invoiceItems.length === 1 ? totalAmountPaid / qty : 0));
+                            return (
+                              <tr key={idx}>
+                                <td className="p-2.5">
+                                  <p className="font-black text-slate-900 text-xs">{prodName}</p>
+                                  <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                    <span className="capitalize text-[10px] font-mono text-slate-600 font-bold">{prodCategory} Activation License</span>
+                                    <span className="text-[9px] bg-slate-100 text-slate-700 font-mono font-bold px-1.5 py-0.5 rounded border border-slate-300">HSN/SAC: {prodCategory === "hardware" ? "8471" : "997331"}</span>
+                                  </div>
+                                </td>
+                                <td className="p-2.5 text-center font-mono font-black text-xs">{qty}</td>
+                                <td className="p-2.5 text-right font-mono font-extrabold text-xs whitespace-nowrap">₹{rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                <td className="p-2.5 text-right font-mono font-black text-slate-950 text-xs whitespace-nowrap">₹{(rate * qty).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                              </tr>
+                            );
+                          }) : (
+                            <tr>
+                              <td className="p-2.5">
+                                <p className="font-black text-slate-900 text-xs">Digital Software License Purchase</p>
+                                <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                  <span className="capitalize text-[10px] font-mono text-slate-600 font-bold">Software Activation License</span>
+                                  <span className="text-[9px] bg-slate-100 text-slate-700 font-mono font-bold px-1.5 py-0.5 rounded border border-slate-300">HSN/SAC: 997331</span>
                                 </div>
                               </td>
-                              <td className="p-3.5 text-center font-mono font-black text-sm">{qty}</td>
-                              <td className="p-3.5 text-right font-mono font-extrabold text-sm">₹{rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                              <td className="p-3.5 text-right font-mono font-black text-slate-950 text-sm">₹{(rate * qty).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                              <td className="p-2.5 text-center font-mono font-black text-xs">1</td>
+                              <td className="p-2.5 text-right font-mono font-extrabold text-xs whitespace-nowrap">₹{totalAmountPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                              <td className="p-2.5 text-right font-mono font-black text-slate-950 text-xs whitespace-nowrap">₹{totalAmountPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                             </tr>
-                          );
-                        }) : (
-                          <tr>
-                            <td className="p-3.5">
-                              <p className="font-black text-slate-900 text-sm sm:text-base">Digital Software License Purchase</p>
-                              <div className="flex items-center gap-1.5 mt-1">
-                                <span className="capitalize text-xs font-mono text-slate-600 font-bold">Software Activation License</span>
-                                <span className="text-[10px] bg-slate-100 text-slate-700 font-mono font-bold px-1.5 py-0.5 rounded border border-slate-300">HSN/SAC: 997331</span>
-                              </div>
-                            </td>
-                            <td className="p-3.5 text-center font-mono font-black text-sm">1</td>
-                            <td className="p-3.5 text-right font-mono font-extrabold text-sm">₹{totalAmountPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td className="p-3.5 text-right font-mono font-black text-slate-950 text-sm">₹{totalAmountPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Totals Section */}
-                <div className="flex justify-end pt-2">
-                  <div className="w-72 space-y-2.5 text-xs sm:text-sm font-semibold text-slate-700">
-                    <div className="flex justify-between">
-                      <span>Taxable Subtotal (Base)</span>
-                      <span className="font-mono font-bold">₹{basePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                          )}
+                        </tbody>
+                      </table>
                     </div>
-                    {showInvoiceModal.discount > 0 && (
-                      <div className="flex justify-between text-emerald-600 font-bold">
-                        <span>Promo Discount</span>
-                        <span className="font-mono">-₹{Number(showInvoiceModal.discount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+
+                  {/* Totals Section */}
+                  <div className="flex justify-end pt-1">
+                    <div className="w-60 space-y-1.5 text-[11px] font-semibold text-slate-700">
+                      <div className="flex justify-between">
+                        <span>Taxable Subtotal (Base)</span>
+                        <span className="font-mono font-bold">₹{basePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
-                    )}
-                    {isMaharashtraOrIntrastate ? (
-                      <>
-                        <div className="flex justify-between text-slate-800">
-                          <span>CGST (9%)</span>
-                          <span className="font-mono font-bold">₹{cgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      {showInvoiceModal.discount > 0 && (
+                        <div className="flex justify-between text-emerald-600 font-bold">
+                          <span>Promo Discount</span>
+                          <span className="font-mono">-₹{Number(showInvoiceModal.discount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         </div>
+                      )}
+                      {isMaharashtraOrIntrastate ? (
+                        <>
+                          <div className="flex justify-between text-slate-800">
+                            <span>CGST (9%)</span>
+                            <span className="font-mono font-bold">₹{cgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                          </div>
+                          <div className="flex justify-between text-slate-800 font-semibold">
+                            <span>SGST (9%)</span>
+                            <span className="font-mono font-bold">₹{sgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                          </div>
+                        </>
+                      ) : (
                         <div className="flex justify-between text-slate-800 font-semibold">
-                          <span>SGST (9%)</span>
-                          <span className="font-mono font-bold">₹{sgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                          <span>IGST (18%)</span>
+                          <span className="font-mono font-bold">₹{igstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         </div>
-                      </>
-                    ) : (
-                      <div className="flex justify-between text-slate-800 font-semibold">
-                        <span>IGST (18%)</span>
-                        <span className="font-mono font-bold">₹{igstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      )}
+                      <div className="flex justify-between text-slate-950 font-black text-sm pt-2 border-t border-dashed border-slate-300">
+                        <span>Final Amount Paid</span>
+                        <span className="font-mono text-blue-600">₹{totalAmountPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
-                    )}
-                    <div className="flex justify-between text-slate-950 font-black text-base sm:text-lg pt-2.5 border-t border-dashed border-slate-300">
-                      <span>Final Amount Paid</span>
-                      <span className="font-mono text-blue-600">₹{totalAmountPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
                   </div>
-                </div>
 
-                {/* Paid Rubber Stamp Overlay Graphic */}
-                <div className="pt-6 flex justify-between items-center border-t border-slate-200">
-                  <div className="text-xs text-slate-500 font-mono font-medium italic leading-relaxed">
-                    * This is an electronically generated secure tax invoice. It does not require visual signatures or physical stamps.
+                  {/* Paid Rubber Stamp Overlay Graphic */}
+                  <div className="pt-3 flex justify-between items-center gap-3 border-t border-slate-200">
+                    <div className="text-[10px] text-slate-500 font-mono font-medium italic leading-snug">
+                      * This is an electronically generated secure tax invoice. It does not require physical signatures.
+                    </div>
+
+                    <div className="shrink-0 border-2 border-emerald-600 text-emerald-600 rounded-lg px-3 py-1 text-center font-black uppercase tracking-wider text-xs font-sans transform -rotate-6 select-none">
+                      PAID STAMP
+                    </div>
                   </div>
 
-                  <div className="border-4 border-emerald-600 text-emerald-600 rounded-xl px-5 py-2 text-center font-black uppercase tracking-widest text-base font-sans transform -rotate-12 select-none shadow-xs">
-                    PAID STAMP
-                  </div>
                 </div>
-
               </div>
 
             </div>
