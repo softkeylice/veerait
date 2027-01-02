@@ -6867,15 +6867,17 @@ export default function CustomerWebsite({
                       </div>
                     )}
 
-                    {cashbackDeduction > 0 && (
-                      <div className="flex justify-between text-[#15803d] font-bold text-xs">
-                        <span className="flex items-center gap-1">
-                          <Coins className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>Wallet Discount (Cash Back)</span>
-                        </span>
-                        <span>-₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      </div>
-                    )}
+                    <div className="flex justify-between font-bold text-xs">
+                      <span className="flex items-center gap-1 text-[#15803d]">
+                        <Coins className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Wallet Discount</span>
+                      </span>
+                      <span className={cashbackDeduction > 0 ? 'text-[#15803d]' : 'text-slate-400'}>
+                        {cashbackDeduction > 0
+                          ? `-₹${cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                          : '₹0.00'}
+                      </span>
+                    </div>
 
                     {prepaidDiscountRate > 0 && prepaidDiscountCandidate > 0 && availableWallet + 1e-6 >= prepaidDiscountCandidate && (
                       <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-2.5 my-1.5">
@@ -7064,25 +7066,26 @@ export default function CustomerWebsite({
                     </div>
                   )}
 
-                  {/* Wallet Discount & Prepaid Wallet rows — ONLY shown when valid & applied */}
+                  {/* Always show Wallet Discount row; show Prepaid Wallet (2%) only when valid & applied */}
                   {(() => {
                     const walletDiscountAmt = Math.max(0, Number(bp.cashbackDeduction || 0));
                     const prepaidApplied = useWalletBalance && bp.walletDeduction > 0;
+                    const maxEligibleCb = Math.max(0, Number(bp.maxCashback || 0));
+                    const walletTooltip = walletDiscountAmt > 0
+                      ? `Deducted from Cash Back Wallet (Avail: ₹${fmtPlain(availableCashback)})`
+                      : maxEligibleCb > 0
+                        ? `Cash Back Wallet Balance: ₹${fmtPlain(availableCashback)} (Eligible up to ₹${fmtPlain(maxEligibleCb)})`
+                        : `Cash Back Wallet Balance: ₹${fmtPlain(availableCashback)}`;
                     return (
                       <>
-                        {walletDiscountAmt > 0 && (
-                          <div
-                            className="py-3 flex items-center justify-between gap-3"
-                            title={`Deducted from Cash Back Wallet (Avail: ₹${fmtPlain(availableCashback)})`}
-                          >
-                            <span className="text-[13px] font-semibold text-[#15803d]">
-                              Wallet Discount
-                            </span>
-                            <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
-                              - Rs. {fmtPlain(walletDiscountAmt)}
-                            </span>
-                          </div>
-                        )}
+                        <div className="py-3 flex items-center justify-between gap-3" title={walletTooltip}>
+                          <span className="text-[13px] font-semibold text-[#15803d]">
+                            Wallet Discount
+                          </span>
+                          <span className={`text-[14px] font-bold tabular-nums whitespace-nowrap ${walletDiscountAmt > 0 ? 'text-[#15803d]' : 'text-slate-400'}`}>
+                            {walletDiscountAmt > 0 ? `- Rs. ${fmtPlain(walletDiscountAmt)}` : 'Rs. 0.00'}
+                          </span>
+                        </div>
 
                         {prepaidApplied && (
                           <div className="py-3 flex items-center justify-between gap-3">
