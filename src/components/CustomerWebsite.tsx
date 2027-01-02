@@ -6867,7 +6867,7 @@ export default function CustomerWebsite({
                       </div>
                     )}
 
-                    {cashbackDeduction > 0 ? (
+                    {cashbackDeduction > 0 && (
                       <div className="flex justify-between text-[#15803d] font-bold text-xs">
                         <span className="flex items-center gap-1">
                           <Coins className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -6875,18 +6875,9 @@ export default function CustomerWebsite({
                         </span>
                         <span>-₹{cashbackDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
-                    ) : (
-                      maxCashbackForCart > 0 && (
-                        <div className="flex justify-between items-center gap-2 text-[10.5px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded-lg px-2 py-1 font-semibold">
-                          <span>Wallet Discount (max ₹{maxCashbackForCart.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span>
-                          <span className="shrink-0 font-bold">
-                            Avail CB: ₹{availableCashback.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        </div>
-                      )
                     )}
 
-                    {availableWallet > 0 && (
+                    {prepaidDiscountRate > 0 && prepaidDiscountCandidate > 0 && availableWallet + 1e-6 >= prepaidDiscountCandidate && (
                       <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-2.5 my-1.5">
                         <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800">
                           <input
@@ -6906,24 +6897,13 @@ export default function CustomerWebsite({
                       </div>
                     )}
 
-                    {useWalletBalance && walletDeduction > 0 ? (
+                    {useWalletBalance && walletDeduction > 0 && (
                       <div className="flex justify-between text-emerald-600 font-extrabold text-xs">
                         <span className="flex items-center gap-1">
                           <Wallet className="w-3.5 h-3.5 text-emerald-600" /> Prepaid Wallet ({prepaidDiscountRate}%)
                         </span>
                         <span>-₹{walletDeduction.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
-                    ) : (
-                      prepaidDiscountRate > 0 && prepaidDiscountCandidate > 0 && (
-                        <div className="flex justify-between items-center gap-2 text-[10.5px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded-lg px-2 py-1 font-semibold">
-                          <span>Prepaid Wallet ({prepaidDiscountRate}% = ₹{prepaidDiscountCandidate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span>
-                          <span className="shrink-0 font-bold">
-                            {prepaidDiscountReason === 'unchecked'
-                              ? 'Enable Prepaid Balance'
-                              : `Need ≥ ₹${prepaidDiscountCandidate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} bal`}
-                          </span>
-                        </div>
-                      )
                     )}
 
                     <div className="flex justify-between text-sm text-slate-900 font-bold border-t border-slate-200 pt-3">
@@ -7084,36 +7064,27 @@ export default function CustomerWebsite({
                     </div>
                   )}
 
-                  {/* Wallet Discount Row (strictly deducted from Cash Back Wallet when balance is sufficient) */}
+                  {/* Wallet Discount & Prepaid Wallet rows — ONLY shown when valid & applied */}
                   {(() => {
-                    const cbEntry = bp.cashbackBreakdown[0];
-                    const prepaidApplied = useWalletBalance && bp.walletDeduction > 0;
                     const walletDiscountAmt = Math.max(0, Number(bp.cashbackDeduction || 0));
-                    const maxEligibleCb = Math.max(0, Number(bp.maxCashback || 0));
-                    const cbTooltip = walletDiscountAmt > 0
-                      ? `Deducted from Cash Back Wallet (Avail: ₹${fmtPlain(availableCashback)})`
-                      : maxEligibleCb > 0
-                        ? `Requires Cash Back Wallet balance ≥ ₹${fmtPlain(cbEntry ? cbEntry.perKeyRate : maxEligibleCb)} (Avail: ₹${fmtPlain(availableCashback)})`
-                        : `Cash Back Wallet Balance: ₹${fmtPlain(availableCashback)}`;
+                    const prepaidApplied = useWalletBalance && bp.walletDeduction > 0;
                     return (
                       <>
-                        <div className="py-3.5 flex items-center justify-between gap-3" title={cbTooltip}>
-                          <div>
-                            <span className="text-[13px] font-semibold text-[#15803d] block">
+                        {walletDiscountAmt > 0 && (
+                          <div
+                            className="py-3 flex items-center justify-between gap-3"
+                            title={`Deducted from Cash Back Wallet (Avail: ₹${fmtPlain(availableCashback)})`}
+                          >
+                            <span className="text-[13px] font-semibold text-[#15803d]">
                               Wallet Discount
                             </span>
-                            {walletDiscountAmt === 0 && maxEligibleCb > 0 && (
-                              <span className="text-[10px] text-amber-700 font-medium block">
-                                Need ≥ Rs. {fmtPlain(cbEntry ? cbEntry.perKeyRate : maxEligibleCb)} CB bal (Avail: Rs. {fmtPlain(availableCashback)})
-                              </span>
-                            )}
+                            <span className="text-[14px] font-bold text-[#15803d] tabular-nums whitespace-nowrap">
+                              - Rs. {fmtPlain(walletDiscountAmt)}
+                            </span>
                           </div>
-                          <span className={`text-[14px] font-bold tabular-nums whitespace-nowrap ${walletDiscountAmt > 0 ? 'text-[#15803d]' : 'text-slate-400'}`}>
-                            {walletDiscountAmt > 0 ? `- Rs. ${fmtPlain(walletDiscountAmt)}` : 'Rs. 0.00'}
-                          </span>
-                        </div>
+                        )}
 
-                        {prepaidApplied ? (
+                        {prepaidApplied && (
                           <div className="py-3 flex items-center justify-between gap-3">
                             <span className="text-[13px] font-semibold text-[#15803d]">
                               Prepaid Wallet ({prepaidDiscountRate}%)
@@ -7122,22 +7093,6 @@ export default function CustomerWebsite({
                               - Rs. {fmtPlain(bp.walletDeduction)}
                             </span>
                           </div>
-                        ) : (
-                          prepaidDiscountRate > 0 && bp.prepaidDiscountCandidate > 0 && availableWallet > 0 && (
-                            <div className="py-2.5 flex items-center justify-between gap-3">
-                              <div>
-                                <span className="text-[12px] font-semibold text-slate-500 block">
-                                  Prepaid Wallet ({prepaidDiscountRate}%)
-                                </span>
-                                <span className="text-[10px] text-amber-700 font-medium block">
-                                  Need ≥ Rs. {fmtPlain(bp.prepaidDiscountCandidate)} bal (Avail: Rs. {fmtPlain(availableWallet)})
-                                </span>
-                              </div>
-                              <span className="text-[13px] font-bold text-slate-400 tabular-nums whitespace-nowrap">
-                                Rs. 0.00
-                              </span>
-                            </div>
-                          )
                         )}
                       </>
                     );
